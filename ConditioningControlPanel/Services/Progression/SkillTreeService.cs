@@ -64,50 +64,14 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Check if a skill can be purchased (has prereq, enough points, not already owned)
     /// </summary>
-    public bool CanPurchaseSkill(string skillId)
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return false;
-
-        var skill = SkillDefinition.All.FirstOrDefault(s => s.Id == skillId);
-        if (skill == null) return false;
-
-        // Already owned
-        if (settings.UnlockedSkills.Contains(skillId)) return false;
-
-        // Not enough points
-        if (settings.SkillPoints < skill.Cost) return false;
-
-        // Check prerequisite
-        if (!string.IsNullOrEmpty(skill.PrerequisiteId))
-        {
-            if (!settings.UnlockedSkills.Contains(skill.PrerequisiteId))
-                return false;
-        }
-
-        // Secret skills have special unlock requirements
-        if (skill.IsSecret && !IsSecretSkillAvailable(skillId))
-            return false;
-
-        return true;
-    }
+    public bool CanPurchaseSkill(string skillId) =>
+        App.Settings?.Current is { } settings && SkillTreeRules.CanPurchaseSkill(settings, skillId);
 
     /// <summary>
     /// Check if a secret skill's unlock requirement has been met
     /// </summary>
-    public bool IsSecretSkillAvailable(string skillId)
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return false;
-
-        return skillId switch
-        {
-            "night_shift" => settings.NightTimeUsageCount >= 10,
-            "early_bird_bimbo" => settings.EarlyMorningUsageCount >= 10,
-            "eternal_doll" => settings.HighestLevelEver >= 50,
-            _ => false
-        };
-    }
+    public bool IsSecretSkillAvailable(string skillId) =>
+        App.Settings?.Current is { } settings && SkillTreeRules.IsSecretSkillAvailable(settings, skillId);
 
     /// <summary>
     /// Purchase a skill via server when online, or locally when offline.
@@ -179,23 +143,14 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Check if a specific skill is unlocked.
     /// </summary>
-    public bool HasSkill(string skillId)
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return false;
-        return settings.UnlockedSkills.Contains(skillId);
-    }
+    public bool HasSkill(string skillId) =>
+        App.Settings?.Current is { } settings && SkillTreeRules.HasSkill(settings, skillId);
 
     /// <summary>
     /// Returns the highest sparkle boost tier unlocked (0 = none, 1-3 = tier).
     /// </summary>
-    public int GetSparkleBoostTier()
-    {
-        if (HasSkill("sparkle_boost_3")) return 3;
-        if (HasSkill("sparkle_boost_2")) return 2;
-        if (HasSkill("sparkle_boost_1")) return 1;
-        return 0;
-    }
+    public int GetSparkleBoostTier() =>
+        App.Settings?.Current is { } settings ? SkillTreeRules.GetSparkleBoostTier(settings) : 0;
 
     /// <summary>
     /// Get all unlocked skills
@@ -221,99 +176,18 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Calculate the total XP multiplier from all active skills
     /// </summary>
-    public double GetTotalXpMultiplier()
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return 1.0;
-
-        double multiplier = 1.0;
-
-        // Sparkle Boost skills (additive)
-        if (HasSkill("sparkle_boost_1")) multiplier += 0.10;
-        if (HasSkill("sparkle_boost_2")) multiplier += 0.15;
-        if (HasSkill("sparkle_boost_3")) multiplier += 0.20;
-
-        // Streak Power (0.5% per streak day, max 15%)
-        if (HasSkill("streak_power"))
-        {
-            var streakBonus = Math.Min(settings.CurrentStreak * 0.005, 0.15);
-            multiplier += streakBonus;
-        }
-
-        // Time-based bonuses
-        var hour = DateTime.Now.Hour;
-
-        // Night Shift (11pm-5am = 23:00-5:00)
-        if (HasSkill("night_shift") && (hour >= 23 || hour < 5))
-        {
-            multiplier += 0.50;
-        }
-
-        // Early Bird (5am-8am)
-        if (HasSkill("early_bird_bimbo") && hour >= 5 && hour < 8)
-        {
-            multiplier += 0.50;
-        }
-
-        // World event boost (additive, capped, and 0.0 unless an event is running).
-        // ADDITIVE ON PURPOSE: the one multiplicative term below already triples
-        // whatever it lands on, and an event that multiplied instead of added would
-        // stack with it into a number nobody costed. Capped inside LiveEventService
-        // (MaxXpBoost) so a bad server value can nudge the rate, never mint a level.
-        // Dormant in this build — nothing arms LiveEventService, so this adds +0.0.
-        multiplier += LiveEventService.ClampXpBoost(App.LiveEvent?.XpBoost ?? 0.0);
-
-        // Pink Rush (active window)
-        if (settings.PinkRushActive && HasSkill("pink_rush"))
-        {
-            multiplier *= 3.0; // 3x during Pink Rush
-        }
-
-        return multiplier;
-    }
+    public double GetTotalXpMultiplier() =>
+        App.Settings?.Current is { } settings
+            ? SkillTreeRules.GetTotalXpMultiplier(settings, DateTime.Now.Hour, App.LiveEvent?.XpBoost ?? 0.0)
+            : 1.0;
 
     /// <summary>
     /// Get multiplier breakdown for display
     /// </summary>
-    public List<(string Source, double Value)> GetMultiplierBreakdown()
-    {
-        var breakdown = new List<(string Source, double Value)>();
-        var settings = App.Settings?.Current;
-        if (settings == null) return breakdown;
-
-        breakdown.Add((Loc.Get("skill_mult_base"), 1.0));
-
-        if (HasSkill("sparkle_boost_1"))
-            breakdown.Add((Loc.Get("skill_mult_sparkle_boost"), 0.10));
-        if (HasSkill("sparkle_boost_2"))
-            breakdown.Add((Loc.Get("skill_mult_extra_sparkly"), 0.15));
-        if (HasSkill("sparkle_boost_3"))
-            breakdown.Add((Loc.Get("skill_mult_maximum_sparkle"), 0.20));
-
-        if (HasSkill("streak_power") && settings.CurrentStreak > 0)
-        {
-            var streakBonus = Math.Min(settings.CurrentStreak * 0.005, 0.15);
-            breakdown.Add((Loc.GetF("skill_mult_streak_power_days", settings.CurrentStreak), streakBonus));
-        }
-
-        var hour = DateTime.Now.Hour;
-        if (HasSkill("night_shift") && (hour >= 23 || hour < 5))
-            breakdown.Add((Loc.Get("skill_mult_night_shift"), 0.50));
-        if (HasSkill("early_bird_bimbo") && hour >= 5 && hour < 8)
-            breakdown.Add((Loc.Get("skill_mult_early_bird"), 0.50));
-
-        // Kept in step with GetTotalXpMultiplier above. Omitted entirely when no event
-        // is running, which is every build until the event engine ships — an "Event +0%"
-        // row would advertise a feature that does not exist yet.
-        var eventBoost = LiveEventService.ClampXpBoost(App.LiveEvent?.XpBoost ?? 0.0);
-        if (eventBoost > 0.0)
-            breakdown.Add((Loc.Get("skill_mult_event_boost"), eventBoost));
-
-        if (settings.PinkRushActive && HasSkill("pink_rush"))
-            breakdown.Add((Loc.Get("skill_mult_pink_rush_active"), 2.0)); // Shows as +200% (3x total)
-
-        return breakdown;
-    }
+    public List<(string Source, double Value)> GetMultiplierBreakdown() =>
+        App.Settings?.Current is { } settings
+            ? SkillTreeRules.GetMultiplierBreakdown(settings, DateTime.Now.Hour, App.LiveEvent?.XpBoost ?? 0.0)
+            : new List<(string Source, double Value)>();
 
     #endregion
 
@@ -360,11 +234,8 @@ public class SkillTreeService : IDisposable
         var settings = App.Settings?.Current;
         if (settings == null || !HasSkill("pink_rush")) return;
 
-        // Don't trigger if already active
-        if (settings.PinkRushActive) return;
-
-        // 50% chance every 5 minutes (~once per 10 min)
-        if (_random.NextDouble() < 0.50)
+        // Owned, not already active, 50% chance per check (~once per 20 min)
+        if (PinkRushRules.ShouldStart(settings, _random.NextDouble()))
         {
             StartPinkRush();
         }
@@ -378,8 +249,7 @@ public class SkillTreeService : IDisposable
         var settings = App.Settings?.Current;
         if (settings == null) return;
 
-        settings.PinkRushActive = true;
-        settings.PinkRushEndTime = DateTime.Now.AddSeconds(60);
+        PinkRushRules.Begin(settings, DateTime.Now);
 
         _pinkRushTimer.Start();
         PinkRushStarted?.Invoke(this, EventArgs.Empty);
@@ -392,7 +262,7 @@ public class SkillTreeService : IDisposable
         var settings = App.Settings?.Current;
         if (settings == null) return;
 
-        if (settings.PinkRushEndTime.HasValue && DateTime.Now >= settings.PinkRushEndTime.Value)
+        if (PinkRushRules.IsDue(settings, DateTime.Now))
         {
             EndPinkRush();
         }
@@ -403,8 +273,7 @@ public class SkillTreeService : IDisposable
         var settings = App.Settings?.Current;
         if (settings == null) return;
 
-        settings.PinkRushActive = false;
-        settings.PinkRushEndTime = null;
+        PinkRushRules.Clear(settings);
 
         _pinkRushTimer.Stop();
         PinkRushEnded?.Invoke(this, EventArgs.Empty);
@@ -582,82 +451,23 @@ public class SkillTreeService : IDisposable
     }
 
     /// <summary>
-    /// Check and award Perfect Bimbo Week bonus (7, 14, 30 day daily quest streaks)
-    /// Base XP: 3000, 6000, 10000 for 7/14/30 day milestones, scaled by level (+2% per level)
-    ///
-    /// GRANTS the XP itself and returns the amount awarded (0 when no milestone is due) — callers
-    /// must not add it again. The grant lives in here so it happens before the paid-once latch is
-    /// persisted; see the note at the grant.
+    /// Grant the perfect-week bonus through the shared rule and return the award (0 when none is due).
+    /// Callers must not add it again. The grant runs before the paid-once latch is saved.
     /// </summary>
     public int CheckPerfectWeekBonus()
     {
         var settings = App.Settings?.Current;
         if (settings == null) return 0;
 
-        if (!HasSkill("perfect_bimbo_week")) return 0;
-
-        var streak = settings.DailyQuestStreak;
-        var playerLevel = settings.PlayerLevel;
-
-        // The streak broke and is being rebuilt, so the same milestone can be earned again.
-        // Persisted immediately: nothing else on this path saves settings when no bonus is due.
-        if (streak < settings.LastPerfectWeekStreakAwarded)
+        var xp = SkillTreeRules.ClaimPerfectWeekBonus(settings,
+            amount => App.Progression?.AddXP(amount, XPSource.Other), () => App.Settings?.Save());
+        if (xp > 0)
         {
-            settings.LastPerfectWeekStreakAwarded = 0;
-            App.Settings?.Save();
+            App.Logger?.Information("[Skills] Perfect Bimbo Week bonus awarded: {XP} XP (streak: {Streak}, level: {Level})",
+                xp, settings.DailyQuestStreak, settings.PlayerLevel);
+            ShowPerfectWeekNotification(xp, settings.DailyQuestStreak);
         }
-
-        // Determine base XP reward based on milestone
-        int baseXP = 0;
-        string milestone = "";
-
-        if (streak == 30)
-        {
-            baseXP = 10000;
-            milestone = "30-Day";
-        }
-        else if (streak == 14)
-        {
-            baseXP = 6000;
-            milestone = "14-Day";
-        }
-        else if (streak % 7 == 0 && streak >= 7)
-        {
-            baseXP = 3000;
-            milestone = "7-Day";
-        }
-
-        if (baseXP == 0) return 0;
-
-        // Pay each milestone once. This runs on EVERY daily quest completion, so without the
-        // latch the bonus was awarded again for every further quest that day - and again on the
-        // next launch, since the streak value itself hadn't changed (#895).
-        if (settings.LastPerfectWeekStreakAwarded == streak)
-        {
-            App.Logger?.Debug("Perfect Bimbo Week {Milestone} bonus already awarded for streak {Streak}; skipping",
-                milestone, streak);
-            return 0;
-        }
-
-        // Scale with player level (+2% per level)
-        var scaledXP = (int)Math.Round(baseXP * (1 + playerLevel * 0.02));
-
-        // GRANT FIRST, LATCH SECOND. The latch used to be written (and saved) here before the
-        // caller added the XP, so a crash in between burned the milestone permanently. Ordered
-        // this way a crash between the grant and the latch can at worst pay the milestone twice
-        // — the lesser evil against a bonus the player can never earn again.
-        App.Progression?.AddXP(scaledXP, XPSource.Other);
-
-        settings.LastPerfectWeekStreakAwarded = streak;
-        App.Settings?.Save();
-
-        App.Logger?.Information("Perfect Bimbo Week {Milestone} bonus awarded! {XP} XP (base: {BaseXP}, level: {Level})",
-            milestone, scaledXP, baseXP, playerLevel);
-
-        // Trigger notification
-        ShowPerfectWeekNotification(scaledXP, streak);
-
-        return scaledXP;
+        return xp;
     }
 
     /// <summary>
@@ -705,18 +515,8 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Get total free rerolls available per day
     /// </summary>
-    public int GetDailyFreeRerolls()
-    {
-        int total = 0;
-
-        if (HasSkill("quest_refresh"))
-            total += 1;
-
-        if (HasSkill("reroll_addict"))
-            total += 2;
-
-        return total;
-    }
+    public int GetDailyFreeRerolls() =>
+        App.Settings?.Current is { } settings ? SkillTreeRules.GetDailyFreeRerolls(settings) : 0;
 
     /// <summary>
     /// Get remaining free rerolls for today
@@ -759,12 +559,8 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Get bonus XP multiplier for rerolled quests
     /// </summary>
-    public double GetRerollBonusMultiplier()
-    {
-        if (HasSkill("better_quests"))
-            return 1.25; // +25%
-        return 1.0;
-    }
+    public double GetRerollBonusMultiplier() =>
+        App.Settings?.Current is { } settings ? SkillTreeRules.GetRerollBonusMultiplier(settings) : 1.0;
 
     #endregion
 
@@ -817,24 +613,8 @@ public class SkillTreeService : IDisposable
     /// <summary>
     /// Get formatted total conditioning time for display
     /// </summary>
-    public string GetFormattedConditioningTime()
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return Loc.Get("skill_time_zero");
-
-        var totalMinutes = settings.TotalConditioningMinutes;
-        var hours = (int)(totalMinutes / 60);
-        var minutes = (int)(totalMinutes % 60);
-
-        if (hours >= 24)
-        {
-            var days = hours / 24;
-            hours = hours % 24;
-            return Loc.GetF("skill_time_dhm", days, hours, minutes);
-        }
-
-        return Loc.GetF("skill_time_hm", hours, minutes);
-    }
+    public string GetFormattedConditioningTime() =>
+        App.Settings?.Current is { } settings ? SkillTreeRules.FormatConditioningTime(settings) : Loc.Get("skill_time_zero");
 
     #endregion
 

@@ -1,0 +1,478 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
+{
+    /// <summary>
+    /// SETTINGS ▸ DATA, ported from the WPF head: offline mode, phrase backup, the cloud-backup
+    /// signpost and the Danger Zone.
+    ///
+    /// On WPF the first three rows forward to MainWindow partials; here the logic lives in the
+    /// section, against Core. Offline mode prompts for a username through the ported
+    /// <see cref="Dialogs.OfflineUsernameDialog"/> and reverts on cancel, as WPF does. The phrase
+    /// backup goes through <see cref="PhraseBackupService"/> (now in Core) and Avalonia's
+    /// StorageProvider. The factory reset keeps the WPF contract exactly: two unskippable
+    /// confirmations, settings only, sealed service, detached relaunch, hard exit — see
+    /// <see cref="PerformFactoryReset"/>.
+    /// </summary>
+    public partial class DataSettingsSection : UserControl
+    {
+        private bool _isLoading = true;
+        private PhraseBackupService? _phraseBackupService;
+
+        public DataSettingsSection()
+        {
+            // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns
+            // the x:Name fields, and the seed below reads them.
+            InitializeComponent();
+            SyncFromSettings();
+        }
+
+        /// <summary>Settings > Data > Open logs folder (WPF MainWindow.UiUpdates.cs BtnViewLog_Click,
+        /// wired by 7e50c9381): the user-data logs folder in the file manager, else "no logs".</summary>
+        private async void BtnOpenLogsFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var logPath = Path.Combine(CorePaths.UserData, "logs");
+                if (Directory.Exists(logPath)) Platform.ExternalOpener.Open(logPath);
+                else if (TopLevel.GetTopLevel(this) is Window owner)
+                    await Dialogs.MessageDialog.ShowAsync(owner, "Info", Loc.Get("msg_no_logs_found"));
+            }
+            catch (Exception ex) { Log.Warning(ex, "Open logs folder failed"); }
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
+            CoreAccount.UnifiedIdentityChanged += OnIdentityChanged;
+            SyncFromSettings();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
+            CoreAccount.UnifiedIdentityChanged -= OnIdentityChanged;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(SyncFromSettings);
+        private void OnIdentityChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(SyncFromSettings);
+
+        /// <summary>WPF main e22a0cef83: a pure forward to the Profile bin's handler (type-DELETE dialog,
+        /// server call, local wipe); DeleteProfileAsync disables both doors while the request runs.</summary>
+        private async void BtnDeleteAccount_Click(object? sender, RoutedEventArgs e)
+        {
+            if (this.FindLogicalAncestorOfType<Windows.MainShellWindow>() is not { } shell) return;
+            await shell.DeleteProfileAsync();
+            SyncFromSettings();
+        }
+
+        internal void SyncFromSettings()
+        {
+            _isLoading = true;
+            // The Delete account row shows only while signed in, the Profile bin's rule (WPF RefreshDeleteAccountRow).
+            RowDeleteAccount.IsVisible = !string.IsNullOrEmpty(CoreSettings.Current.UnifiedId);
+            try { ChkOfflineMode.IsChecked = CoreSettings.Current.OfflineMode; }
+            finally { _isLoading = false; }
+        }
+
+        // =====================================================================================
+        //  offline mode + phrase backup
+        // =====================================================================================
+
+        private async void ChkOfflineMode_Changed(object? sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+
+            var isEnabled = ChkOfflineMode.IsChecked ?? false;
+            var s = CoreSettings.Current;
+
+            if (isEnabled)
+            {
+                // Enabling offline mode — prompt for a username if not set, as WPF does. Without
+                // a window to own the dialog (headless render) there is no way to ask, so revert
+                // rather than enable a half-configured mode.
+                if (string.IsNullOrWhiteSpace(s.OfflineUsername))
+                {
+                    if (TopLevel.GetTopLevel(this) is not Window owner)
+                    {
+                        Revert(false);
+                        return;
+                    }
+
+                    var dialog = new Dialogs.OfflineUsernameDialog();
+                    var ok = await dialog.ShowDialogSafe<bool?>(owner);
+                    if (ok == true && !string.IsNullOrWhiteSpace(dialog.Username))
+                    {
+                        s.OfflineUsername = dialog.Username;
+                    }
+                    else
+                    {
+                        Revert(false);   // user cancelled
+                        return;
+                    }
+                }
+
+                s.OfflineMode = true;
+                Log.Information("Offline mode enabled with a local username ({Chars} chars)",
+                    s.OfflineUsername?.Length ?? 0);
+            }
+            else
+            {
+                s.OfflineMode = false;
+                Log.Information("Offline mode disabled");
+            }
+
+            // WPF DisconnectNetworkServices + UpdateOfflineModeUI (MainWindow.UiUpdates.cs:2612/2625).
+            this.FindLogicalAncestorOfType<Windows.MainShellWindow>()?.SyncOfflineModeState();
+            CoreSettings.Save();
+
+            void Revert(bool value)
+            {
+                _isLoading = true;
+                try { ChkOfflineMode.IsChecked = value; }
+                finally { _isLoading = false; }
+            }
+        }
+
+        private async void BtnExportPhrases_Click(object? sender, RoutedEventArgs e)
+        {
+            var settings = CoreSettings.Current;
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            _phraseBackupService ??= new PhraseBackupService();
+
+            var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Phrases",
+                SuggestedFileName = PhraseBackupService.GetExportFileName(),
+                DefaultExtension = ".ccpphrases.json",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
+                },
+            });
+            if (file?.TryGetLocalPath() is not { } path) return;
+
+            try
+            {
+                var count = _phraseBackupService.Export(settings, path);
+                Log.Information("Phrases exported: {Count} to {Path}", count, path);
+                await Dialogs.MessageDialog.ShowAsync(owner, "Phrases Exported",
+                    $"Saved {count} phrase(s) to:\n{path}");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to export phrases");
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_export_failed"),
+                    $"Could not export phrases:\n{ex.Message}");
+            }
+        }
+
+        private async void BtnImportPhrases_Click(object? sender, RoutedEventArgs e)
+        {
+            var settings = CoreSettings.Current;
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            _phraseBackupService ??= new PhraseBackupService();
+
+            var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import Phrases",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Phrase backup (*.ccpphrases.json)") { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType("All files (*.*)") { Patterns = new[] { "*" } },
+                },
+            });
+            if (files.Count != 1 || files[0].TryGetLocalPath() is not { } path) return;
+
+            if (!_phraseBackupService.Validate(path, out var error))
+            {
+                Log.Warning("Phrase import rejected: {Error}", error);
+                await Dialogs.MessageDialog.ShowAsync(owner, "Import Failed",
+                    $"That file isn't a valid phrase backup:\n{error}");
+                return;
+            }
+
+            // Importing replaces the current phrase pools — confirm first. WPF's two-button styled
+            // confirm (MainWindow.PresetIO.cs:115); Enter lands on Cancel (docs/avalonia-decisions.html).
+            if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Import Phrases?",
+                    "This replaces your current lock-card phrases, subliminals, mantras and other " +
+                    "custom text with the ones in the backup file. Continue?",
+                    defaultToCancel: true, okText: Loc.Get("btn_import"), cancelText: Loc.Get("btn_cancel")))
+                return;
+
+            try
+            {
+                var count = _phraseBackupService.Import(settings, path);
+                CoreSettings.Save();
+                Log.Information("Phrases imported: {Count} from {Path}", count, path);
+                await Dialogs.MessageDialog.ShowAsync(owner, "Phrases Imported",
+                    $"Restored {count} phrase(s). You may need to reopen any open phrase editors to see them.");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to import phrases");
+                await Dialogs.MessageDialog.ShowAsync(owner, "Import Failed",
+                    $"Could not import phrases:\n{ex.Message}");
+            }
+        }
+
+        private void BtnGoToAccountBackup_Click(object? sender, RoutedEventArgs e)
+        {
+            this.FindAncestorOfType<Tabs.AppSettingsTabView>()?.FocusSection("account");
+        }
+
+        // =====================================================================================
+        //  danger zone
+        // =====================================================================================
+
+        /// <summary>
+        /// Two dialogs, in this order, and neither is skippable:
+        /// <list type="number">
+        ///   <item>a <see cref="Dialogs.WarningDialog"/> that lists what goes and what stays,
+        ///   gated on its acknowledgement checkbox;</item>
+        ///   <item>an <see cref="Dialogs.InputDialog"/> that only accepts the literal keyword.</item>
+        /// </list>
+        /// </summary>
+        private async void BtnFactoryReset_Click(object? sender, RoutedEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+
+            // WPF DataSettingsSection.xaml.cs:76: a factory reset must not become a lockdown escape hatch.
+            if (Windows.MainShellWindow.LockdownActive)
+            {
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), Dialogs.MessageIcon.Error);
+                return;
+            }
+
+            // --- confirmation 1: what happens ---
+            var warning = new Dialogs.WarningDialog(
+                Loc.Get("set2_reset_dialog1_title"),
+                Loc.Get("set2_reset_dialog1_body"),
+                Loc.Get("set2_reset_dialog1_confirm"))
+            {
+                Topmost = true,   // WPF DataSettingsSection.xaml.cs:107-113 (the keyword box is Topmost in its markup)
+            };
+            await warning.ShowDialogSafe(owner);
+            if (!warning.Confirmed)
+            {
+                Log.Information("[RESET] Factory reset cancelled at the warning dialog");
+                return;
+            }
+
+            // --- confirmation 2: type it out ---
+            // A typed word, not a second button: the point is to make the last step impossible to
+            // click through by muscle memory. Compared case-insensitively and trimmed so the
+            // barrier is intent, not typing accuracy.
+            var keyword = Loc.Get("set2_reset_keyword");
+            var input = new Dialogs.InputDialog(
+                Loc.Get("set2_reset_dialog2_title"),
+                Loc.GetF("set2_reset_dialog2_prompt", keyword));
+            var accepted = await input.ShowDialogSafe<bool?>(owner);
+            if (accepted != true ||
+                !string.Equals(input.ResultText?.Trim(), keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Information("[RESET] Factory reset cancelled at the keyword prompt");
+                return;
+            }
+
+            IsEnabled = false;
+            string failure;
+            try
+            {
+                await Platform.WallpaperHead.PrepareResetAsync(CorePaths.UserData, CoreSettings.Current, Platform.WallpaperHead.Service);
+                if (PerformFactoryReset(out failure)) return;
+            }
+            catch (Exception ex) { failure = ex.Message; }
+            IsEnabled = true;
+            if (Platform.WallpaperHead.Service != null) Platform.WallpaperHead.Initialize();
+            await Dialogs.MessageDialog.ShowAsync(owner,
+                Loc.Get("set2_reset_failed_title"),
+                Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
+        }
+
+        /// <summary>
+        /// Resets <b>settings only</b> and restarts. The contract is the WPF head's, verbatim:
+        /// settings.json is moved aside (never deleted), leftover save temps and the cloud-restore
+        /// marker go with it, a factory-reset marker tells the next launch the missing file is
+        /// deliberate, the service is sealed so a mid-flight debounced save cannot resurrect the
+        /// file, the relaunch is a detached delayed shell (our single-instance handshake would
+        /// otherwise ack the new process straight back out), and the exit is hard because the
+        /// normal shutdown saves settings — which would undo the reset. What stays, deliberately:
+        /// assets, packs, mods, achievements, the account, crash logs and the daily .bak rotation.
+        ///
+        /// <para>Returns false, with the failure message, when settings.json could not be moved
+        /// aside — the one path where this method RETURNS instead of exiting, so the caller has to
+        /// tell the user. Every other path begins an off-thread exit (<see cref="Services.Reset.UiThreadExit"/>).</para>
+        /// </summary>
+        private bool PerformFactoryReset(out string failure)
+        {
+            failure = "";
+            var dir = CorePaths.UserData;
+            var settingsPath = Path.Combine(dir, "settings.json");
+            var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var backupPath = Path.Combine(dir, $"settings.pre-reset-{stamp}.json");
+
+            Log.Warning("[RESET] Factory reset confirmed. Settings only - assets, packs, mods " +
+                        "and the account are untouched. Data folder: {Dir}", dir);
+
+            // BEFORE anything touches the file: flush the user's true final state (so the
+            // moved-aside backup is what they actually had), then seal the service so a debounced
+            // or async save cannot re-create settings.json between the move and the exit.
+            try { CoreSettings.Service?.SaveImmediate(); } catch (Exception ex) { Log.Warning("[RESET] final flush failed: {E}", ex.Message); }
+            CoreSettings.Service?.SealForReset();
+
+            // Relaunch FIRST so the window between "settings gone" and "process gone" is as small
+            // as possible: if anything below throws, the user still gets an app back.
+            var relaunched = TryScheduleRelaunch();
+
+            try
+            {
+                if (File.Exists(settingsPath))
+                {
+                    File.Move(settingsPath, backupPath, overwrite: true);
+                    Log.Warning("[RESET] settings.json moved aside to {Backup}", backupPath);
+                }
+                else
+                {
+                    Log.Warning("[RESET] no settings.json to move aside (already at defaults)");
+                }
+
+                // The reset takes back the webcam consent: camera off, and what the gaze dot remembers is gone for good,
+                // so that nothing learned in the exit's last seconds is saved after the sweep.
+                try
+                {
+                    _ = Platform.WebcamTracker.Instance.StopAsync();
+                    Platform.WebcamTracker.Instance.Remembered.Forget();
+                }
+                catch (Exception ex) { Log.Warning("[RESET] webcam not cleared: {E}", ex.Message); }
+
+                // Temps, the cloud-restore marker, the session / ramp journals and the remote / Lockdown
+                // recovery files: each would hand old settings back on the next launch (FactoryResetSweep).
+                FactoryResetSweep.Delete(dir, LogSweep);
+
+                // Tell the next launch that the missing settings.json is DELIBERATE, so it does
+                // not offer to restore the cloud backup of the settings the user just asked to be
+                // rid of. The marker is consumed there.
+                try
+                {
+                    File.WriteAllText(settingsPath + ".factory-reset", stamp);
+                    Log.Information("[RESET] dropped factory-reset marker for the next launch");
+                }
+                catch (Exception ex) { Log.Warning("[RESET] could not drop factory-reset marker: {E}", ex.Message); }
+
+                Log.Warning("[RESET] Factory reset complete - exiting{Relaunch}",
+                            relaunched ? " and relaunching" : " (relaunch unavailable, start the app again manually)");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[RESET] Factory reset failed while clearing the settings file");
+                // The app keeps running on this path, so give it its saves back - a sealed service
+                // would silently stop persisting anything for the rest of the session.
+                CoreSettings.Service?.UnsealAfterFailedReset();
+                failure = ex.Message;
+                return false;
+            }
+
+            // Belt and braces: a temp created by a save that was already mid-flight when the sweep
+            // above ran would be promoted to settings.json on the next launch, undoing the reset.
+            // SealForReset waited out any write already in flight, so this sweep is the last word.
+            FactoryResetSweep.Delete(dir, LogSweep);
+
+            // The window stays up for the exit's few seconds: nothing in it may be pressed meanwhile.
+            try { if (TopLevel.GetTopLevel(this) is Window host) host.IsEnabled = false; } catch { }
+
+            // Serilog buffers, so flush first or the whole [RESET] trail above is lost exactly when it
+            // matters. Then leave OFF this thread (WPF DataSettingsSection.xaml.cs:234, baf86f0ac):
+            // Environment.Exit here can freeze while a ProcessExit handler waits on the UI thread.
+            // Settings stay sealed for the whole exit window, so nothing writes them back.
+            try { Log.Information("[RESET] flushing log before exit"); Serilog.Log.CloseAndFlush(); } catch { }
+            ExitAfterReset();
+            return true;   // back to the UI pump while the background exit completes
+        }
+
+        private static void LogSweep(string path, string? error)
+        {
+            if (error == null) Log.Information("[RESET] deleted {Path}", path);
+            else Log.Warning("[RESET] could not delete {Path}: {E}", path, error);
+        }
+
+        /// <summary>Row B212: the reset's off-thread exit. The toys get the one bounded last stop (at most 500 ms) on
+        /// the exit thread before the exit, and again on the backstop thread before it ends a wedged exit: the only
+        /// other toy stop is the mixer's process-exit handler, which a wedged earlier handler blocks. Never on the
+        /// window's thread. The delegates exist for tests.</summary>
+        internal static void ExitAfterReset(Action<int>? exit = null, Action<int>? terminate = null,
+            int graceMs = Services.Reset.UiThreadExit.GraceMs)
+        {
+            exit ??= Environment.Exit;
+            Services.Reset.UiThreadExit.Begin(0,
+                beforeTerminate: global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run,
+                exit: code => { global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run(); exit(code); },
+                terminate: terminate, graceMs: graceMs);
+        }
+
+        /// <summary>
+        /// Schedules "wait a few seconds, then start this exe again" in a detached shell, per
+        /// platform. The wait is what makes it work: the single-instance handshake would otherwise
+        /// have the new process ack against the old one and exit. Returns false if it could not be
+        /// scheduled - the reset still proceeds, the user just starts the app themselves.
+        /// </summary>
+        /// <summary>The detached delayed relaunch. Off Windows the exe goes in as "$1" through
+        /// ArgumentList: .NET splits a single Arguments string by Windows rules, which do not
+        /// honour single quotes, so <c>-c 'sleep 4; ...'</c> reached sh as a syntax error.</summary>
+        internal static ProcessStartInfo RelaunchStartInfo(string exe, int delaySeconds = FactoryResetSweep.RelaunchDelaySeconds)
+        {
+            var psi = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo
+                {
+                    FileName = WindowsPrograms.Cmd,
+                    Arguments = $"/d /c \"\"{WindowsPrograms.Timeout}\" /t {delaySeconds} /nobreak >nul & start \"\" \"{exe}\"\"",
+                }
+                : new ProcessStartInfo
+                {
+                    FileName = "/bin/sh",
+                    ArgumentList = { "-c", $"sleep {delaySeconds}; exec \"$1\"", "sh", exe },
+                };
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory;
+            return psi;
+        }
+
+        private static bool TryScheduleRelaunch()
+        {
+            try
+            {
+                var exe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+                {
+                    Log.Warning("[RESET] cannot relaunch: process path unavailable");
+                    return false;
+                }
+
+                Process.Start(RelaunchStartInfo(exe));
+                Log.Information("[RESET] relaunch scheduled for {Exe}", exe);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("[RESET] relaunch could not be scheduled: {E}", ex.Message);
+                return false;
+            }
+        }
+    }
+}

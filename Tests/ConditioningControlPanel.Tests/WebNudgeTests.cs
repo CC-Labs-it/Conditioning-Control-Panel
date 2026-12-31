@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -20,17 +20,7 @@ namespace ConditioningControlPanel.Tests;
 /// </summary>
 public class WebNudgeTests
 {
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
-    }
-
-    private static string ReadSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "ConditioningControlPanel" }.Concat(parts).ToArray()));
+    private static string ReadSource(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     // =====================================================================================
     //  1. the Web App door is a launcher, not a tab
@@ -84,7 +74,7 @@ public class WebNudgeTests
     [Fact]
     public void EveryLanguageCarriesTheWebNudgeKeysAndStillParsesStrictly()
     {
-        var langDir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        var langDir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(langDir, "*.json");
         Assert.Equal(10, files.Length);
 

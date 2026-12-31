@@ -324,7 +324,7 @@ public class AccountLookStoreTests
         while (root != null && !Directory.Exists(Path.Combine(root.FullName, "ConditioningControlPanel", "Resources"))) root = root.Parent;
         Assert.NotNull(root);
         var app = Path.Combine(root!.FullName, "ConditioningControlPanel");
-        var settings = File.ReadAllText(Path.Combine(app, "Models", "AppSettings.cs"));
+        var settings = File.ReadAllText(Path.Combine(app, "..", "CCP.Core", "Models", "AppSettings.cs"));
         Assert.DoesNotContain("looks-equip", settings);
         Assert.DoesNotContain("AccountLook", settings);
         Assert.DoesNotContain(ConditioningControlPanel.Services.SessionSettingsJournal.Fields, f => f.Contains("Look", StringComparison.OrdinalIgnoreCase));

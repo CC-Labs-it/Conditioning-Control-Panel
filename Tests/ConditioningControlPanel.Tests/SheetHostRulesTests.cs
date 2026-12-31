@@ -14,10 +14,10 @@ public class SheetHostRulesTests
     public void TheWalletPoint_IsTheStarCentre_InThePagesOwnPixels()
     {
         // The chip sits in the bar above the sheet: the page sees it above its own top edge.
-        Assert.Equal((95, -27), SheetHostRules.WalletAt(new Point(100, -12), 5, 15));
-        Assert.Equal((0, 0), SheetHostRules.WalletAt(new Point(5.4, 14.6), 5, 15));
-        Assert.Null(SheetHostRules.WalletAt(new Point(double.NaN, 0), 5, 15));
-        Assert.Null(SheetHostRules.WalletAt(new Point(1e9, 0), 5, 15));
+        Assert.Equal((95, -27), SheetHostRules.WalletAt(100, -12, 5, 15));
+        Assert.Equal((0, 0), SheetHostRules.WalletAt(5.4, 14.6, 5, 15));
+        Assert.Null(SheetHostRules.WalletAt(double.NaN, 0, 5, 15));
+        Assert.Null(SheetHostRules.WalletAt(1e9, 0, 5, 15));
     }
 
     [Fact]

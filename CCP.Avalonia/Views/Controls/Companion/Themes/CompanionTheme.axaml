@@ -1,0 +1,1505 @@
+<!-- The Companion views' shared theme, ported from the WPF head's
+     Views/Controls/Companion/Themes/CompanionTheme.xaml. Kept beside those views rather than in
+     Theme/Styles.xaml: this is one view family's interior styling, not app-level theme - the same
+     rule WorkshopCellTheme follows.
+
+     COMPLETE port of the WPF dictionary: 198 WPF keys, 189 here (5 converters and 5 storyboards
+     are deliberately absent, see below). The first cut (82 keys, assembled
+     from four independent view ports) covered only what those four views touched; the remaining
+     Companion views bind to ~100 more, and view-local copies of one dictionary would drift. Every
+     key is copied verbatim from the WPF source in the WPF file's own order (converters, spacing,
+     palette, glows, then the numbered style sections), because Avalonia resolves same-dictionary
+     StaticResource references at parse time - a brush must not precede its colour, a BasedOn must
+     not precede its base. The one Avalonia-only key, CmpDrawerHeaderToggleStyle, sits directly
+     before CmpDrawerStyle, which consumes it.
+
+     NO TWIN NEEDED - five converters that only exist because WPF has Visibility and cannot draw colour
+     emoji; each call site does the same job directly:
+       CmpBoolToVis         ->  IsVisible="{Binding X}"
+       CmpBoolToVisInverse  ->  IsVisible="{Binding !X}"
+       CmpHasContentToVis   ->  IsVisible="{Binding X, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                (or StringConverters.IsNotNullOrEmpty for strings)
+       CmpEmptyToVis        ->  the IsNull / IsNullOrEmpty twins of the above
+       CmpEmojiToImage      ->  fx:IconGlyph (Fluent icons, decision 2026-10-10)
+     CmpEnumToVis / CmpEnumToVisInverse ARE here: they return bool, bind them to IsVisible.
+
+     Mapping applied throughout, all forced by real differences:
+       <Style x:Key>              -> <ControlTheme x:Key>; a ControlTheme on a templated control
+                                     always carries Template or BasedOn (a property-only one nulls
+                                     the template and draws nothing)
+       Trigger                    -> ^:pseudo-class selector; TargetName -> /template/ Part#Name
+       ShadowDepth="0"            -> OffsetX="0" OffsetY="0" (Avalonia's DropShadowEffect is real
+                                     and used; the glow BUDGET in the WPF header still applies)
+       gradient points 0,0 / 1,0  -> 0%,0% / 100%,0%; radial centres and radii likewise
+       ButtonBase                 -> Button (Avalonia's ToggleButton derives from Button, so one
+                                     theme serves both, as the WPF ButtonBase did)
+       sys:Double                 -> x:Double
+       SnapsToDevicePixels        -> dropped (no equivalent, no visible difference)
+       Storyboard                 -> no keyed resource; each consumer runs its own copy (section 17
+                                     says why, lists the numbers and where each one runs)
+       cmp:CompanionCapsule.IsCapsule keeps its name (CompanionCapsule.cs is the ported attached
+                                     property); in a Setter it is written (cmp:CompanionCapsule.IsCapsule)
+       TextBlock.Foreground etc. on ContentPresenter -> dropped; Avalonia inherits them from the
+                                     templated parent
+       FontFamily /Fonts/#Fredoka -> "Fredoka, Segoe UI": Fredoka is bundled (AppFonts), Segoe UI
+                                     is the system face on Windows and CCP Sans elsewhere
+       Font.Mono DynamicResource  -> unchanged: the App.axaml Font.Mono resource -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:cmp="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+                    xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls">
+
+    <!-- ============================ 0. converters ============================ -->
+    <cmp:FractionToStarConverter x:Key="CmpFractionToStar"/>
+    <cmp:FractionToStarConverter x:Key="CmpFractionToRemainderStar" Invert="True"/>
+    <cmp:CompanionBoolToOpacityConverter x:Key="CmpBoolToOpacity"/>
+    <cmp:CompanionEnumEqualsConverter x:Key="CmpEnumEquals"/>
+    <cmp:CompanionIntEqualsConverter x:Key="CmpIntEquals"/>
+    <cmp:CompanionEnumEqualsConverter x:Key="CmpEnumToVis"/>
+    <cmp:CompanionEnumEqualsConverter x:Key="CmpEnumToVisInverse" Invert="True"/>
+
+    <!-- ============================ 1. spacing tokens ============================
+         The mockup's rhythm: 6/8/12/16/22. Cards sit 16 apart, card padding is 18x20,
+         the room breathes 22/26. Use these instead of typing margins by hand. -->
+    <x:Double x:Key="CmpGapXs">4</x:Double>
+    <x:Double x:Key="CmpGapS">8</x:Double>
+    <x:Double x:Key="CmpGapM">12</x:Double>
+    <x:Double x:Key="CmpGapL">16</x:Double>
+    <x:Double x:Key="CmpGapXl">22</x:Double>
+
+    <Thickness x:Key="CmpCardPadding">20,18,20,18</Thickness>
+    <Thickness x:Key="CmpCardMargin">0,0,0,16</Thickness>
+    <Thickness x:Key="CmpRoomPadding">26,22,26,26</Thickness>
+    <Thickness x:Key="CmpChipPadding">13,6,13,6</Thickness>
+    <Thickness x:Key="CmpRowGap">0,0,0,12</Thickness>
+    <Thickness x:Key="CmpTightRowGap">0,0,0,8</Thickness>
+
+    <CornerRadius x:Key="CmpRadiusRoom">14</CornerRadius>
+    <CornerRadius x:Key="CmpRadiusCard">14</CornerRadius>
+    <CornerRadius x:Key="CmpRadiusInner">10</CornerRadius>
+    <CornerRadius x:Key="CmpRadiusSmall">7</CornerRadius>
+    <!-- NOT the capsule: for a stadium use cmp:CompanionCapsule.IsCapsule="True". This token is
+         the static fallback for fixed-height chrome, sized for the page's standard ~26px chip. -->
+    <CornerRadius x:Key="CmpRadiusPill">13</CornerRadius>
+
+    <!-- ============================ 2. palette ============================ -->
+    <Color x:Key="CmpRoomColor">#FF0E0C1B</Color>
+    <Color x:Key="CmpRoom2Color">#FF12101F</Color>
+    <Color x:Key="CmpCardColor">#FF1A1A2E</Color>
+    <Color x:Key="CmpSurfaceColor">#FF252542</Color>
+    <Color x:Key="CmpElevColor">#FF16162B</Color>
+    <Color x:Key="CmpPinkColor">#FFFF69B4</Color>
+    <Color x:Key="CmpPinkLightColor">#FFFF8FCB</Color>
+    <Color x:Key="CmpPurpleColor">#FFB478FF</Color>
+    <Color x:Key="CmpVioletColor">#FF9370DB</Color>
+    <Color x:Key="CmpGoldColor">#FFFFD700</Color>
+    <Color x:Key="CmpSteelColor">#FF7FB2D9</Color>
+    <Color x:Key="CmpLiveColor">#FF6EE7A7</Color>
+    <Color x:Key="CmpDangerColor">#FFFF5C7A</Color>
+
+    <SolidColorBrush x:Key="CmpRoomBrush" Color="{StaticResource CmpRoomColor}"/>
+    <SolidColorBrush x:Key="CmpRoom2Brush" Color="{StaticResource CmpRoom2Color}"/>
+    <!-- .card background is #1A1A2Eee - 93% opaque over the room. -->
+    <SolidColorBrush x:Key="CmpCardBrush" Color="#EE1A1A2E"/>
+    <SolidColorBrush x:Key="CmpSurfaceBrush" Color="{StaticResource CmpSurfaceColor}"/>
+    <SolidColorBrush x:Key="CmpElevBrush" Color="{StaticResource CmpElevColor}"/>
+    <SolidColorBrush x:Key="CmpPinkBrush" Color="{StaticResource CmpPinkColor}"/>
+    <SolidColorBrush x:Key="CmpPurpleBrush" Color="{StaticResource CmpPurpleColor}"/>
+    <SolidColorBrush x:Key="CmpVioletBrush" Color="{StaticResource CmpVioletColor}"/>
+    <SolidColorBrush x:Key="CmpGoldBrush" Color="{StaticResource CmpGoldColor}"/>
+    <SolidColorBrush x:Key="CmpSteelBrush" Color="{StaticResource CmpSteelColor}"/>
+    <SolidColorBrush x:Key="CmpLiveBrush" Color="{StaticResource CmpLiveColor}"/>
+    <SolidColorBrush x:Key="CmpDangerBrush" Color="{StaticResource CmpDangerColor}"/>
+
+    <!-- text ramp: the mockup's txt / dim / muted / faint custom properties -->
+    <SolidColorBrush x:Key="CmpTextBrush" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="CmpDimBrush" Color="#FFB8B1CC"/>
+    <SolidColorBrush x:Key="CmpMutedBrush" Color="#FF9A93B8"/>
+    <SolidColorBrush x:Key="CmpFaintBrush" Color="#FF6C6689"/>
+    <SolidColorBrush x:Key="CmpSubtitleBrush" Color="#FFC9C2DD"/>
+    <SolidColorBrush x:Key="CmpBodyBrush" Color="#FFE8E2F5"/>
+
+    <!-- borders & hairlines -->
+    <SolidColorBrush x:Key="CmpCardBorderBrush" Color="#66FF69B4"/>
+    <SolidColorBrush x:Key="CmpVioletCardBorderBrush" Color="#59B478FF"/>
+    <SolidColorBrush x:Key="CmpHairlineBrush" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="CmpHairlineSoftBrush" Color="#0DFFFFFF"/>
+    <SolidColorBrush x:Key="CmpChipBorderBrush" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="CmpChipFillBrush" Color="#10FFFFFF"/>
+    <SolidColorBrush x:Key="CmpTrackBrush" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="CmpTrackSoftBrush" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="CmpDrawerBorderBrush" Color="#FF3A3A52"/>
+    <SolidColorBrush x:Key="CmpWorkshopBorderBrush" Color="#33808080"/>
+
+    <!-- gradients -->
+    <LinearGradientBrush x:Key="CmpPinkPurpleBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="{StaticResource CmpPinkColor}" Offset="0"/>
+        <GradientStop Color="{StaticResource CmpPurpleColor}" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="CmpPinkPurpleDiagonalBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="{StaticResource CmpPinkColor}" Offset="0"/>
+        <GradientStop Color="{StaticResource CmpPurpleColor}" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Z6 attention bar: pink -> light pink -> purple. -->
+    <LinearGradientBrush x:Key="CmpAttentionBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="{StaticResource CmpPinkColor}" Offset="0"/>
+        <GradientStop Color="{StaticResource CmpPinkLightColor}" Offset="0.5"/>
+        <GradientStop Color="{StaticResource CmpPurpleColor}" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- the room backdrop, from .room's linear-gradient base layer -->
+    <LinearGradientBrush x:Key="CmpRoomBackdropBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#FF1B1733" Offset="0"/>
+        <GradientStop Color="#FF12101F" Offset="0.30"/>
+        <GradientStop Color="#FF1A1430" Offset="0.70"/>
+        <GradientStop Color="#FF0E0C1B" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- .room's two warm radial washes, as separate layers (no multi-background) -->
+    <RadialGradientBrush x:Key="CmpRoomGlowPurpleBrush" Center="18%,-8%" GradientOrigin="18%,-8%"
+                         RadiusX="75%" RadiusY="62%">
+        <GradientStop Color="#662A1E4D" Offset="0"/>
+        <GradientStop Color="#002A1E4D" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="CmpRoomGlowPinkBrush" Center="88%,4%" GradientOrigin="88%,4%"
+                         RadiusX="62%" RadiusY="66%">
+        <GradientStop Color="#1FFF69B4" Offset="0"/>
+        <GradientStop Color="#00FF69B4" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- hero banner: painted as a Border background, NEVER an <Image> - an unconstrained Image
+         inside a StackPanel/ScrollViewer measures to its natural size. -->
+    <LinearGradientBrush x:Key="CmpHeroBannerBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#FF2A1E4D" Offset="0"/>
+        <GradientStop Color="#FF3B2159" Offset="0.48"/>
+        <GradientStop Color="#FF1E1E3F" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- left-dark scrim so the identity stack always reads over the banner -->
+    <LinearGradientBrush x:Key="CmpHeroScrimBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="#F51A1A2E" Offset="0"/>
+        <GradientStop Color="#D91A1A2E" Offset="0.45"/>
+        <GradientStop Color="#A61A1A2E" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- constellation band wash -->
+    <LinearGradientBrush x:Key="CmpConstellationBandBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#05FFFFFF" Offset="0"/>
+        <GradientStop Color="#24000000" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- the connector line under the stage nodes: earned pink, unearned hairline -->
+    <LinearGradientBrush x:Key="CmpConstellationConnectorBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="#FFFF69B4" Offset="0"/>
+        <GradientStop Color="#FFFF69B4" Offset="0.42"/>
+        <GradientStop Color="#66B478FF" Offset="0.55"/>
+        <GradientStop Color="#1AFFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Velvet-Vault veil (Z2 locked teaser). Decoration only: IsHitTestVisible=False on the
+         veil, the CTA chip is the sole hit-testable child. -->
+    <RadialGradientBrush x:Key="CmpVeilBrush" Center="45%,45%" GradientOrigin="45%,45%"
+                         RadiusX="85%" RadiusY="85%">
+        <GradientStop Color="#801E1632" Offset="0"/>
+        <GradientStop Color="#D20C0A18" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- shimmer sweep brush: a skewed white band that a TranslateTransform walks across once -->
+    <LinearGradientBrush x:Key="CmpShimmerBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="#00FFFFFF" Offset="0"/>
+        <GradientStop Color="#2BFFFFFF" Offset="0.5"/>
+        <GradientStop Color="#00FFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CmpShimmerSoftBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Color="#00FFFFFF" Offset="0"/>
+        <GradientStop Color="#17FFFFFF" Offset="0.5"/>
+        <GradientStop Color="#00FFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Z4 interview spotlight card -->
+    <LinearGradientBrush x:Key="CmpInterviewBrush" StartPoint="0%,0%" EndPoint="100%,60%">
+        <GradientStop Color="#FF2A1E4D" Offset="0"/>
+        <GradientStop Color="#FF3B2159" Offset="0.6"/>
+        <GradientStop Color="#FF26204A" Offset="1"/>
+    </LinearGradientBrush>
+    <RadialGradientBrush x:Key="CmpInterviewGlowBrush" Center="88%,10%" GradientOrigin="88%,10%"
+                         RadiusX="50%" RadiusY="60%">
+        <GradientStop Color="#33FF69B4" Offset="0"/>
+        <GradientStop Color="#00FF69B4" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- ============================ 3. glows ============================
+         House glow = DropShadowEffect with zero offset. Budget (design §7.4): hero title, portrait
+         ring, active constellation node, section titles. Never on a scrolling item container -
+         fact cards get their emphasis from BorderBrush instead. Everything below is one of those
+         four surfaces or a HOVER/PRESS state. -->
+    <DropShadowEffect x:Key="CmpTitleGlow" Color="{StaticResource CmpPinkColor}" BlurRadius="18"
+                      OffsetX="0" OffsetY="0" Opacity="0.85"/>
+    <DropShadowEffect x:Key="CmpSectionGlow" Color="{StaticResource CmpPinkColor}" BlurRadius="14"
+                      OffsetX="0" OffsetY="0" Opacity="0.70"/>
+    <DropShadowEffect x:Key="CmpNameGlow" Color="{StaticResource CmpPinkColor}" BlurRadius="20"
+                      OffsetX="0" OffsetY="0" Opacity="0.50"/>
+    <DropShadowEffect x:Key="CmpRingGlow" Color="{StaticResource CmpPinkColor}" BlurRadius="26"
+                      OffsetX="0" OffsetY="0" Opacity="0.35"/>
+    <DropShadowEffect x:Key="CmpLockGlow" Color="{StaticResource CmpPinkColor}" BlurRadius="10"
+                      OffsetX="0" OffsetY="0" Opacity="1"/>
+
+    <!-- the hero card's lift is a static gradient overlay, not a bitmap effect -->
+    <LinearGradientBrush x:Key="CmpHeroCardLiftBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#00000000" Offset="0"/>
+        <GradientStop Color="#00000000" Offset="0.70"/>
+        <GradientStop Color="#3D000000" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- ============================ 4. text styles ============================ -->
+    <ControlTheme x:Key="CmpPageTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="26"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="Effect" Value="{StaticResource CmpTitleGlow}"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpPageSubtitleStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpSubtitleBrush}"/>
+        <Setter Property="Margin" Value="0,3,0,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+
+    <!-- .card h2, the zone header. Polish 8 (23c284a3c): an eyebrow (Type.SectionHeader's setters,
+         copied like WPF does), a group label over the card's chips; no glow. -->
+    <ControlTheme x:Key="CmpSectionTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpSectionHintStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="9,1,0,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpBodyTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="21"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpDimTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpFaintTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </ControlTheme>
+
+    <!-- in-character italic copy: dormant promises, flavor lines, veil sell copy -->
+    <ControlTheme x:Key="CmpFlavorTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpDimBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="18"/>
+    </ControlTheme>
+
+    <!-- quiet expert-door link -->
+    <ControlTheme x:Key="CmpLinkButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="FontSize" Value="14.5"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Padding" Value="0,4,16,4"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <TextBlock x:Name="Txt" Text="{TemplateBinding Content}" Margin="{TemplateBinding Padding}"
+                           Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                           TextDecorations="Underline" Background="Transparent"/>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ TextBlock#Txt">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============================ 4b. the room shell ============================
+         .room in the mockup is one element with four stacked backgrounds. The shell is the linear
+         base and the two radial washes ride above it as sibling Borders. ClipToBounds is not
+         optional: the washes overhang the corner radius. -->
+    <SolidColorBrush x:Key="CmpRoomBorderBrush" Color="#33B478FF"/>
+
+    <RadialGradientBrush x:Key="CmpRoomFloorGlowBrush" Center="55%,108%" GradientOrigin="55%,108%"
+                         RadiusX="58%" RadiusY="70%">
+        <GradientStop Color="#CC1E1E3F" Offset="0"/>
+        <GradientStop Color="#001E1E3F" Offset="1"/>
+    </RadialGradientBrush>
+
+    <ControlTheme x:Key="CmpRoomShellStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpRoomBackdropBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpRoomBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusRoom}"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </ControlTheme>
+
+    <!-- A wash layer: pure decoration, never in the hit-test path. -->
+    <ControlTheme x:Key="CmpRoomWashStyle" TargetType="Border">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusRoom}"/>
+    </ControlTheme>
+
+    <!-- ============================ 5. cards ============================ -->
+    <ControlTheme x:Key="CmpCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="22,18,22,20"/>
+        <Setter Property="Margin" Value="{StaticResource CmpCardMargin}"/>
+    </ControlTheme>
+
+    <!-- .card.violet - the personality / awareness cards -->
+    <ControlTheme x:Key="CmpVioletCardStyle" TargetType="Border" BasedOn="{StaticResource CmpCardStyle}">
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+    </ControlTheme>
+
+    <!-- inset panel inside a card (knows-strip, spice row, workshop cell) -->
+    <ControlTheme x:Key="CmpInsetPanelStyle" TargetType="Border">
+        <Setter Property="Background" Value="#B312101F"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpHairlineBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="Padding" Value="12,10,12,10"/>
+    </ControlTheme>
+
+    <!-- ============================ 6. train microtags ============================ -->
+    <ControlTheme x:Key="CmpTrainTagStyle" TargetType="Border">
+        <Setter Property="Background" Value="#14B478FF"/>
+        <Setter Property="BorderBrush" Value="#55B478FF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="999"/>
+        <Setter Property="Padding" Value="8,2,8,2"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpTrainTagTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="9"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpPurpleBrush}"/>
+    </ControlTheme>
+    <!-- .ttag.live - green, "this is real right now" -->
+    <ControlTheme x:Key="CmpTrainTagLiveStyle" TargetType="Border" BasedOn="{StaticResource CmpTrainTagStyle}">
+        <Setter Property="Background" Value="#126EE7A7"/>
+        <Setter Property="BorderBrush" Value="#556EE7A7"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpTrainTagLiveTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpTrainTagTextStyle}">
+        <Setter Property="Foreground" Value="{StaticResource CmpLiveBrush}"/>
+    </ControlTheme>
+
+    <!-- ============================ 7. chips & pills ============================ -->
+    <!-- .chip - the neutral action chip. Hover = pink border + glow. -->
+    <ControlTheme x:Key="CmpChipButtonStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpDimBrush}"/>
+        <Setter Property="Padding" Value="{StaticResource CmpChipPadding}"/>
+        <Setter Property="MinWidth" Value="34"/>
+        <Setter Property="Margin" Value="0,0,7,0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{StaticResource CmpChipFillBrush}"
+                        BorderBrush="{StaticResource CmpChipBorderBrush}" BorderThickness="1"
+                        cmp:CompanionCapsule.IsCapsule="True"
+                        Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="#88FF69B4"/>
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="14" OffsetX="0" OffsetY="0" Opacity="0.30"/>
+            </Setter>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- .btn-chat / .veil .cta / .interview .go - the gradient call to action. -->
+    <ControlTheme x:Key="CmpCtaButtonStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        <Setter Property="Padding" Value="22,11,22,11"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{StaticResource CmpPinkPurpleBrush}"
+                        CornerRadius="10" Padding="{TemplateBinding Padding}">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#FFFF69B4" BlurRadius="22" OffsetX="0" OffsetY="0" Opacity="0.40"/>
+                    </Border.Effect>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <!-- the mockup's 1px hover lift -->
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="RenderTransform">
+                <TranslateTransform Y="-1"/>
+            </Setter>
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="30" OffsetX="0" OffsetY="0" Opacity="0.55"/>
+            </Setter>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.40"/>
+            <Setter Property="Effect" Value="{x:Null}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- small gradient pill version of the CTA (veil chip, "Start~", mod chip when clickable) -->
+    <ControlTheme x:Key="CmpCtaPillStyle" TargetType="Button" BasedOn="{StaticResource CmpCtaButtonStyle}">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="22,10,22,10"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{StaticResource CmpPinkPurpleBrush}"
+                        cmp:CompanionCapsule.IsCapsule="True" Padding="{TemplateBinding Padding}">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#FFFF69B4" BlurRadius="14" OffsetX="0" OffsetY="0" Opacity="0.40"/>
+                    </Border.Effect>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="22" OffsetX="0" OffsetY="0" Opacity="0.55"/>
+            </Setter>
+        </Style>
+    </ControlTheme>
+
+    <!-- .modchip - non-interactive gradient identity pill -->
+    <ControlTheme x:Key="CmpModChipStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpPinkPurpleBrush}"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="Padding" Value="11,4,11,4"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <!-- No resting glow: the gradient IS the emphasis (glow budget, §3 header). -->
+    </ControlTheme>
+    <ControlTheme x:Key="CmpModChipTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+    </ControlTheme>
+
+    <!-- .pill.ai / .pill.aw - the two status pills. They are BUTTONS: the AI pill opens the
+         Engine Room, the awareness pill focuses "What she can see". -->
+    <ControlTheme x:Key="CmpStatusPillStyleBase" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Padding" Value="12,5,12,5"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="Foreground" Value="#FFFF9CCE"/>
+        <Setter Property="Background" Value="#FF2A1A3A"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                        cmp:CompanionCapsule.IsCapsule="True" Padding="{TemplateBinding Padding}">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- the little glowing state dot; it takes the pill's foreground -->
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,7,0"
+                                 Fill="{TemplateBinding Foreground}"/>
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="14" OffsetX="0" OffsetY="0" Opacity="0.30"/>
+            </Setter>
+        </Style>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpAiPillStyle" TargetType="Button" BasedOn="{StaticResource CmpStatusPillStyleBase}"/>
+    <ControlTheme x:Key="CmpAwarenessPillStyle" TargetType="Button" BasedOn="{StaticResource CmpStatusPillStyleBase}">
+        <Setter Property="Background" Value="#FF1F2A3A"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpVioletBrush}"/>
+        <Setter Property="Foreground" Value="#FFC4B0F0"/>
+    </ControlTheme>
+    <!-- provider off / eyes closed: the pill goes gray but stays a button -->
+    <ControlTheme x:Key="CmpDormantPillStyle" TargetType="Button" BasedOn="{StaticResource CmpStatusPillStyleBase}">
+        <Setter Property="Background" Value="#FF1B1B2C"/>
+        <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpMutedBrush}"/>
+    </ControlTheme>
+
+    <!-- .stat - gold profile-strip chip. Read-only: these are achievements, not settings. -->
+    <ControlTheme x:Key="CmpStatChipStyle" TargetType="Border">
+        <Setter Property="Background" Value="#14FFD700"/>
+        <Setter Property="BorderBrush" Value="#33FFD700"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="Padding" Value="11,4,11,4"/>
+        <Setter Property="Margin" Value="0,3,7,3"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpStatChipTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFF2E3B3"/>
+    </ControlTheme>
+
+    <!-- .tchip - violet trait chip -->
+    <ControlTheme x:Key="CmpTraitChipStyle" TargetType="Border">
+        <Setter Property="Background" Value="#1AB478FF"/>
+        <Setter Property="BorderBrush" Value="#40B478FF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="Padding" Value="11,4,11,4"/>
+        <Setter Property="Margin" Value="0,3,6,3"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpTraitChipTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFD6C4F5"/>
+    </ControlTheme>
+
+    <!-- .d - deny-list chip (red), and .d.add (dashed "add app...") -->
+    <ControlTheme x:Key="CmpDenyChipStyle" TargetType="Border">
+        <Setter Property="Background" Value="#12FF5C7A"/>
+        <Setter Property="BorderBrush" Value="#40FF5C7A"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="Padding" Value="11,4,11,4"/>
+        <Setter Property="Margin" Value="0,3,6,3"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpDenyChipTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFFFB0BE"/>
+    </ControlTheme>
+
+    <!-- .f-chip / .preset - the toggle chips (kind filter row, preset row). -->
+    <ControlTheme x:Key="CmpToggleChipStyle" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Padding" Value="18,9,18,9"/>
+        <Setter Property="Margin" Value="0,5,10,5"/>
+        <!-- German-safe: chips never crush below this, and long words trim rather than clip. -->
+        <Setter Property="MinWidth" Value="44"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="Bd" Background="#08FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1.5"
+                        cmp:CompanionCapsule.IsCapsule="True" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+            <Style Selector="^ /template/ Border#Bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </Style>
+        <!-- checked = fill + pink hairline + bright text. No Effect: a chip row lives inside
+             PageScroll and the checked state is not transient. -->
+        <Style Selector="^:checked">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+            <Style Selector="^ /template/ Border#Bd">
+                <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </Style>
+    </ControlTheme>
+
+    <!-- .plate - the gold LEVEL/RANK jewelry from the profile hero. -->
+    <ControlTheme x:Key="CmpGoldPlateStyle" TargetType="Border">
+        <Setter Property="Background" Value="#26FFD700"/>
+        <Setter Property="BorderBrush" Value="#59FFD700"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="Padding" Value="16,6,16,6"/>
+        <Setter Property="MinWidth" Value="62"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpGoldPlateKeyStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="8.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFD8C88A"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpGoldPlateValueStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="26"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpGoldBrush}"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,1,0,0"/>
+        <!-- The gold reads on its own against #26FFD700; no resting glow (glow budget). -->
+    </ControlTheme>
+
+    <!-- .tierplate - the AI entitlement plate in the header band -->
+    <ControlTheme x:Key="CmpTierPlateStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpPinkPurpleDiagonalBrush}"/>
+        <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="11,5,11,5"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <!-- The diagonal gradient plus the #33FFFFFF hairline is the lit state (glow budget). -->
+    </ControlTheme>
+    <!-- .tierplate.dim - not entitled. Still clickable (it deep-links to the Patreon tab). -->
+    <ControlTheme x:Key="CmpTierPlateDimStyle" TargetType="Border" BasedOn="{StaticResource CmpTierPlateStyle}">
+        <Setter Property="Opacity" Value="0.28"/>
+    </ControlTheme>
+
+    <!-- ============================ 8. gauge primitives ============================
+         Every bar on this page is a rounded track Border with a two-column Grid inside, the fill
+         column bound to a star GridLength. No ActualWidth maths anywhere. -->
+    <ControlTheme x:Key="CmpGaugeTrackStyle" TargetType="Border">
+        <Setter Property="Height" Value="10"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Background" Value="{StaticResource CmpTrackBrush}"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </ControlTheme>
+    <!-- .g-track - the thin 6px trait gauge -->
+    <ControlTheme x:Key="CmpGaugeTrackThinStyle" TargetType="Border" BasedOn="{StaticResource CmpGaugeTrackStyle}">
+        <Setter Property="Height" Value="6"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Background" Value="{StaticResource CmpTrackSoftBrush}"/>
+    </ControlTheme>
+    <!-- .att-track - the 12px attention gauge -->
+    <ControlTheme x:Key="CmpGaugeTrackThickStyle" TargetType="Border" BasedOn="{StaticResource CmpGaugeTrackStyle}">
+        <Setter Property="Height" Value="12"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Background" Value="{StaticResource CmpTrackSoftBrush}"/>
+    </ControlTheme>
+
+    <!-- the heat is a brush, not an Effect: a lighter top edge inside the fill reads as "lit" -->
+    <ControlTheme x:Key="CmpGaugeFillStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Background" Value="{StaticResource CmpPinkPurpleBrush}"/>
+        <Setter Property="BorderThickness" Value="0,1,0,0"/>
+        <Setter Property="BorderBrush" Value="#59FFB8DC"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpGaugeFillThinStyle" TargetType="Border" BasedOn="{StaticResource CmpGaugeFillStyle}">
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpGaugeFillAttentionStyle" TargetType="Border" BasedOn="{StaticResource CmpGaugeFillStyle}">
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Background" Value="{StaticResource CmpAttentionBrush}"/>
+        <Setter Property="BorderBrush" Value="#66FFD0E6"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpGaugeLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpDimBrush}"/>
+        <Setter Property="Margin" Value="0,4,0,0"/>
+    </ControlTheme>
+
+    <!-- ============================ 9. veil / lock / dormant ============================ -->
+    <!-- A veil is DECORATION. IsHitTestVisible=False: the card underneath still scrolls and the
+         tab still navigates; only the CTA chip takes clicks. -->
+    <ControlTheme x:Key="CmpVeilStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpVeilBrush}"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpVeilCopyStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="Foreground" Value="#FFF2DEED"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="MaxWidth" Value="280"/>
+        <Setter Property="LineHeight" Value="17"/>
+        <Setter Property="Margin" Value="0,8,0,10"/>
+    </ControlTheme>
+    <!-- WPF targets Image because the lock glyph went through the Twemoji pipeline. On Avalonia the
+         glyph is a Fluent fx:IconGlyph (decision 2026-10-10), so the theme targets IconGlyph; the
+         26px box and the glow are unchanged. -->
+    <ControlTheme x:Key="CmpLockGlyphStyle" TargetType="fx:IconGlyph">
+        <Setter Property="Width" Value="26"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="Size" Value="22"/>
+        <Setter Property="Kind" Value="LockClosed"/>
+        <Setter Property="Variant" Value="Filled"/>
+        <Setter Property="Foreground" Value="{DynamicResource IconTier1Brush}"/>
+        <Setter Property="Effect" Value="{StaticResource CmpLockGlow}"/>
+    </ControlTheme>
+
+    <!-- .dormant-blk - the designed "not built yet" block. Never gray, never the word TODO:
+         a dashed violet outline, in-character italic copy, and a one-shot shimmer sweep. -->
+    <ControlTheme x:Key="CmpDormantBlockStyle" TargetType="Border">
+        <Setter Property="Background" Value="#0AB478FF"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="Padding" Value="14"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpDormantCopyStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="Foreground" Value="#FFC9B8EC"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="18"/>
+    </ControlTheme>
+    <!-- Border cannot dash, so a dormant block's outline is a Rectangle laid over it. -->
+    <ControlTheme x:Key="CmpDashedOutlineStyle" TargetType="Rectangle">
+        <Setter Property="Stroke" Value="#4DB478FF"/>
+        <Setter Property="StrokeThickness" Value="1"/>
+        <Setter Property="StrokeDashArray" Value="4,3"/>
+        <Setter Property="RadiusX" Value="10"/>
+        <Setter Property="RadiusY" Value="10"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+    </ControlTheme>
+    <!-- the "tell me things and I'll keep them~" empty-state variant is pink, not violet -->
+    <ControlTheme x:Key="CmpEmptyOutlineStyle" TargetType="Rectangle" BasedOn="{StaticResource CmpDashedOutlineStyle}">
+        <Setter Property="Stroke" Value="#4DFF69B4"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpEmptyBlockStyle" TargetType="Border" BasedOn="{StaticResource CmpDormantBlockStyle}">
+        <Setter Property="Background" Value="#0AFF69B4"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpEmptyCopyStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpDormantCopyStyle}">
+        <Setter Property="Foreground" Value="#FFF2C9E0"/>
+    </ControlTheme>
+
+    <!-- ============================ 10. chat bubbles ============================ -->
+    <!-- .bub.her is TWO borders in CSS: a faint outline plus a SOLID 3px pink rail on the left.
+         The outline lives here and the rail is CmpBubbleHerRailStyle, a Rectangle. -->
+    <ControlTheme x:Key="CmpBubbleHerStyle" TargetType="Border">
+        <Setter Property="Background" Value="#FF2A1A3A"/>
+        <Setter Property="BorderBrush" Value="#40FF69B4"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="4,14,14,14"/>
+        <Setter Property="Padding" Value="14,9,14,9"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="MaxWidth" Value="420"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpBubbleYouStyle" TargetType="Border">
+        <Setter Property="Background" Value="#FF1F2A3A"/>
+        <Setter Property="BorderBrush" Value="#409370DB"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14,4,14,14"/>
+        <Setter Property="Padding" Value="14,9,14,9"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="MaxWidth" Value="420"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+    </ControlTheme>
+    <!-- her bubble's solid pink rail. Bottom margin matches the bubble's. -->
+    <ControlTheme x:Key="CmpBubbleHerRailStyle" TargetType="Rectangle">
+        <Setter Property="Width" Value="3"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Fill" Value="{StaticResource CmpPinkBrush}"/>
+        <Setter Property="RadiusX" Value="1.5"/>
+        <Setter Property="RadiusY" Value="1.5"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+    </ControlTheme>
+
+    <!-- .bub.echo - what her voice said out loud. Transparent: the DASHED outline is
+         CmpBubbleEchoOutlineStyle, because Border cannot dash. -->
+    <ControlTheme x:Key="CmpBubbleEchoStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="14,8,14,8"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="MaxWidth" Value="440"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+    </ControlTheme>
+    <!-- the echo's dashed white-1F outline (.bub.echo { border: 1px dashed #ffffff1f }) -->
+    <ControlTheme x:Key="CmpBubbleEchoOutlineStyle" TargetType="Rectangle">
+        <Setter Property="Stroke" Value="#1FFFFFFF"/>
+        <Setter Property="StrokeThickness" Value="1"/>
+        <Setter Property="StrokeDashArray" Value="4,3"/>
+        <Setter Property="RadiusX" Value="14"/>
+        <Setter Property="RadiusY" Value="14"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpBubbleTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="19"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpBubbleEchoTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpBubbleTextStyle}">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
+    </ControlTheme>
+
+    <!-- .watchchip - sits under her line when she NAMED something the app has a real link for.
+         Quiet by design: an offer, not a call to action. -->
+    <ControlTheme x:Key="CmpWatchChipStyle" TargetType="Button">
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Margin" Value="0,7,0,0"/>
+        <Setter Property="Padding" Value="9,4"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpPinkBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Chip" CornerRadius="9" Padding="{TemplateBinding Padding}"
+                        Background="#26FF69B4" BorderBrush="#59FF69B4" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <fx:IconGlyph Kind="Play" Variant="Filled" Size="9" VerticalAlignment="Center"
+                                      Margin="0,0,5,0" Foreground="{TemplateBinding Foreground}"/>
+                        <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis"
+                                   MaxWidth="240" VerticalAlignment="Center"
+                                   Foreground="{TemplateBinding Foreground}"/>
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Chip">
+            <Setter Property="Background" Value="#3DFF69B4"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- .aibadge - the pink AI badge. INVARIANT: this rides IsAiGenerated only. -->
+    <ControlTheme x:Key="CmpAiBadgeStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpPinkPurpleBrush}"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="Padding" Value="7,2,7,2"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Top"/>
+        <Setter Property="Margin" Value="0,-8,-6,0"/>
+        <!-- NO Effect: this badge rides one bubble each, inside the scrolling thread. -->
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="BorderBrush" Value="#59FFC2E0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpAiBadgeTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="8.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+    </ControlTheme>
+
+    <!-- rounded chat entry + the heart send button. Same text-part contract as CmpFieldBoxStyle;
+         WPF's IsKeyboardFocusWithin trigger is :focus-within. -->
+    <ControlTheme x:Key="CmpChatInputStyle" TargetType="TextBox">
+        <Setter Property="Background" Value="{StaticResource CmpSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        <Setter Property="CaretBrush" Value="{StaticResource CmpPinkBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpChipBorderBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="18,10,18,10"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="TextBox">
+                <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        cmp:CompanionCapsule.IsCapsule="True">
+                    <ScrollViewer Name="PART_ScrollViewer" Margin="{TemplateBinding Padding}"
+                                  VerticalAlignment="Center" Focusable="False"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden">
+                        <TextPresenter Name="PART_TextPresenter"
+                                       Text="{TemplateBinding Text, Mode=TwoWay}"
+                                       CaretIndex="{TemplateBinding CaretIndex}"
+                                       SelectionStart="{TemplateBinding SelectionStart}"
+                                       SelectionEnd="{TemplateBinding SelectionEnd}"
+                                       CaretBrush="{TemplateBinding CaretBrush}"
+                                       SelectionBrush="{TemplateBinding SelectionBrush}"
+                                       SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                       VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:focus-within /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="12" OffsetX="0" OffsetY="0" Opacity="0.25"/>
+            </Setter>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpSendButtonStyle" TargetType="Button">
+        <Setter Property="Width" Value="41"/>
+        <Setter Property="Height" Value="41"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Grid>
+                    <!-- resting: no Effect (glow budget). The hover glows: transient, only ever one. -->
+                    <Ellipse x:Name="Disc" Fill="{StaticResource CmpPinkPurpleDiagonalBrush}"/>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Ellipse#Disc">
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF69B4" BlurRadius="22" OffsetX="0" OffsetY="0" Opacity="0.55"/>
+            </Setter>
+        </Style>
+        <Style Selector="^:disabled /template/ Ellipse#Disc">
+            <Setter Property="Opacity" Value="0.40"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============================ 11. fact wall ============================ -->
+    <ControlTheme x:Key="CmpFactCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="#A6252542"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpHairlineBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="Padding" Value="12,11,12,9"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+    </ControlTheme>
+    <!-- boundary cards: steel-blue rail, always sorted first. Consent hygiene made visible. -->
+    <ControlTheme x:Key="CmpFactBoundaryCardStyle" TargetType="Border" BasedOn="{StaticResource CmpFactCardStyle}">
+        <Setter Property="Background" Value="#A61D2735"/>
+        <Setter Property="BorderBrush" Value="{StaticResource CmpSteelBrush}"/>
+        <Setter Property="BorderThickness" Value="3,1,1,1"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpFactKindTagStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="8.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpVioletBrush}"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpFactBoundaryKindTagStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpFactKindTagStyle}">
+        <Setter Property="Foreground" Value="{StaticResource CmpSteelBrush}"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpFactTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpBodyBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="17"/>
+        <Setter Property="Margin" Value="0,4,0,0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpFactMetaStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="9.5"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
+        <Setter Property="Margin" Value="0,6,0,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+    <!-- the hover-reveal 📌 / ✏ / 🗑 row: pure selector, no code-behind -->
+    <ControlTheme x:Key="CmpFactActionStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Margin" Value="4,0,0,0"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{StaticResource CmpRoom2Brush}"
+                        BorderBrush="{StaticResource CmpChipBorderBrush}" BorderThickness="1"
+                        CornerRadius="6" Padding="6,2,6,2">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- danger: "Forget everything...". Subtle by design - destructive, not decorative. -->
+    <ControlTheme x:Key="CmpDangerButtonStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="14.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFFF9CB0"/>
+        <Setter Property="Padding" Value="18,9,18,9"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="Transparent" BorderBrush="#59FF5C7A" BorderThickness="1"
+                        CornerRadius="8" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="Background" Value="#1AFF5C7A"/>
+            <Setter Property="Effect">
+                <DropShadowEffect Color="#FFFF5C7A" BlurRadius="12" OffsetX="0" OffsetY="0" Opacity="0.25"/>
+            </Setter>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============================ 12. segmented dial ============================
+         Three (or four) RadioButtons sharing one templated pill strip. No custom control, no
+         code-behind - IsChecked binds through CmpEnumEquals with a per-button ConverterParameter. -->
+    <ControlTheme x:Key="CmpSegmentStyle" TargetType="RadioButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
+        <Setter Property="Padding" Value="6,8,6,8"/>
+        <Setter Property="MinWidth" Value="70"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="RadioButton">
+                <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        </Style>
+        <Style Selector="^:checked /template/ Border#Bd">
+            <Setter Property="Background">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Color="{StaticResource CmpVioletColor}" Offset="0"/>
+                    <GradientStop Color="{StaticResource CmpPurpleColor}" Offset="1"/>
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="^:checked">
+            <!-- the violet->purple fill IS the checked state; no Effect (glow budget) -->
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.35"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- the strip the segments sit in -->
+    <ControlTheme x:Key="CmpSegmentStripStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CmpRoom2Brush}"/>
+        <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="(cmp:CompanionCapsule.IsCapsule)" Value="True"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </ControlTheme>
+
+    <!-- .seg - the Engine Room's deliberately unglamorous square variant -->
+    <ControlTheme x:Key="CmpEngineSegmentStripStyle" TargetType="Border" BasedOn="{StaticResource CmpSegmentStripStyle}">
+        <Setter Property="CornerRadius" Value="9"/>
+        <Setter Property="BorderBrush" Value="#1FFFFFFF"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpEngineSegmentStyle" TargetType="RadioButton" BasedOn="{StaticResource CmpSegmentStyle}">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="20,11,20,11"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="RadioButton">
+                <Border x:Name="Bd" Background="{StaticResource CmpRoom2Brush}" Padding="{TemplateBinding Padding}"
+                        BorderThickness="1.5" BorderBrush="Transparent" CornerRadius="8">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+        </Style>
+        <Style Selector="^:checked /template/ Border#Bd">
+            <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+        </Style>
+        <Style Selector="^:checked">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- .toggle - the 38x20 pill switch (spice, page titles) -->
+    <ControlTheme x:Key="CmpToggleSwitchStyle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="38"/>
+        <Setter Property="Height" Value="20"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="Track" Background="#1FFFFFFF" cmp:CompanionCapsule.IsCapsule="True">
+                    <Ellipse x:Name="Knob" Width="16" Height="16" Fill="#FF8F87AD"
+                             HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:checked">
+            <Style Selector="^ /template/ Border#Track">
+                <Setter Property="Background" Value="{StaticResource CmpPinkPurpleBrush}"/>
+            </Style>
+            <Style Selector="^ /template/ Ellipse#Knob">
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="Margin" Value="0,0,2,0"/>
+                <Setter Property="Fill" Value="{StaticResource CmpTextBrush}"/>
+                <Setter Property="Effect">
+                    <DropShadowEffect Color="#FFFFFFFF" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.60"/>
+                </Setter>
+            </Style>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Track">
+            <Setter Property="Opacity" Value="0.40"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- ============================ 13. wire view (Z5) ============================
+         The trust element: a terminal chip showing EXACTLY the projected ContextFrame. -->
+    <ControlTheme x:Key="CmpWireStyle" TargetType="Border">
+        <Setter Property="Background" Value="#FF0B0A16"/>
+        <Setter Property="BorderBrush" Value="#336EE7A7"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="9"/>
+        <Setter Property="Padding" Value="13,10,13,10"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpWireTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="#FF8FE3B0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpWireCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpFaintTextStyle}">
+        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="Margin" Value="2,6,2,12"/>
+    </ControlTheme>
+
+    <!-- ============================ 14. drawers (Z7 / Z8) ============================
+         Deliberately unglamorous: flat, thin gray border, no glow, no gradient. -->
+    <!-- Avalonia-only: WPF inlines this ToggleButton template inside CmpDrawerStyle. Avalonia
+         cannot select into a nested template from the outer theme, so the header is its own theme
+         and CmpDrawerStyle references it by key. Declared first: same-dictionary lookup. -->
+    <ControlTheme x:Key="CmpDrawerHeaderToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="True"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="HeadBd" Background="Transparent" Padding="18,13,18,13">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter x:Name="PART_ContentPresenter" Grid.Column="0"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center"/>
+                        <!-- ▼ / ▲ swap rather than a rotate: a named transform
+                             inside a property value is not a trigger target. -->
+                        <fx:IconGlyph x:Name="Arrow" Grid.Column="1" Kind="ChevronDown" Size="11"
+                                      VerticalAlignment="Center" Foreground="#FFA9A3C4"/>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:checked /template/ fx|IconGlyph#Arrow">
+            <Setter Property="Kind" Value="ChevronUp"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ fx|IconGlyph#Arrow">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpDrawerStyle" TargetType="Expander">
+        <Setter Property="Foreground" Value="#FFA9A3C4"/>
+        <Setter Property="Margin" Value="0,16,0,0"/>
+        <!-- The chrome is a TemplateBinding, not a hardcode, precisely so the Engine Room can be
+             a shade grayer than the Workshop (the mockup's .drawer vs .drawer.engine). -->
+        <Setter Property="BorderBrush" Value="{StaticResource CmpWorkshopBorderBrush}"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Expander">
+                <Border Background="{DynamicResource ElevatedSurfaceBrush}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1" CornerRadius="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <ToggleButton x:Name="PART_toggle" Grid.Row="0"
+                                      Theme="{StaticResource CmpDrawerHeaderToggleStyle}"
+                                      Content="{TemplateBinding Header}"
+                                      IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"/>
+                        <Border x:Name="BodyHost" Grid.Row="1"
+                                IsVisible="{TemplateBinding IsExpanded}"
+                                BorderBrush="{StaticResource CmpHairlineSoftBrush}" BorderThickness="0,1,0,0"
+                                Padding="22,14,22,20">
+                            <ContentPresenter x:Name="PART_ContentPresenter"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                        </Border>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+    <!-- the Engine Room is a shade grayer still than the Workshop (mockup: .drawer.engine) -->
+    <ControlTheme x:Key="CmpEngineDrawerStyle" TargetType="Expander" BasedOn="{StaticResource CmpDrawerStyle}">
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpDrawerHeaderTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+        <Setter Property="FontSize" Value="21"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpDrawerNoteStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontStyle" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,8,0,12"/>
+    </ControlTheme>
+
+    <!-- .gbtn - the Engine Room's plain gray button -->
+    <ControlTheme x:Key="CmpGrayButtonStyle" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="Padding" Value="18,10,18,10"/>
+        <Setter Property="Margin" Value="0,0,10,8"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{StaticResource CmpSurfaceBrush}" BorderBrush="#26FFFFFF"
+                        BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="{StaticResource CmpVioletBrush}"/>
+        </Style>
+        <Style Selector="^:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpFieldLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Margin" Value="0,0,0,5"/>
+    </ControlTheme>
+    <!-- The BYO API-key field. WPF uses PasswordBox; Avalonia's TextBox has PasswordChar. -->
+    <ControlTheme x:Key="CmpFieldPasswordStyle" TargetType="TextBox">
+        <Setter Property="Background" Value="{StaticResource CmpSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="CaretBrush" Value="#FFCFC9E4"/>
+        <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="12,10,12,10"/>
+        <Setter Property="PasswordChar" Value="●"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="TextBox">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                    <ScrollViewer Name="PART_ScrollViewer" Margin="{TemplateBinding Padding}"
+                                  VerticalAlignment="Center" Focusable="False"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden">
+                        <TextPresenter Name="PART_TextPresenter"
+                                       Text="{TemplateBinding Text, Mode=TwoWay}"
+                                       CaretIndex="{TemplateBinding CaretIndex}"
+                                       SelectionStart="{TemplateBinding SelectionStart}"
+                                       SelectionEnd="{TemplateBinding SelectionEnd}"
+                                       CaretBrush="{TemplateBinding CaretBrush}"
+                                       SelectionBrush="{TemplateBinding SelectionBrush}"
+                                       SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                       PasswordChar="{TemplateBinding PasswordChar}"
+                                       RevealPassword="{TemplateBinding RevealPassword}"
+                                       VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CmpFieldBoxStyle" TargetType="TextBox">
+        <Setter Property="Background" Value="{StaticResource CmpSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="CaretBrush" Value="#FFCFC9E4"/>
+        <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="12,10,12,10"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="TextBox">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                    <ScrollViewer Name="PART_ScrollViewer" Margin="{TemplateBinding Padding}"
+                                  VerticalAlignment="Center" Focusable="False"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden">
+                        <TextPresenter Name="PART_TextPresenter"
+                                       Text="{TemplateBinding Text, Mode=TwoWay}"
+                                       CaretIndex="{TemplateBinding CaretIndex}"
+                                       SelectionStart="{TemplateBinding SelectionStart}"
+                                       SelectionEnd="{TemplateBinding SelectionEnd}"
+                                       CaretBrush="{TemplateBinding CaretBrush}"
+                                       SelectionBrush="{TemplateBinding SelectionBrush}"
+                                       SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                       VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <!-- .ws-cell - a Workshop pigeonhole -->
+    <ControlTheme x:Key="CmpWorkshopCellStyle" TargetType="Border">
+        <Setter Property="Background" Value="#8012101F"/>
+        <Setter Property="BorderBrush" Value="#10FFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusInner}"/>
+        <Setter Property="Padding" Value="13,11,13,11"/>
+        <Setter Property="Margin" Value="0,0,10,10"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpWorkshopCellTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="#FFC4B0F0"/>
+        <Setter Property="Margin" Value="0,0,0,7"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpWorkshopRowStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpMutedBrush}"/>
+        <Setter Property="Margin" Value="0,2.5,0,2.5"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </ControlTheme>
+
+    <!-- ============================ 15. constellation nodes ============================ -->
+    <ControlTheme x:Key="CmpConstellationNodeStyle" TargetType="Border">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Background" Value="{StaticResource CmpRoom2Brush}"/>
+        <Setter Property="BorderBrush" Value="#26FFFFFF"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpConstellationNodeFilledStyle" TargetType="Border" BasedOn="{StaticResource CmpConstellationNodeStyle}">
+        <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+        <Setter Property="Background">
+            <RadialGradientBrush Center="35%,30%" GradientOrigin="35%,30%">
+                <GradientStop Color="#FFFF9CCE" Offset="0"/>
+                <GradientStop Color="{StaticResource CmpPinkColor}" Offset="0.7"/>
+            </RadialGradientBrush>
+        </Setter>
+        <!-- No glow on a FILLED node: the budget names only the ACTIVE one (§7.4). -->
+    </ControlTheme>
+    <ControlTheme x:Key="CmpConstellationNodeCurrentStyle" TargetType="Border" BasedOn="{StaticResource CmpConstellationNodeStyle}">
+        <Setter Property="BorderBrush" Value="{StaticResource CmpGoldBrush}"/>
+        <Setter Property="Background">
+            <RadialGradientBrush Center="35%,30%" GradientOrigin="35%,30%">
+                <GradientStop Color="#FFFFE9A8" Offset="0"/>
+                <GradientStop Color="#FFFFB84D" Offset="0.7"/>
+            </RadialGradientBrush>
+        </Setter>
+        <Setter Property="Effect">
+            <DropShadowEffect Color="{StaticResource CmpGoldColor}" BlurRadius="20" OffsetX="0" OffsetY="0" Opacity="0.65"/>
+        </Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpConstellationLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CmpMutedBrush}"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,7,0,0"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpConstellationLabelReachedStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpConstellationLabelStyle}">
+        <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
+    </ControlTheme>
+    <ControlTheme x:Key="CmpConstellationLabelCurrentStyle" TargetType="TextBlock" BasedOn="{StaticResource CmpConstellationLabelStyle}">
+        <Setter Property="Foreground" Value="#FFFFE9A8"/>
+    </ControlTheme>
+
+    <!-- ============================ 16. virtualised lists ============================
+         Avalonia's VirtualizingStackPanel virtualises on its own; the WPF attached
+         VirtualizingPanel.* setters have no equivalent and are not needed. -->
+    <ControlTheme x:Key="CmpVirtualizedItemsControlStyle" TargetType="ItemsControl">
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <VirtualizingStackPanel Orientation="Vertical"/>
+            </ItemsPanelTemplate>
+        </Setter>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ItemsControl">
+                <ScrollViewer Focusable="False"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto"
+                              Padding="{TemplateBinding Padding}">
+                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                </ScrollViewer>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <!-- ============================ 17. motion ============================
+         Not here as resources, by an Avalonia limit: WPF's five keyed Storyboards have no
+         dictionary-level twin, because an Avalonia Animation's Setters need a target type, which
+         only a Style selector supplies, so the compiler rejects a keyed Animation in a
+         ResourceDictionary (AVLN2200). Each consumer runs its own copy in its code-behind or
+         Style.Animations. The numbers, so nothing is re-derived, and where each one runs:
+           CmpPortraitBreatheStoryboard  scale 1.000 to 1.015, 2.5s each way, SineEaseInOut, forever
+                                         (THE one ambient loop per tab - the budget is spent here;
+                                         CompanionHeroCard)
+           CmpShimmerSweepStoryboard     TranslateTransform.X -90 to host width (900 default),
+                                         1.4s, 0.25s delay, CubicEaseInOut, once (ChatThresholdView,
+                                         MakeHerYoursView, AwarenessPrivacyView, RelationshipConstellation)
+           CmpNodePulseStoryboard        scale 1.0 to 1.18 and back, 0.32s out + 0.32s back, once
+                                         (plays only on a live node; WPF's runtime vm is always
+                                         dormant, so it never runs on either head - RelationshipConstellation)
+           CmpThinkingDotsStoryboard     Opacity 0.25 to 1.0, 0.45s each way, 0.15s stagger, while IsThinking
+                                         (ChatThresholdView BeatLoop; parks when hidden or minimised)
+           CmpCursorBlinkStoryboard      IsVisible on 0.6s / off 0.6s, forever while the card is live
+                                         (AwarenessPrivacyView, a 600 ms toggle that stops when hidden) -->
+
+</ResourceDictionary>

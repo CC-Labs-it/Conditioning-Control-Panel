@@ -38,8 +38,11 @@ public class RenderLabelsTests
         var hang = File.ReadAllText(Path.Combine(app, "UI", "HangContext.cs"));
         Assert.Contains("\"renderer=\" + Safe(() => RenderLabels.Renderer(App.CompositorEnabled))", hang);
         Assert.Contains("\"autoPerformance=\"", hang);
-        var bug = File.ReadAllText(Path.Combine(app, "BugReportService.cs"));
-        Assert.Contains("ActiveModId = RenderLabels.ModHeader(", bug);
+        // BugReportService is Core on the Linux line: it asks a head seam, which the WPF App seeds.
+        var bug = SourceRoots.ReadProductFile("Services", "BugReportService.cs");
+        Assert.Contains("ActiveModId = ResolveActiveModHeader(),", bug);
+        var wpfApp = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "App.xaml.cs"));
+        Assert.Contains("BugReportService.ActiveModHeaderProvider = mod => Services.RenderLabels.ModHeader(mod,", wpfApp);
     }
 
     private static string RepoRoot()

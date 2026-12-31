@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:views="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.ProfileCustomizeDialog"
+        Title="{loc:Str profile_studio_heading}" Foreground="#F6FAFF"
+        Width="1190" Height="685" MinWidth="780" MinHeight="480"
+        Background="#070F1D" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="Theme" Value="{StaticResource WpfFaceButton}"/>
+            <Setter Property="Background" Value="#10FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#69C1D3E5"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Foreground" Value="#F6FAFF"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button:pointerover /template/ Border#border">
+            <Setter Property="BorderBrush" Value="White"/>
+            <Setter Property="BoxShadow" Value="inset 0 0 14 2 #34FFFFFF"/>
+        </Style>
+        <Style Selector="Button:pressed">
+            <Setter Property="Opacity" Value="0.74"/>
+        </Style>
+        <Style Selector="Button:disabled">
+            <Setter Property="Opacity" Value="0.38"/>
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="Foreground" Value="#B7CAE0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+    </Window.Styles>
+    <Grid RowDefinitions="Auto,*" Margin="20,14,20,20">
+        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,13">
+            <fx:GlowTextBlock x:Name="StudioHeading" Text="{loc:Str profile_studio_heading}"
+                VerticalAlignment="Center" FontFamily="Fredoka, Segoe UI" FontWeight="Bold"
+                FontSize="30" Foreground="White" GlowColor="#FF69B4" GlowRadius="16" GlowOpacity="0.6"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="BtnUndo" ToolTip.Tip="{loc:Str btn_undo}" AutomationProperties.Name="{loc:Str btn_undo}">
+                    <fx:IconGlyph Kind="ArrowUndo" Size="20" Foreground="White"/>
+                </Button>
+                <Button x:Name="BtnRedo" ToolTip.Tip="{loc:Str profile_studio_redo}" AutomationProperties.Name="{loc:Str profile_studio_redo}">
+                    <fx:IconGlyph Kind="ArrowRedo" Size="20" Foreground="White"/>
+                </Button>
+                <Button x:Name="BtnCancel" Margin="6,0,0,0"><TextBlock Text="{loc:Str btn_cancel}"/></Button>
+                <Button x:Name="BtnSave" Foreground="#080F1A" FontWeight="Bold" Padding="20,8">
+                    <TextBlock Text="{loc:Str profile_studio_save}"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,326">
+            <Grid Margin="0,0,17,0" RowDefinitions="Auto,*,1.2*,Auto,Auto">
+                <Border BorderBrush="#596A8799" BorderThickness="0,0,0,1">
+                    <StackPanel x:Name="PreviewTabs" Orientation="Horizontal" Spacing="5"/>
+                </Border>
+                <views:ProfilePlate Grid.Row="1" Grid.RowSpan="2" x:Name="StudioPlate" Margin="0,8"/>
+                <Grid Grid.Row="3" x:Name="Scenes" ColumnDefinitions="*,*,*" Height="150" ColumnSpacing="10"/>
+                <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+                    <TextBlock x:Name="StudioNotice" Classes="hint" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <Button Grid.Column="1" x:Name="BtnReset" FontSize="12" Padding="10,5">
+                        <TextBlock Text="{loc:Str profile_customize_reset}"/>
+                    </Button>
+                </Grid>
+            </Grid>
+            <Border x:Name="Inspector" Grid.Column="1" CornerRadius="18" Background="#940F1B29"
+                    BorderBrush="#627E99" BorderThickness="1.5" Padding="13,12">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Border Background="#09FFFFFF" CornerRadius="12" Padding="3" BorderThickness="1" BorderBrush="#25B7CAE0">
+                        <UniformGrid x:Name="SectionTabs" Rows="1"/>
+                    </Border>
+                    <TextBlock Grid.Row="1" x:Name="SectionTitle" FontSize="22" FontWeight="Bold" Margin="2,10,0,8" TextWrapping="Wrap"/>
+                    <ScrollViewer Grid.Row="2" x:Name="ItemScroll" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <WrapPanel x:Name="BannerHost"/>
+                            <StackPanel x:Name="AvatarSection">
+                                <TextBlock Text="{loc:Str profile_customize_avatar_hint}" Classes="hint"/>
+                                <WrapPanel x:Name="AvatarHost"/>
+                            </StackPanel>
+                            <Border x:Name="FrameSection"><WrapPanel x:Name="FrameHost"/></Border>
+                            <StackPanel x:Name="TitleSection">
+                                <TextBlock Text="{loc:Str profile_customize_title_hint}" Classes="hint"/>
+                                <TextBlock x:Name="TxtNoTitlesYet" Text="{loc:Str profile_customize_locked_empty}" Classes="hint"/>
+                                <StackPanel x:Name="TitleHost"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PinSection">
+                                <TextBlock x:Name="TxtPinCount" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <TextBlock x:Name="TxtNoPinsYet" Text="{loc:Str profile_customize_locked_empty}" Classes="hint"/>
+                                <WrapPanel x:Name="PinHost"/>
+                            </StackPanel>
+                            <Border x:Name="WardrobeSection">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtWardrobeSlots" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <Button x:Name="BtnArrange" FontSize="12" Margin="0,0,0,10" Padding="10,6"
+                                            ToolTip.Tip="{loc:Str profile_customize_arrange_tip}">
+                                        <TextBlock Text="{loc:Str profile_customize_arrange}"/>
+                                    </Button>
+                                    <WrapPanel x:Name="WardrobeModTabs" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtWardrobeEmpty" Text="{loc:Str profile_customize_wardrobe_empty}" Classes="hint"/>
+                                    <StackPanel x:Name="WardrobeGroups">
+                                        <TextBlock x:Name="TxtWardrobeDecoHeader" Text="{loc:Str profile_customize_wardrobe_decorations}" Classes="hint"/>
+                                        <WrapPanel x:Name="WardrobeDecoHost"/>
+                                        <TextBlock x:Name="TxtWardrobeCharmHeader" Text="{loc:Str profile_customize_wardrobe_charms}" Classes="hint"/>
+                                        <WrapPanel x:Name="WardrobeCharmHost"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{loc:Str profile_customize_wardrobe_hint}" Classes="hint"/>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel x:Name="LooksSection" Spacing="8">
+                                <Button x:Name="BtnStore" HorizontalAlignment="Stretch">
+                                    <TextBlock Text="{loc:Str profile_studio_store}" TextWrapping="Wrap"/>
+                                </Button>
+                                <StackPanel x:Name="SavedLooks" Spacing="7"/>
+                                <TextBlock Text="{loc:Str tab_presets}" FontWeight="Bold" Margin="0,4"/>
+                                <StackPanel x:Name="Presets" Spacing="7"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="3" BorderBrush="#597B8A99" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Str profile_customize_accent}" FontWeight="Bold" Margin="0,0,0,7"/>
+                            <WrapPanel x:Name="AccentHost"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

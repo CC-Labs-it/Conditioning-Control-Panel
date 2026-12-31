@@ -1,0 +1,75 @@
+<!-- PORTED from ConditioningControlPanel/Features/SchedulerFeatureControl.xaml (7.4.5, Readable Rows).
+     Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
+     directly. Deviations, all forced by real WPF/Avalonia differences:
+       Style="{StaticResource X}"  ->  Theme="{StaticResource X}"
+       Checked/Unchecked/LostFocus ->  wired in code-behind (porting convention)
+     Every handler writes to App.Settings on WPF; here the values are placeholders - see the
+     code-behind. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.SchedulerFeatureControl">
+
+    <!-- Roomy page (owner 2026-12-24, the look of FlashFeatureControl). SchedulerRackPanel frames it and adds the help "?".
+         No preview: this feature draws nothing on screen, so the side under the button stays empty. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
+
+        <feat:FeatureButton x:Name="ChkEnabled" rows:RoomyPage.Place="Title" Feature="scheduler"
+                            Content="{loc:StrBare section_scheduler}" ToolTip.Tip="{loc:Str st4_scheduler_hint}"/>
+
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+        <Border Theme="{StaticResource SettingCardStyle}" VerticalAlignment="Top">
+            <Grid>
+                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                        Background="{StaticResource SectionHueStudioBrush}"/>
+                <StackPanel Margin="14,6,12,8">
+
+                    <!-- Time range -->
+                    <rows:RowCell Theme="{StaticResource OptionRow}">
+                        <rows:RowLabel Text="{loc:Str st4_scheduler_time_range}" Emblem="When"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBox x:Name="TxtStart" AutomationProperties.Name="{loc:StrBare label_ramp_start}" Text="16:00" Width="74"
+                                     Background="{DynamicResource SurfaceBgBrush}"
+                                     Foreground="White" BorderBrush="{DynamicResource PinkBrush}"
+                                     Padding="6,3" FontSize="13" TextAlignment="Center"/>
+                            <fx:IconGlyph Kind="ArrowRight" Foreground="{DynamicResource PinkBrush}"
+                                          Size="15" Margin="10,0" VerticalAlignment="Center"/>
+                            <TextBox x:Name="TxtEnd" AutomationProperties.Name="{loc:StrBare label_ramp_end}" Text="22:00" Width="74"
+                                     Background="{DynamicResource SurfaceBgBrush}"
+                                     Foreground="White" BorderBrush="{DynamicResource PinkBrush}"
+                                     Padding="6,3" FontSize="13" TextAlignment="Center"/>
+                        </StackPanel>
+                    </rows:RowCell>
+
+                    <!-- Active days -->
+                    <rows:RowCell Theme="{StaticResource OptionRow}">
+                        <rows:RowLabel Text="{loc:Str st4_scheduler_active_days}" Emblem="When"/>
+                        <WrapPanel VerticalAlignment="Center">
+                            <CheckBox x:Name="DayMon" Content="M" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DayTue" Content="T" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DayWed" Content="W" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DayThu" Content="T" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DayFri" Content="F" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DaySat" Content="S" Foreground="White" Margin="0,0,10,0" IsChecked="True" FontSize="13"/>
+                            <CheckBox x:Name="DaySun" Content="S" Foreground="White" IsChecked="True" FontSize="13"/>
+                        </WrapPanel>
+                    </rows:RowCell>
+
+                    <TextBlock x:Name="TxtHint" Text="{loc:Str st4_scheduler_hint}" TextWrapping="Wrap" FontSize="13"
+                               Foreground="{StaticResource TextMutedBrush}" Margin="0,6,0,4"/>
+
+                </StackPanel>
+            </Grid>
+        </Border>
+            </rows:RoomyRows>
+        </ScrollViewer>
+
+    </rows:RoomyPage>
+</UserControl>

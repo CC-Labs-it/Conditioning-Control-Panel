@@ -57,8 +57,7 @@ public class ModAwarePremiumPlateTests
         return dir!.FullName;
     }
 
-    private static string TabPath(string file)
-        => Path.Combine(RepoRoot(), "ConditioningControlPanel", "Views", "Tabs", file);
+    private static string TabPath(string file) => SourceRoots.FindProductFile("Views", "Tabs", file);
 
     private static string TabText(string file) => File.ReadAllText(TabPath(file));
 
@@ -94,7 +93,7 @@ public class ModAwarePremiumPlateTests
     public void TheArtIsOnDisk(string view, string art, string heroBrush, string sideBrush)
     {
         _ = view; _ = heroBrush; _ = sideBrush;
-        var file = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources",
+        var file = Path.Combine(RepoRoot(), "Assets",
             art.Replace('/', Path.DirectorySeparatorChar));
         Assert.True(File.Exists(file), $"{art} is missing from Resources/ - a blank plate on a default install");
     }
@@ -201,7 +200,7 @@ public class ModAwarePremiumPlateTests
         Assert.Contains("\"features/bambi takeover.png\"", cs, StringComparison.Ordinal);
         Assert.Contains("\"features/takeover.png\"", cs, StringComparison.Ordinal);
 
-        var main = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var main = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
         Assert.Contains("\"features/bambi takeover.png\"", main, StringComparison.Ordinal);
         Assert.Contains("BuiltInMods.BambiSleepId", main, StringComparison.Ordinal);
     }
@@ -209,7 +208,7 @@ public class ModAwarePremiumPlateTests
     [Fact]
     public void BothTakeoverBaseFilesShipWithTheApp()
     {
-        var resources = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources");
+        var resources = Path.Combine(RepoRoot(), "Assets");
         Assert.True(File.Exists(Path.Combine(resources, "features", "takeover.png")));
         Assert.True(File.Exists(Path.Combine(resources, "features", "bambi takeover.png")));
     }

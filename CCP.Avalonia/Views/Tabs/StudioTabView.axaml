@@ -1,0 +1,294 @@
+<!-- PORTED from ConditioningControlPanel/Views/Tabs/StudioTabView.xaml.
+     Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
+     directly. Deviations, all forced by real WPF/Avalonia differences or by what this head
+     does not carry yet:
+
+       <Style x:Key TargetType>          ->  <ControlTheme x:Key TargetType>
+       Style="{StaticResource X}"        ->  Theme, set as a DynamicResource from code (see
+                                            RenderRackRows: the rows are built in the constructor,
+                                            before this control is attached and can resolve a
+                                            StaticResource at all)
+       ControlTemplate.Triggers          ->  ^:pointerover / ^:checked nested selectors
+       Visibility="Collapsed"            ->  IsVisible="False"
+       helpers:EmojiTextBlock            ->  TextBlock (Avalonia renders colour emoji natively)
+       <ContentPresenter/>               ->  Content/ContentTemplate TemplateBindings, or the
+                                            templated row draws nothing (CLAUDE.md trap 6)
+       Image Source="pack://.../nav/door_studio.png"
+                                         ->  an Image over the wash chip, painted from code by
+                                            ApplyDoorIcon (Helpers.ModArt.TryLoad, mod override
+                                            first, this head's avares:// copy second). The chip and
+                                            its emoji stay underneath as the no-art fallback, which
+                                            is the WPF null path.
+
+     The whole rack list is built in code from one table, exactly as on WPF - the key, the icon,
+     the label, the dot, the panel and the bark key can never drift apart. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:studio="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Studio"
+             xmlns:tabs="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.StudioTabView">
+
+    <UserControl.Resources>
+
+        <!-- Rack row. Same grammar as the nav rail's active indicator and the Settings door's
+             section pills: a 3px accent bar plus a tinted fill. Deliberately no animation - a
+             pseudo-class setter is not one, so there is nothing here for a motion kill-switch to
+             gate or stop.
+
+             HEIGHT IS A MINIMUM, NOT A FIXED SIZE. The resting row is 48 - tall enough for the
+             42px neon sign RenderRackRows builds - but the CHECKED row of a module that has a tile
+             swaps its content for a 56px full-bleed tile, and the row has to grow into it. The
+             Height setter below is what the code-behind overrides on Checked and ClearValue()s on
+             Unchecked; the template's MinHeight is the floor that keeps every other row honest. -->
+        <ControlTheme x:Key="RackEntryStyle" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="StudioRack"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="MinHeight" Value="48"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <!-- Null, not the RadioButton default: TierRim below paints whatever sits in
+                 BorderBrush, and only BuildRack's tiered rows put a brush there (gold = Tier 1,
+                 diamond = Tier 2 - the tier livery, Theme/Brushes.xaml). Free rows stay rimless. -->
+            <Setter Property="BorderBrush" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Background="Transparent" MinHeight="48">
+                        <!-- Selected = the detail pane's own surface (StudioRackRules), so the row
+                             and the pane beside it read as one object. Not a hue tint: the hue
+                             is spent on the bar and on the dots. -->
+                        <Border Name="RowFill" CornerRadius="8" Opacity="0"
+                                Background="{DynamicResource SurfaceBgBrush}"/>
+                        <!-- The tier rim. A stroke, never a fill, and hit-test invisible so it is
+                             pure livery: selection (RowFill/RowBar) and hover keep their existing
+                             grammar underneath it. -->
+                        <Border Name="TierRim" CornerRadius="8" BorderThickness="1"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                IsHitTestVisible="False"/>
+                        <Border Name="RowBar" Width="3" CornerRadius="2" Margin="0,5"
+                                HorizontalAlignment="Left" IsVisible="False"
+                                Background="{DynamicResource SectionHueStudioBrush}"/>
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Margin="8,0,6,0" VerticalAlignment="Center"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+
+            <Style Selector="^:pointerover">
+                <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#RowFill">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Style>
+
+            <Style Selector="^:checked">
+                <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+            <Style Selector="^:checked /template/ Border#RowFill">
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+            <Style Selector="^:checked /template/ Border#RowBar">
+                <Setter Property="IsVisible" Value="True"/>
+            </Style>
+        </ControlTheme>
+
+    </UserControl.Resources>
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- ============================ page header ============================ -->
+        <Grid Grid.Row="0" Margin="4,2,4,12" ColumnDefinitions="Auto,*">
+            <!-- The WPF Image's pack:// Source is only the DEFAULT; the real art comes from the
+                 mod on every repaint. Both halves resolve here now, so the chip is the fallback
+                 rather than the stand-in - see ApplyDoorIcon. -->
+            <Border x:Name="ImgStudioDoorIcon"
+                    Grid.Column="0" Width="30" Height="30" Margin="0,0,12,0"
+                    VerticalAlignment="Center" CornerRadius="8"
+                    Background="{DynamicResource SectionHueStudioWashBrush}"
+                    BorderThickness="1" BorderBrush="{DynamicResource SectionHueStudioBorderBrush}"
+                    ClipToBounds="True">
+                <Panel>
+                    <fx:IconGlyph x:Name="TxtStudioDoorGlyph" Kind="Options" Size="15"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <!-- ApplyDoorIcon writes the medallion here and hides the glyph; a null
+                         resolve leaves this collapsed and the wash chip standing, which is the
+                         WPF null path. -->
+                    <Image x:Name="ImgStudioDoorArt" IsVisible="False" Stretch="UniformToFill"/>
+                </Panel>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Theme="{StaticResource Type.PageTitle}" x:Name="TxtStudioTitle" Text="{loc:Str st4_studio_title}"/>
+                <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str st4_studio_subtitle}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ========================== rack + detail pane ======================== -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+
+            <!-- The rack list. Fixed 230 wide per the Phase-4 contract; rows are built in code
+                 from the single rack table. -->
+            <Border Grid.Column="0" Width="230" Margin="0,0,14,0"
+                    Background="{DynamicResource DarkerBgBrush}" BorderBrush="#2A2A46"
+                    BorderThickness="1" CornerRadius="12" Padding="8,10">
+                <!-- Star above Auto (WPF StudioTabView.xaml:181-218): the rack scrolls inside
+                     whatever the gesture line leaves, so the line is never pushed off the card. -->
+                <Grid RowDefinitions="*,Auto">
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="RackList"/>
+                    </ScrollViewer>
+                    <!-- THE GESTURE LINE (WPF RackGestureHint: 10pt, muted, centred, LineHeight 13),
+                         docked for good under the rack with a 1px top rule. -->
+                    <Border Grid.Row="1" Margin="2,0,2,0" Padding="0,5,0,1"
+                            BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="0,1,0,0">
+                        <TextBlock Text="{loc:Str st4_rack_gesture_hint}" FontSize="10"
+                                   Foreground="{DynamicResource TextMutedBrush}" TextAlignment="Center"
+                                   TextWrapping="Wrap" LineHeight="13"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- The detail column. -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+
+                <!-- RETIRED, NOT DELETED.
+                     This was the stand-in for the FeaturePopupWindow title bar. Every feature page
+                     now draws its OWN in-page hero, which named the module twice - so every rack
+                     entry sets OwnHeader and RefreshDetailHeader collapses this on every selection.
+                     It stays in the tree, still x:Named, still repainted: a page that ever loses
+                     its in-page hero passes ownHeader:false and gets this bar back with no new
+                     XAML. Do not delete it and do not rename TxtDetailIcon / TxtDetailTitle. -->
+                <Border x:Name="DetailHeader" Grid.Row="0" Margin="0,0,0,10" Padding="14,9"
+                        Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#2A2A46"
+                        BorderThickness="1" CornerRadius="10">
+                    <StackPanel Orientation="Horizontal">
+                        <fx:IconGlyph x:Name="TxtDetailIcon" Size="15"
+                                      VerticalAlignment="Center" Margin="0,0,9,0"/>
+                        <TextBlock x:Name="TxtDetailTitle" Foreground="White" FontSize="14"
+                                   FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Every module's panel, all instantiated, exactly one visible.
+
+                     Each Features/* panel gets its OWN ScrollViewer and ~14px of padding because
+                     that is what FeaturePopupWindow gave it; without it the long panels - Flash,
+                     BouncingText, Spiral - clip silently with no scrollbar at all. -->
+                <Grid x:Name="DetailHost" Grid.Row="1">
+
+                    <!-- Every page scrolls its own options (rows:RoomyPage), so its preview stays in view. -->
+                    <ScrollViewer x:Name="HostFlash" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:FlashFeatureControl x:Name="PanelFlash"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostWallpaper" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <studio:WallpaperFeatureControl x:Name="PanelWallpaper"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostVisuals" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:VisualsFeatureControl x:Name="PanelVisuals"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostVideo" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:VideoFeatureControl x:Name="PanelVideo"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostSubliminal" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:SubliminalFeatureControl x:Name="PanelSubliminal"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostSpiral" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:SpiralFeatureControl x:Name="PanelSpiral"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostPinkFilter" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:PinkFilterFeatureControl x:Name="PanelPinkFilter"/>
+                    </ScrollViewer>
+
+                    <!-- TxtTriggerEggHint travels with this panel. -->
+                    <ScrollViewer x:Name="HostBubblePop" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:BubblePopFeatureControl x:Name="PanelBubblePop"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostLockCard" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:LockCardFeatureControl x:Name="PanelLockCard"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostBubbleCount" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:BubbleCountFeatureControl x:Name="PanelBubbleCount"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostBouncingText" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:BouncingTextFeatureControl x:Name="PanelBouncingText"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostMindWipe" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <feat:MindWipeFeatureControl x:Name="PanelMindWipe"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostBrainDrain" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <studio:BrainDrainFeatureControl x:Name="PanelBrainDrain"/>
+                    </ScrollViewer>
+
+                    <!-- SystemFeatureControl and AppInfoFeatureControl are deliberately NOT rack
+                         modules (Phase-4 contract): System is configuration + the No-Panic safety
+                         control, and both belong to the Settings/Home doors. -->
+
+                    <!-- Hosted RAW, as on WPF: HapticsTabView's root is already a ScrollViewer
+                         and it carries its own page header, which is why the `haptics` row passes
+                         the default ownHeader:true and DetailHeader hides for this module. -->
+                    <tabs:HapticsTabView x:Name="PanelHaptics" IsVisible="False"/>
+
+                    <!-- These wrap the LIVE Features/SchedulerFeatureControl and
+                         Features/IntensityRampFeatureControl. Both fire the popup's single
+                         "SchedulerRamp" bark key. -->
+                    <ScrollViewer x:Name="HostScheduler" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <studio:SchedulerRackPanel x:Name="PanelScheduler"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer x:Name="HostRamp" IsVisible="False"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="2,0,14,10">
+                        <studio:RampRackPanel x:Name="PanelRamp"/>
+                    </ScrollViewer>
+
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

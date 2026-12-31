@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -41,42 +41,17 @@ public class YouLibraryDoorTests
     //  fixtures
     // =====================================================================================
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
-    }
+    private static string ReadSource(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
-    private static string ProductDir => Path.Combine(RepoRoot(), "ConditioningControlPanel");
-
-    private static string ReadSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { ProductDir }.Concat(parts).ToArray()));
-
-    /// <summary>Build output and nested agent worktrees, matched on the path RELATIVE to the
-    /// product directory.</summary>
-    ///
-    /// <para>Matching the ABSOLUTE path is the bug this replaces: an agent worktree checks the whole
-    /// repo out under <c>&lt;repo&gt;/.claude/worktrees/&lt;name&gt;/</c>, so every file's absolute
-    /// path carries a <c>.claude</c> segment and the walk excluded all of them — the source scan
-    /// below then "passed" against an empty set in a worktree and only really ran on a normal
-    /// checkout. The exclusion is about directories INSIDE the tree under test, so only the
-    /// relative path may decide it.</para>
-    private static bool IsExcludedSource(string file)
-    {
-        var skip = new[] { "obj", "bin", ".claude" };
-        return Path.GetRelativePath(ProductDir, file)
-                   .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                   .Any(segment => skip.Contains(segment, StringComparer.OrdinalIgnoreCase));
-    }
+    // The product source walk (and the exclusions that used to live here — build output, and the
+    // nested agent worktrees under .claude/ that are other branches' copies of this same tree)
+    // now lives in SourceRoots, so it covers CCP.Core as well as the WPF head.
 
     private static string MainWindowXaml() => ReadSource("MainWindow", "MainWindow.xaml");
 
     private static Dictionary<string, string> Language(string file)
     {
-        var path = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", file);
+        var path = Path.Combine(SourceRoots.LanguagesDirectory, file);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
 
         // Indexer, not ToDictionary: several language files carry duplicate keys (en.json has 14,
@@ -118,15 +93,12 @@ public class YouLibraryDoorTests
         var key = labelKey.Substring("yl7_nav_".Length);
         var tab = ConditioningControlPanel.Services.UI.NavSections.Find("library")!.Tabs.SingleOrDefault(t => t.Key == key);
         Assert.True(tab != null, key + " is not a Library tab in NavSections");
-        Assert.Equal(ConditioningControlPanel.Services.UI.NavTabKind.Launcher, tab!.Kind);
+        // The Catalogue is a page tab since 2026-12-24 (the Avalonia app has the page; here its key opens the website).
+        Assert.Equal(key == "catalogue" ? ConditioningControlPanel.Services.UI.NavTabKind.Tab : ConditioningControlPanel.Services.UI.NavTabKind.Launcher, tab!.Kind);
         Assert.Equal(labelKey, tab.LabelKey);
         Assert.True(Language("en.json").ContainsKey(tipKey), tipKey + " is gone from en.json");
 
-        var sources = Directory
-            .EnumerateFiles(ProductDir, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !IsExcludedSource(f))
-            .ToList();
-        Assert.True(sources.Count > 0, "the product source walk found no .cs files under " + ProductDir);
+        var sources = SourceRoots.EnumerateProductSources("*.cs");
         var found = sources.Any(f => Regex.IsMatch(File.ReadAllText(f), @"\bvoid\s+" + handler + @"\s*\("));
         Assert.True(found, handler + " is defined nowhere: the Library pill has nothing to open");
     }
@@ -144,13 +116,16 @@ public class YouLibraryDoorTests
     public void TheLibraryLaunchersClaimNoTabKey()
     {
         // A rail row that claims a key the app has no view for leaves the active indicator
-        // pointing at nothing. These four open a dialog, a website, a dialog and a window.
-        // Nav rework (2026-10-06): NavSections is the map; the four are Launcher tabs, which
+        // pointing at nothing. These three open a dialog, a dialog and a window.
+        // Nav rework (2026-10-06): NavSections is the map; the three are Launcher tabs, which
         // the strip opens through OpenLibraryLauncher and ShowTab never sees.
         var lib = ConditioningControlPanel.Services.UI.NavSections.Find("library")!;
         Assert.Equal("assets", lib.DefaultTab);
-        foreach (var key in new[] { "mods", "catalogue", "phrases", "medialog" })
+        foreach (var key in new[] { "mods", "phrases", "medialog" })
             Assert.Equal(ConditioningControlPanel.Services.UI.NavTabKind.Launcher, lib.Tabs.Single(t => t.Key == key).Kind);
+        // The Catalogue has a page in the Avalonia app; ShowTab here leaves for the website before the page tables are read.
+        var nav = ReadSource("MainWindow", "MainWindow.TabNavigation.cs");
+        Assert.Matches(@"if \(tab == ""catalogue""\)\s*\{\s*OpenLibraryLauncher\(""catalogue""\);\s*return;", nav);
     }
 
     [Fact]

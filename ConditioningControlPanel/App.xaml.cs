@@ -41,6 +41,7 @@ namespace ConditioningControlPanel
         [STAThread]
         public static void Main(string[] args)
         {
+            PerfBench.SinceMain.Start(); // first line of Main, shared benchmark definition
             var app = new App();
             app.InitializeComponent();
             app.Run();
@@ -174,33 +175,17 @@ namespace ConditioningControlPanel
 
         /// <summary>
         /// User data folder path in LocalAppData - persists across updates.
-        /// CCP_USERDATA_DIR redirects the whole tree (settings, logs, content, mods) so test
-        /// harnesses can run against a sandbox instead of the real profile; same env-hook
-        /// pattern as the CCP_STRESS_* knobs.
+        /// Resolution (including the CCP_USERDATA_DIR override) lives in
+        /// <see cref="CorePaths.UserData"/>; this stays as the name ~580 files and the XAML already
+        /// use. Document the behaviour there, not here.
         /// </summary>
-        public static string UserDataPath { get; } = ResolveUserDataPath();
-
-        private static string ResolveUserDataPath()
-        {
-            string? overrideDir = null;
-            try { overrideDir = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"); }
-            catch (Exception ex) { Diag.Swallowed(ex); }
-            return ResolveUserDataPath(overrideDir);
-        }
+        // CCP_USERDATA_DIR (main's ResolveUserDataPath) lives in CorePaths.ResolveUserData now,
+        // with the same rooted-path check and the same LocalApplicationData fallback, so every
+        // head gets the sandbox hook rather than only this one.
+        public static string UserDataPath => CorePaths.UserData;
 
         /// <summary>The user data root for a given CCP_USERDATA_DIR value (null = not set).</summary>
-        internal static string ResolveUserDataPath(string? overrideDir)
-        {
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(overrideDir) && Path.IsPathRooted(overrideDir))
-                    return overrideDir;
-            }
-            catch (Exception ex) { Diag.Swallowed(ex); }
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ConditioningControlPanel");
-        }
+        internal static string ResolveUserDataPath(string? overrideDir) => CorePaths.UserDataFor(overrideDir);
 
         /// <summary>
         /// User assets folder path - for user-added content that persists across updates
@@ -248,6 +233,674 @@ namespace ConditioningControlPanel
             }
         }
         private static bool _warnedMissingCustomAssetsPath;
+
+        /// <summary>
+        /// Hands Core the live assets-path getter. Seeded from a static ctor because
+        /// <see cref="Main"/> is itself a static member of App: the cctor therefore runs before
+        /// Main's body, i.e. before this exe executes anything. The lambda defers the actual read,
+        /// so App's own static-init order is irrelevant here.
+        ///
+        /// <para>A host that never touches App (test host, XAML designer, a future Avalonia head)
+        /// leaves the hook null - and that is still correct, not merely safe: the only thing that
+        /// can make the answer differ from the default is <c>Settings.Current.CustomAssetsPath</c>,
+        /// which cannot be populated without touching <c>App.Settings</c>, which triggers this
+        /// cctor. Unseeded therefore implies no settings, and Core's fallback
+        /// (<c>UserData/assets</c>) is exactly what <see cref="EffectiveAssetsPath"/> returns in
+        /// that state.</para>
+        ///
+        /// <para>Note this ctor removes <c>beforefieldinit</c> from App. Keep the body to hook
+        /// wiring only - never a logger, a directory create, or a service touch (Tests'
+        /// WpfRenderHarness constructs App on a test thread and relies on that).</para>
+        /// </summary>
+        static App()
+        {
+            CorePaths.EffectiveAssetsProvider = () => EffectiveAssetsPath;
+            // Chaos bubble payloads are Core data; what firing one does is this head's.
+            Services.Chaos.EffectPayload.Firer = Services.Chaos.EffectPayloadFiring.Fire;
+
+            // Goon Game seams (CCP.Core/Services/GoonGame): the Scrolller downloader and the
+            // Discord link both live in this head.
+            Services.GoonGame.GoonOnlineMedia.Materialize = (url, ct) => Services.Fyp.Online.RemoteMediaCache.MaterializeAsync(url, ct, ownerReleases: true);
+            Services.GoonGame.GoonOnlineMedia.ReleaseTempFile = Services.Fyp.Online.RemoteMediaCache.ReleaseTempFile;
+            Services.GoonGame.GoonAvatarCache.OwnDiscordProvider = () =>
+                Discord is { IsAuthenticated: true } d ? (true, d.Avatar, d.GetAvatarUrl(128)) : (false, null, null);
+            // Own-media transfer (CCP.Core/Services/Media/Transfer): the library walk, the webp
+            // header check and the WinRT video engine are this head's.
+            Services.Transfer.AssetCompressionPlanner.ActivePool = Services.Chaos.DtrhAssetManifest.EnumerateActive;
+            Services.Transfer.AssetCompressionPlanner.IsAnimatedWebp = Services.AnimatedWebp.IsAnimated;
+            Services.Transfer.WinRtVideoTranscoder.Install();
+
+            // Mod seam. Localization moved to CCP.Core and VocabTokens needs the active mod's
+            // overrides, but App derives from System.Windows.Application and cannot exist there.
+            // These run lazily on every read, so the mod system coming up after localization is
+            // fine - which it does, and which the old inline code handled with a try/catch.
+            //
+            // ActiveModToken is an identity token only: VocabTokens ReferenceEquals it against
+            // the previous value to decide whether to rebuild its cache, and never reads a
+            // property off it. That is what lets Core stay free of ModManifest.
+            // The UI-thread seam. Core code that must touch the UI thread (a settings serialize
+            // racing an edit, a mod collection mutation) hops through here instead of reaching for
+            // System.Windows.Application.Current.Dispatcher, which Core cannot name.
+            Services.Awareness.AwarenessObserver.EntitlementProvider = () =>
+                Patreon?.HasPremiumAccess == true || DailyFree?.IsFreeToday("awareness") == true;
+            Services.Awareness.AwarenessObserver.PostToUi = action =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.HasShutdownStarted) dispatcher.BeginInvoke(action);
+            };
+            CoreDispatch.PostProvider = action =>
+            {
+                var d = Current?.Dispatcher;
+                if (d is null || d.HasShutdownStarted) { action(); return; }
+                if (d.CheckAccess()) action(); else d.BeginInvoke(action);
+            };
+            CoreDispatch.InvokeProvider = (func, timeout) =>
+            {
+                var d = Current?.Dispatcher;
+                if (d is null || d.HasShutdownStarted || d.CheckAccess()) return (true, func());
+
+                var op = d.InvokeAsync(func);
+                // Observe a faulted op even if the wait times out, otherwise it resurfaces through
+                // TaskScheduler.UnobservedTaskException with no useful context.
+                op.Task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                if (op.Task.Wait(timeout)) return (true, op.Task.Result);
+
+                // Bounded on purpose: a busy or wedged UI thread must never stall the engine.
+                op.Abort();
+                return (false, null);
+            };
+            // The Goon Game match engine moved to Core; it drops UI callbacks once the dispatcher dies.
+            Services.GoonGame.GoonDispatch.ShutdownStarted = () =>
+                Current?.Dispatcher is { } gd && (gd.HasShutdownStarted || gd.HasShutdownFinished);
+
+            Services.Deeper.EnhancementResolver.LibraryMatchProvider = (path, type) => EnhancementLibrary?.FindMatch(path, type);
+            Services.Deeper.AudioWaveformCache.Decoder = Services.Deeper.MediaDurationProbe.DecodeWaveform;
+            Services.SettingsPaletteIndex.JustDropDoorAvailableProvider = () => Services.JustDrop.JustDropService.DoorAvailable;
+            Services.SettingsPaletteIndex.GameAvailableProvider = id => Services.Launcher.LauncherCatalogue.Find(id)?.Available == true;
+            Services.Companion.ConversationDelivery.QuestsOpenProvider = () => Quests?.HasUnfinishedQuest();
+            // Mod art. ResolveUri already walks event skin -> active mod -> embedded and hands
+            // back a file:// URI for the first two and a pack:// one for the third, so "is there
+            // an override" is "did it come back as a file", answered in ONE pass of the chain.
+            // Core only ever wants the override, never our pack:// fallback - the other heads
+            // package their shipped art differently.
+            CoreModArt.OverridePathProvider = resourcePath =>
+            {
+                var uri = Services.ModResourceResolver.ResolveUri(resourcePath);
+                return uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                    ? new Uri(uri).LocalPath
+                    : null;
+            };
+            CoreModArt.HasAvatarPortraitsProvider = Services.AvatarPortraitLoader.HasManifestForActiveMod;
+            // The AUDIO half of the same seam: the mod's replacement cue only, never our
+            // ContentLocator fallback - Core must not learn where a head keeps its shipped sounds.
+            CoreModArt.AudioOverridePathProvider = Services.ModResourceResolver.ModOverrideAudioPath;
+            // The settings model now lives in Core; Core code reads the live instance through
+            // this. Settings is created later in OnStartup; the delegate reads it lazily.
+            CoreSettings.ServiceProvider = () => Settings;
+            // Core stop paths (Lockdown end) time their steps with the head's StopTrace (7.4.2 freeze hunt).
+            Services.Diagnostics.CoreStopTrace.BeginProvider = Services.Diagnostics.StopTrace.Begin;
+            // Winter season gate lives in Core; feed WPF MotionFx's ambient gate and change signal into it.
+            Services.Season.WinterSeason.AllowAmbientLoopsProvider = () => Services.MotionFx.AllowAmbientLoops;
+            Services.MotionFx.AmbientChanged += Services.Season.WinterSeason.RaiseChanged;
+            // Web page audio into the recent-sounds ring (#1540 / #1549): the gate is in Core, the ring writer here.
+            Services.Fyp.Online.ScrolllerWebGate.AttachHook = Services.Audio.WebAudioWatch.Attach;
+            // The browser video gate's rules live in Core; the WebView2 engine half stays here.
+            // Touching Instance also kicks off the shared environment build on first use, so a
+            // later video finds IsAvailable already settled. A file the page cannot serve (outside
+            // every mapped virtual host) would 404 and cost a pointless fallback, so it is decided
+            // here rather than at runtime.
+            Services.Video.Browser.BrowserVideoGate.EngineAccepts = (path, stableKey) =>
+                Services.Video.Browser.BrowserVideoEngine.Instance.IsAvailable
+                && Services.Video.Browser.BrowserVideoEngine.BuildPageUrl(path) != null
+                && !Services.Video.Browser.BrowserUnsafeVideoCache.Contains(path, stableKey);
+            // Race rules live in Core; the prize store and the NAudio decoder stay here.
+            Services.Race.RacingAccess.IsGrantedProvider = Services.Prizes.PrizeGrants.IsGranted;
+            Services.Race.TrackDecoder.DecodeProvider = Services.Race.NAudioTrackDecode.Decode;
+            // The Bureau's evidence index lives in Core; it reads this head's pack service.
+            Services.Bureau.BureauIndexService.InstalledPacksProvider = () => ContentPacks?.InstalledPacks;
+            Services.Bureau.BureauIndexService.ImageFilesProvider = packId => ContentPacks?.GetPackFiles(packId, "image") ?? new();
+            Services.Bureau.BureauIndexService.OpenFileProvider = (packId, entry) => ContentPacks?.GetPackFileStream(packId, entry);
+            // The compositor layers moved to Core; their per-monitor fill gate resolves screens here.
+            Services.Compositor.BaseLayer.ScreenTargetGate = ShouldRenderTargetOnScreen;
+            // The mod service's side effects on a switch, and what it asks the head.
+            CoreModsHooks.ModSwitched = newCompanionName => Brain?.OnModSwitched(newCompanionName);
+            CoreModsHooks.ReloadBarkRules = () => Bark?.ReloadRules();
+            CoreModsHooks.EventAccentHexProvider = () => LiveEvent?.AccentHex;
+            CoreModsHooks.ActiveCompanionProvider = () => Companion?.ActiveCompanion;
+            CoreModsHooks.SwitchCompanion = cid => Companion?.SwitchCompanion(cid);
+            CoreModsHooks.CloseDtrhHost = () => { if (Services.Chaos.DtrhHostService.IsActive) Services.Chaos.DtrhHostService.CloseActive(); };
+            CoreModsHooks.CloseArcademyHost = () => { if (Services.Arcademy.ArcademyHostService.IsActive) Services.Arcademy.ArcademyHostService.CloseActive(); };
+            CoreModsHooks.ClearModResourceCache = Services.ModResourceResolver.ClearCache;
+            CoreModsHooks.InvalidatePortraitAvailability = Services.AvatarPortraitLoader.InvalidateAvailabilityCache;
+            CoreModsHooks.RefreshVoiceLineIndex = Services.CompanionPhraseService.RefreshVoiceLineIndex;
+            CoreModsHooks.InvalidateStablePrompt = Services.BambiSprite.InvalidateStablePrompt;
+            // Lazy: the field is reassigned when the tube reloads its link list.
+            CoreModsHooks.KnownVideoLinksProvider = () => AvatarTubeWindow.KnownVideoLinks;
+            // The running session's hold on the phrase pools (#906). Each reads Active afresh.
+            CoreSession.NoteUserPhrasePoolEdit = name => Services.SessionEngine.Active?.NoteUserPhrasePoolEdit(name);
+            CoreSession.ReapplyPhrasePoolOverrides = () => Services.SessionEngine.Active?.ReapplyPhrasePoolOverrides();
+            CoreSession.UserPhrasePoolsWhileOverriding = () =>
+                Services.SessionEngine.Active is { IsOverridingPhrasePools: true } engine
+                    ? (engine.UserSubliminalPool, engine.UserLockCardPool, engine.UserBouncingTextPool)
+                    : null;
+            // The bark seam (CCP.Core/CoreBark.cs). BarkService stays here - it subscribes to some
+            // fifty head services and speaks through the avatar window - so only the doorbell
+            // crosses. Every lambda reads the static LAZILY: Bark is constructed in OnStartup,
+            // long after this ctor, so a method group would bind null once and stay null.
+            CoreBark.UiAction = a => Bark?.NotifyUiAction(a);
+            CoreBark.TabNavigated = t => Bark?.NotifyTabNavigated(t);
+            CoreBark.FeatureOpened = f => Bark?.NotifyFeatureOpened(f);
+            CoreBark.AvatarClicked = () => Bark?.NotifyAvatarClicked();
+            CoreBark.ChaosDraftAutopick = () => Bark?.NotifyChaosDraftAutopick();
+            CoreBark.ChaosResultsShown = (score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty) =>
+                Bark?.NotifyChaosResultsShown(score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty);
+            CoreBark.ChaosRankUp = rank => Bark?.NotifyChaosRankUp(rank);
+            CoreBark.AllLinesProvider = () =>
+                (System.Collections.Generic.IReadOnlyList<Services.Bark.BarkLineInfo>?)Bark?.GetAllBarkLines()
+                ?? System.Array.Empty<Services.Bark.BarkLineInfo>();
+            // EMI's names and bark mirror live in Core; what only the desk can see crosses here.
+            // Lazy like the bark seam: EmiDesk and Video are built in OnStartup.
+            Services.EmiDesk.EmiNames.TargetLabelProbe = id => Services.EmiDesk.EmiTargets.Find(id)?.Label;
+            Services.EmiDesk.EmiBarkBridge.DeskFire = () => EmiDesk is { } desk ? desk.Fire : null;
+            Services.EmiDesk.EmiBarkBridge.VideoTitleProbe = () => Video?.LastVideoTitle ?? Video?.LastVideoPath;
+            // The downloadable packs: the pack service seeds what the mod service reads.
+            CoreReleaseContent.StampProvider = ReleaseContentService.GetStampFor;
+            CoreReleaseContent.PackInfoProvider = id => ReleaseContent?.GetPackInfo(id);
+            // Install stamps are written on the UI thread (blocking); skipped once shutdown started.
+            CoreReleaseContent.UiInvoke = apply =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher == null) { apply(); return true; }
+                if (dispatcher.HasShutdownStarted) return false;
+                if (dispatcher.CheckAccess()) apply();
+                else dispatcher.Invoke(apply);
+                return true;
+            };
+            // The build's own release identity, for the views (Settings ▸ Updates, phrase-backup
+            // stamps) that need a version string or the installed build's notes and nothing else.
+            CoreReleaseContent.AppVersionProvider = () => Services.UpdateService.AppVersion;
+            CoreReleaseContent.PatchNotesProvider = () => Services.UpdateService.CurrentPatchNotes;
+            // Core PlayerLook reads other players' looks against the ids this head can draw.
+            Services.PlayerLook.KnownIdsProvider = () => (Services.CosmeticsCatalog.AllAvatarIds(), Services.ShopCosmetics.FrameIds());
+            // EmiLineEngine lives in Core; the two ask probes it used to read off App land here.
+            Services.EmiDesk.EmiLineEngine.AskSituationProbe = () => EmiDesk?.AskSituationOk() == true;
+            Services.EmiDesk.EmiLineEngine.EffectFeasibleProbe = Services.EmiDesk.EmiOffers.EffectFeasible;
+            // EmiNudgeWorld lives in Core too; whether the desktop is quiet is the head's call.
+            Services.EmiDesk.EmiNudgeWorld.QuietProbe = () => EmiDesk?.NudgeQuiet() == true;
+            // The V2 client lives in Core; its 409-merged recovery re-runs head sign-in.
+            Services.V2AuthService.MergedRecovery = Services.MergedAccountRecovery.TryHandleAsync;
+            // Goon signaling moved to Core with its transports; its 409-merged recovery stays here.
+            Services.GoonGame.GoonSignalingClient.MergedAccountHook = Services.MergedAccountRecovery.TryHandle;
+            Services.MergedAccountRecoveryHead.Seed();
+            // The 401 path lives in Core too (AuthRecovery, ex ProfileSyncService.HandleUnauthorizedAsync). Its hooks
+            // run off the UI thread, so both hop back: a recovery restarts the heartbeat; the re-validate is
+            // Patreon first, then Discord (invite-code / email sessions have no provider to mint from).
+            Services.AuthRecovery.Recovered = () => Current?.Dispatcher.BeginInvoke(() => ProfileSync?.StartHeartbeat());
+            Services.AuthRecovery.ProviderRevalidate = () => Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                if (Patreon?.IsAuthenticated == true)
+                {
+                    Logger?.Information("[Auth] Re-validating Patreon to have the server re-issue the auth token");
+                    await Patreon.ValidateSubscriptionAsync(forceRefresh: true);
+                    return true;
+                }
+                if (Discord?.IsAuthenticated == true)
+                {
+                    Logger?.Information("[Auth] Re-validating Discord to have the server re-issue the auth token");
+                    await Discord.ValidateAndRefreshUserAsync(forceRefresh: true);
+                    return true;
+                }
+                return false;
+            }).Task.Unwrap() ?? Task.FromResult(false);
+            Services.Arcademy.ArcademySyncService.MergedRecovery = Services.MergedAccountRecovery.TryHandle;
+            // The Patreon/SubscribeStar lifecycle lives in Core too; validate prizes land here.
+            Services.ProviderSubscription.PrizesSink = Services.ProfileSyncService.ApplyValidatePrizes;
+            // BugReportService stays head-side in this layer, but its report assembly is portable.
+            // The diagnostic writer/heartbeat remains WPF; only its bounded tail crosses the seam.
+            BugReportService.DiagnosticTailProvider = VideoDiag.Tail;
+            // The report's "Active mod:" field also names the render path and Auto performance (ccp-bugs #1808).
+            BugReportService.ActiveModHeaderProvider = mod => Services.RenderLabels.ModHeader(mod,
+                RenderFlag(() => CompositorEnabled, false),
+                RenderFlag(() => Settings?.Current?.AutoPerformanceMode ?? true, true));
+            // VideoSurfaceHealth moved to Core; its per-surface line still lands in video-diag.log.
+            VideoSurfaceHealth.DiagSink = VideoDiag.Log;
+            // The freeze-report trio main added: the ring dump, the newest dump on disk and this
+            // session's log file. All three sinks are WPF-bound, so the head hands them over.
+            BugReportService.FlightRecorderDump = reason => Services.Logging.FlightRecorderSink.DumpIfActive(reason);
+            BugReportService.NewestFlightRecorderDump = Services.Logging.FlightRecorderSink.NewestDump;
+            BugReportService.SessionLogFile = () => Services.Logging.LogPipeline.SessionFilePath;
+            // Audio and AI availability, for the views that only need to play a sound or duck,
+            // and for the engine code that shapes content by whether an AI provider is usable.
+            CoreAudio.PlayOneShotProvider = (path, volume, tag, onStarted, onFinished) => Audio?.PlayOneShot(path, volume, tag, onStarted, onFinished);
+            CoreAudio.DuckProvider = strength => Audio?.Duck(strength);
+            CoreAudio.UnduckProvider = generation => Audio?.Unduck(generation);
+            CoreAudio.DuckGenerationProvider = () => Audio?.DuckGeneration ?? 0;
+            CoreAudio.IsOutputSuppressedProvider = () => Audio == null || Audio.IsOutputSuppressed;
+            CoreAi.IsAvailableProvider = () => Ai?.IsAvailable == true;
+            // The board's picture rules moved to Core; the PNG codec stays WPF imaging.
+            Services.Billboard.Board.BoardPng.Install();
+            // Mind wipe's playing half. The schedule (tick interval, per-tick probability, the
+            // session escalation and the clip folders) is MindWipeSchedule in Core; what cannot
+            // cross is NAudio's crossfading loop, so the card asks for it through this seam. Lazy
+            // lambdas: MindWipe is constructed in OnStartup, long after this ctor.
+            CoreMindWipe.TriggerOnceProvider = () => MindWipe?.TriggerOnce();
+            CoreMindWipe.StartLoopProvider = volume => MindWipe?.StartLoop(volume);
+            CoreMindWipe.StopLoopProvider = () => MindWipe?.StopLoop();
+            CoreMindWipe.IsLoopingProvider = () => MindWipe?.IsLooping == true;
+            CoreMindWipe.UpdateSettingsProvider = (frequency, volume) => MindWipe?.UpdateSettings(frequency, volume);
+            CoreMindWipe.ReloadClipsProvider = () => MindWipe?.ReloadAudioFiles();
+            CoreMindWipe.ClipCountProvider = () => MindWipe?.AudioFileCount ?? 0;
+            // Progression, for the ported minigame windows that award XP or record a streak. The
+            // source arrives as an XPSource member name - see CoreProgression for why - and an
+            // unknown name is charged to Other rather than dropped.
+            CoreProgression.AddXPProvider = (amount, source) =>
+                Progression?.AddXP(amount, Enum.TryParse<Services.XPSource>(source, out var s) ? s : Services.XPSource.Other);
+            CoreProgression.TrackBubbleCountResultProvider = correct => Achievements?.TrackBubbleCountResult(correct);
+            // MantraService moved to Core; its App.Quests / App.Chaster reads, unchanged.
+            CoreProgression.TrackMantraCompletedProvider = () => Quests?.TrackMantraCompleted();
+            MantraService.ChasterNote = reps => Chaster?.Note("mantra", reps);
+            // QuestService moved to Core; these are the head services it still reads. Lazy, like
+            // the App.X?. reads they replace (SkillTree, Programs and Haptics are built later).
+            // The Chaos run model moved to Core; these are the head pieces it still reads.
+            Services.Chaos.ChaosRunState.SkillMultProvider = () => SkillTree?.GetTotalXpMultiplier() ?? 1.0;
+            Services.Chaos.ChaosRunState.IconResolver = (cat, id) => Services.Chaos.ChaosArt.Resolve(cat, id);
+            Services.Chaos.ChaosRunConfig.AllVariantIds = Services.Chaos.ChaosBubbleVariants.AllIds;
+            // The narrative director and hooks moved to Core; voice, cards and the tutorial gate stay here.
+            Services.Chaos.ChaosNarrativeDirector.ActiveMode = () => Services.Chaos.ChaosModeService.ActiveMode;
+            Services.Chaos.ChaosNarrativeDirector.OnSpeak = Services.Chaos.ChaosNarrator.Speak;
+            Services.Chaos.ChaosNarrativeDirector.OnPlayConversation = Services.Chaos.ChaosStoryCards.Play;
+            Services.Chaos.ChaosNarrativeHooks.IsScripting = () => Services.Chaos.ChaosHappyPath.IsScripting;
+            Services.Chaos.ChaosNarrativeHooks.OnResetNarrator = Services.Chaos.ChaosNarrator.Reset;
+            CoreQuests.PatreonVerifyingProvider = () => Patreon?.IsVerifying;
+            CoreQuests.SubscribeStarVerifyingProvider = () => SubscribeStar?.IsVerifying == true;
+            CoreQuests.UseStreakShieldProvider = () => SkillTree?.UseStreakShield() == true;
+            CoreQuests.HasStreakShieldProvider = () => SkillTree?.HasSkill("good_girl_streak") == true
+                && Settings?.Current?.StreakShieldsRemaining > 0;
+            CoreQuests.CheckPerfectWeekBonusProvider = () => SkillTree?.CheckPerfectWeekBonus() ?? 0;
+            CoreQuests.TrackProgramVerifierProvider = (category, amount) => Programs?.TrackVerifier(category, amount);
+            CoreQuests.PlayCompletionEffectsProvider = () =>
+            {
+                // Play Windows notification sound. The perk opt-out drops the popup and its clip in
+                // MainWindow.Quests.cs; this ding has to go with them or it plays with nothing to explain it.
+                if (!PerkNotificationsSuppressed)
+                {
+                    SystemSounds.Exclamation.Play();
+                    Services.Audio.EngineOffAudioLog.Note("system:quest", "Exclamation");
+                }
+
+                // Quest completion posts its OWN event kind, so the Haptics tab's "Quest complete"
+                // routing row (enable / intensity / pattern / target toy) is what decides how this
+                // feels. ONE call only: two stacked overlapping copies of the pattern on the toy.
+                _ = Haptics?.PostEvent(Services.Haptics.Core.HapticEventKind.QuestComplete);
+            };
+            // A camera that cannot be COUNTED is not a camera that is MISSING: the strict pair
+            // throws, the gate's CachedProbe catches, and the answer is present + UNRESOLVED.
+            CoreQuests.CameraProbe = () => WebcamDeviceEnumerator.EnumerateStrict().Count > 0
+                || WebcamWinRtEnumerator.EnumerateStrict().Count > 0;
+            // Not SpeechService.HasCaptureDevice: that swallows a WaveIn throw into "false", which
+            // would read as absent AND resolved. A throw here reaches CachedProbe.Run and fails open.
+            CoreQuests.MicrophoneProbe = () => NAudio.Wave.WaveInEvent.DeviceCount > 0;
+            // The Training Programs ledger moved to Core (Services/Program/ProgramService.cs).
+            // These five are what it still cannot own: the pledge check, the toast, the badge
+            // store, the content-pack video count and the roadmap instance. Read lazily, because
+            // every one of these services is constructed in OnStartup, long after this ctor.
+            CoreProgram.HasPremiumProvider = () => Patreon?.HasPremiumAccess == true;
+            CoreProgram.NotifyProvider = (message, kind, duration) => Notifications?.Show(
+                message,
+                Enum.TryParse<Services.NotificationType>(kind, out var t) ? t : Services.NotificationType.Info,
+                duration);
+            CoreProgram.UnlockAchievementProvider = id => Achievements?.TryUnlock(id);
+            Services.Invites.InviteRewards.UnlockedProvider = () => Achievements?.Progress?.UnlockedAchievements;
+            Services.Invites.InviteRewards.TryUnlockProvider = id => Achievements?.TryUnlock(id) == true;
+            Services.Invites.InviteApi.DefaultIdentity = Services.BackRoom.BackRoomApi.AppIdentity;
+            Services.Invites.InviteApi.DefaultBaseUrl = () => Services.BackRoom.BackRoomApi.BaseUrl;
+            Services.Lobby.LobbyWire.DefaultIdentity = Services.BackRoom.BackRoomApi.AppIdentity;
+            Services.Lobby.LobbyWire.DefaultBaseUrl = () => Services.BackRoom.BackRoomApi.BaseUrl;
+            Services.Stakes.StakeAppHooks.Seed();
+            Services.BackRoom.BackRoomApi.MergedReply = MergedAccountRecovery.TryHandle;
+            Services.BackRoom.BackRoomApi.DefaultApplyPrizes = (account, revision, grants) => Ownership?.ApplySnapshot(account, revision, grants);
+            Services.WardrobeCatalog.ProgressProvider = () => Achievements?.Progress;
+            CoreProgram.ActivePackVideoCountProvider = () => ContentPacks?.GetAllActivePackVideos().Count ?? 0;
+            CoreProgram.RoadmapProvider = () => Roadmap;
+
+            // The subliminal split (CCP.Core/CoreSubliminal.cs): Core owns the interval, the phrase
+            // pick and the enable toggle; this head owns the flash surface and the whisper. Both
+            // are lambdas, not eager reads - Subliminal is constructed in OnStartup, long after
+            // this ctor runs, and until then the scheduler simply draws nothing.
+            // The ambient tick: the card may rest under Afterglow (FlashAmbient asks AfterglowRestsCard).
+            CoreSubliminal.ShowProvider = text => Subliminal?.FlashAmbient(text);
+            CoreSubliminal.RunStateChanged = running => Subliminal?.OnRunStateChanged(running);
+            Services.Super.SuperStepAside.LevelProvider = () => MotionFx.Level;
+            // Super access is Core's: this head says which weekly try runs and wires the tier events.
+            Services.Super.SuperAccess.TryingProvider = () => Services.Super.SuperPreview.Trying;
+            Services.Super.SuperStageWpf.Seed();
+            Services.Super.SuperAccess.TierEventsHook = raiseAll =>
+            {
+                if (Patreon == null) return false;
+                Patreon.TierChanged += (_, _) => raiseAll();
+                if (SubscribeStar != null) SubscribeStar.TierChanged += (_, _) => raiseAll();
+                UnifiedIdentityChanged += (_, _) => raiseAll();
+                return true;
+            };
+
+            // The engine-running flag, for the feature cards that only live-apply while a session
+            // is up. The engine stays here; the flag is the whole seam.
+            CoreSession.IsEngineRunningProvider = () => IsEngineRunning;
+            // The lock-card surface seam. The schedule moved to Core (LockCardScheduler); showing
+            // the card did not, because here it first has to clear the interaction queue and a
+            // visible pop quiz. Lazy, like the rest: LockCard is constructed in OnStartup, long
+            // after this ctor, and every existing caller already writes App.LockCard?.
+            // main labelled this work "LockCard.Tick" in LockCardService.Timer_Tick so the hang
+            // report can tell one stuck DispatcherTimer delegate from another (#1189,
+            // lockCardRunning=True). The timer itself moved to Core and only re-arms; the part that
+            // can actually hang is this hop onto the UI thread, so the label rides here instead of
+            // needing a Core seam for a diagnostic string.
+            CoreLockCard.ShowHandler = isTest =>
+            {
+                using var _op = Services.UiOpTracker.Scope("LockCard.Tick");
+                LockCard?.ShowLockCard(isTest: isTest);
+            };
+
+            // The corner-GIF surface seam. CornerGifPlanner decides WHERE a corner GIF goes on
+            // every head; only the layered click-through window is ours, and this is the handback
+            // that raises it. A negative index rebuilds every slot (a corner pick or an enable
+            // toggle shifts the same-corner nudge, so both move); a non-negative one rebuilds only
+            // that slot, which is the live slider edit that must not restart the other's animation.
+            // Lazy on purpose: CornerGif is constructed later in OnStartup.
+            CoreCornerGif.RefreshHandler = index =>
+            {
+                if (index < 0) CornerGif?.RefreshOverlays();
+                else CornerGif?.RefreshSlot(index);
+            };
+
+            // The bouncing-text control seam (CCP.Core/CoreBouncingText.cs). The motion, colours
+            // and XP gating are BouncingTextEngine in Core now; what this head still owns is the
+            // surface - full-screen layered click-through windows - so the service stays here and
+            // the seam is the handle a settings card nudges. Null-conditional on purpose: the
+            // service is constructed later in OnStartup, and until it is every call is a no-op.
+            CoreBouncingText.StartAction = () => BouncingText?.Start();
+            CoreBouncingText.StopAction = () => BouncingText?.Stop();
+            CoreBouncingText.RefreshAction = () => BouncingText?.Refresh();
+            CoreBouncingText.RestartAction = () => BouncingText?.Restart();
+
+            // The entitlement seam, for TierGate (now CCP.Core/Services/TierGate.cs). Deciding is
+            // policy and moved; the two account bars, the daily-free wheel and the refusal toast
+            // stay here. Every one is a lambda, not an eager read: Patreon, DailyFree and
+            // Notifications are all constructed in OnStartup, long after this ctor runs, and until
+            // they are the seam answers false - which is deny, the direction a gate must fail.
+            CoreEntitlement.HasPremiumProvider = () => Patreon?.HasPremiumAccess == true;
+            CoreEntitlement.HasLabProvider = () => Patreon?.HasLabAccess == true;
+            CoreEntitlement.IsFreeTodayProvider = key => DailyFree?.IsFreeToday(key) == true;
+            CoreEntitlement.IntakePassAvailableProvider = () => IntakePass?.IsPassAvailable == true;
+            // Tokens on disk are not a working grant: the proxy refusing to refresh leaves the .dat
+            // in place (#585), hence GrantLooksDead, exactly as the Account section's row reads it.
+            TierGate.ReconnectIsTheAnswerProvider = () => PatreonReconnectRule.Decide(
+                hasUnifiedId: !string.IsNullOrEmpty(Settings?.Current?.UnifiedId),
+                linkedServerSide: Settings?.Current?.HasLinkedPatreon == true,
+                desktopAuthenticated: Patreon?.IsAuthenticated == true && Patreon?.GrantLooksDead != true,
+                hasPremiumNow: Patreon?.HasPremiumAccess == true,
+                whitelisted: Patreon?.IsWhitelisted == true).Prominent;
+            AssetPresetService.OnlineChannelsReset = () => Services.Fyp.Online.FypOnlineCoordinator.ResetAllChannels();
+            // Exclusives cards whose door state lives in head services (main 2e9080399).
+            Models.ExclusiveFeature.JustDropDoorProvider = () => Services.JustDrop.JustDropService.DoorAvailable;
+            Models.ExclusiveFeature.ArcademyDoorProvider = () => Services.Arcademy.ArcademyHostService.DoorAvailable;
+            Models.ExclusiveFeature.BreakoutFullProvider = () => Services.BackRoom.BreakoutAccess.FullAllowed;
+            CoreEntitlement.ShowDeniedHandler = verdict =>
+            {
+                try
+                {
+                    // A patron whose Patreon grant died on this PC is being refused a door they paid
+                    // for, and "upgrade your pledge" is the wrong sentence to hand them. When
+                    // PatreonReconnectRule says the row is in its prominent Reconnect state - linked
+                    // server-side, no token here, premium off - the refusal says what actually
+                    // happened and its button repairs it instead of selling them a tier they hold.
+                    if (TierGate.ReconnectIsTheAnswer())
+                    {
+                        Notifications?.Show(Loc.Get("tiergate_denied_reconnect"), NotificationType.Warning,
+                            TimeSpan.FromSeconds(10), Loc.Get("tiergate_reconnect_action"),
+                            () => MainWindowRef?.StartPatreonReconnectFromGate());
+                    }
+                    else
+                    {
+                        // The vault gate card at the tier this door needs (Dialogs/VaultGateDialog).
+                        var tier = verdict.Required >= PatreonTier.Level2 ? 2 : 1;
+                        Notifications?.Show(verdict.Reason, NotificationType.Warning, TimeSpan.FromSeconds(8),
+                            Loc.Get("tiergate_see_tiers"), () => MainWindowRef?.ShowVaultGate(null, tier));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger?.Debug("TierGate: denial toast failed: {E}", ex.Message);
+                }
+
+                // EMI Desk (MOMENTS 4.B): the ONE refusal surface in the app, so the one place she
+                // can see a locked door being tried. verdict.Feature is a localized display name.
+                try { EmiDesk?.Fire("premiumTeaseSeen", new { target = verdict.Feature?.ToLowerInvariant() }); }
+                catch { }
+            };
+            // The account seam. Every provider reads lazily, so the construction order of Patreon,
+            // Discord, SubscribeStar and ProfileSync (all built well after this ctor) does not
+            // matter. The entitlement trio is the same pair of properties, in the same order, that
+            // Services.TierGate and the header chip read, so the seam can never claim an
+            // entitlement the gates would refuse.
+            CoreAccount.IsLoggedInProvider = () => IsLoggedIn;
+            CoreAccount.DisplayNameProvider = () => UserDisplayName;
+            CoreAccount.IsWhitelistedProvider = () => Patreon?.IsWhitelisted == true;
+            CoreAccount.HasPremiumAccessProvider = () => Patreon?.HasPremiumAccess == true;
+            CoreAccount.HasLabAccessProvider = () => Patreon?.HasLabAccess == true;
+            CoreAccount.ChangeDisplayNameProvider = name => ProfileSync?.ChangeDisplayNameAsync(name);
+            CoreAccount.DeleteAccountProvider = () => ProfileSync?.DeleteAccountAsync();
+            // The app's one moderation log. Read lazily on every call because ModerationLog is
+            // constructed in OnStartup, long after this ctor - and it is declared null! until then.
+            CoreModerationLog.InstanceProvider = () => ModerationLog;
+            CoreModerationLog.GuardProvider = () => ModerationGuard;
+            CoreModerationLog.CounterProvider = () => ModerationCounter;
+            // AiService moved to Core; these two are the App-bound bits it used to reach directly.
+            CoreAccount.PatreonAccessTokenProvider = () => Patreon?.GetAccessToken();
+            AiService.MergedAccountHook = r => MergedAccountRecovery.TryHandleAsync(r);
+            // The local providers and their router moved to Core too; same App-bound bits, same answers.
+            Services.AIService.AiServiceStrategy.BrainProvider = () => Brain;
+            Services.AIService.LocalAiService.EnsureServerRunning = host => Services.AIService.OllamaSetupService.EnsureServerRunningAsync(host);
+            Services.AIService.OpenAiCompatibleService.ApiKeyUnprotect = Services.SecureStringHelper.Unprotect;
+            // Webcam capability + the consent revoke. The tracking engine stays here (capture
+            // device, ONNX sessions, OpenCvSharp loop); only "is there one" and "undo consent"
+            // cross. Read lazily: Webcam is constructed in OnStartup, long after this ctor, and is
+            // declared null! until then - so the provider must not capture it now.
+            CoreWebcam.IsAvailableProvider = () => Webcam != null;
+            CoreWebcam.RevokeConsentAction = () => Webcam?.RevokeConsent();
+            // The Deeper engine and its host moved to Core; the effects and the tracker stay here.
+            Services.Deeper.EnhancementHostService.DispatcherFactory = () => new Services.Deeper.RealActionDispatcher();
+            Services.Deeper.EnhancementHostService.WebcamProvider = () =>
+                Webcam == null ? null : new Services.Deeper.WebcamEnhancementEvents(Webcam);
+
+            // Speech capability, for the views that ask whether voice input is worth offering.
+            // SpeechService itself stays here - it owns a capture device. Reading ModelStatus
+            // lazily probes the model exactly as the WPF views already did.
+            CoreSpeech.IsAvailableProvider = () => Speech?.IsAvailable == true;
+            CoreSpeech.HasCaptureDeviceProvider = () => Services.Speech.SpeechService.HasCaptureDevice;
+            CoreSpeech.ModelStatusProvider = () => Speech?.ModelStatus switch
+            {
+                Services.Speech.SpeechModelStatus.Ok           => CoreSpeechModelStatus.Ok,
+                Services.Speech.SpeechModelStatus.NoModelFound => CoreSpeechModelStatus.NoModelFound,
+                Services.Speech.SpeechModelStatus.LoadFailed   => CoreSpeechModelStatus.LoadFailed,
+                _ => CoreSpeechModelStatus.NotProbed,
+            };
+            CoreSpeech.EnumerateInputDevicesProvider = () =>
+                Services.Speech.SpeechService.EnumerateInputDevices()
+                    .Select(d => new SpeechInputDevice(d.Index, d.Name)).ToList();
+            CoreSettingsHooks.CloudBackup = () =>
+                HasCloudIdentity && ProfileSync != null ? ProfileSync.BackupSettingsAsync() : Task.CompletedTask;
+
+            // The settings model's outward hooks. Bark and the mod service attach later in
+            // startup; the delegates read them lazily, so seeding here is order-safe.
+            CoreSettingsHooks.SettingChangedSink = name => Bark?.NotifySettingChanged(name);
+            CoreSecrets.RetrieveProvider = name => name switch
+            {
+                CoreSecrets.ApiKey    => Services.SecureApiKeyStore.Retrieve(),
+                CoreSecrets.AuthToken => Services.SecureAuthTokenStore.Retrieve(),
+                _ => Services.SecureTokenStorage.TryReadSecret(name, out var json) ? json
+                   : Services.DiscordTokenStorage.TryReadSecret(name, out json) ? json : null,
+            };
+            CoreSecrets.StoreProvider = (name, value) =>
+            {
+                switch (name)
+                {
+                    case CoreSecrets.ApiKey:    Services.SecureApiKeyStore.Store(value); break;
+                    case CoreSecrets.AuthToken: Services.SecureAuthTokenStore.Store(value); break;
+                    default:
+                        if (!Services.SecureTokenStorage.TryWriteSecret(name, value)) Services.DiscordTokenStorage.TryWriteSecret(name, value);
+                        break;
+                }
+            };
+            SeedTutorialSeam();
+        }
+
+        /// <summary>
+        /// The tutorial seam (CCP.Core/CoreTutorial.cs). <see cref="Tutorial"/> is built far later,
+        /// in OnStartup, so every provider reads it lazily - unseeded and pre-startup both answer
+        /// "no tour", which is the truth.
+        ///
+        /// <para><b>Start goes through MainWindow, not through the service.</b>
+        /// <c>Tutorial.Start(type)</c> alone would set IsActive, fire TutorialStarted and advance a
+        /// step list with NO overlay on screen, no tab callbacks configured and no narrator
+        /// attached - a tour that is running and invisible. <c>MainWindow.StartTutorial</c> is the
+        /// entry point that does all four (Settings.cs:538), and it is also idempotent: a second
+        /// call while an overlay is up returns without touching the service.</para>
+        ///
+        /// <para>The step projection is a fresh snapshot per read by design - see
+        /// <c>CoreTutorial.Step</c>. The follow-up actions are pre-bound to their own step, so a
+        /// Core-side card can invoke them without ever naming <c>TutorialStep</c>.</para>
+        /// </summary>
+        /// <summary>MemorySignalWriter moved to Core; these are its WPF WireProgression / WireFeatureUsage /
+        /// WireRelationship bodies verbatim (the settings mirror stayed in the writer, over CoreSettings).</summary>
+        private static void WireMemorySignalSources(Services.Companion.Brain.MemorySignalWriter w)
+        {
+            // PlayerLevel is also a watched setting, but LevelUp is the moment the number becomes
+            // interesting and the settings notification is not guaranteed to precede it.
+            if (Progression != null)
+                w.Wire<EventHandler<int>>(h => Progression.LevelUp += h, h => Progression.LevelUp -= h, (_, _) => w.SafeRefresh());
+
+            if (Flash != null)
+                w.Wire<EventHandler>(h => Flash.FlashDisplayed += h, h => Flash.FlashDisplayed -= h,
+                    (_, _) => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureFlash));
+            if (Video != null)
+                w.Wire<EventHandler>(h => Video.VideoStarted += h, h => Video.VideoStarted -= h,
+                    (_, _) => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureVideo));
+            if (Subliminal != null)
+                w.Wire<EventHandler>(h => Subliminal.SubliminalDisplayed += h, h => Subliminal.SubliminalDisplayed -= h,
+                    (_, _) => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureSubliminal));
+            if (BrainDrain != null)
+                w.Wire<EventHandler>(h => BrainDrain.BrainDrainTriggered += h, h => BrainDrain.BrainDrainTriggered -= h,
+                    (_, _) => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureBrainDrain));
+            if (MindWipe != null)
+                w.Wire<EventHandler>(h => MindWipe.MindWipeTriggered += h, h => MindWipe.MindWipeTriggered -= h,
+                    (_, _) => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureMindWipe));
+            if (Bubbles != null)
+                w.Wire<Action>(h => Bubbles.OnBubblePopped += h, h => Bubbles.OnBubblePopped -= h,
+                    () => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureBubbles));
+
+            // UserMessageSent is the app's "the user just talked to her" signal (BarkService uses it too).
+            if (Companion != null)
+                w.Wire<EventHandler>(h => Companion.UserMessageSent += h, h => Companion.UserMessageSent -= h,
+                    (_, _) => w.NoteChatTurn(Mods?.ActiveModId));
+        }
+
+        /// <summary>CompanionAskService moved to Core; these are the head pieces it used to read
+        /// off App directly (bodies verbatim from its WPF IsBusy / Show / Say / Answer / Sources).</summary>
+        private static void SeedAskSeams()
+        {
+            Services.Companion.Asks.CompanionAskService.BrainProvider = () => Brain;
+            Services.Companion.Asks.CompanionAskService.ShowCardSurface = (card, unprompted) =>
+                AvatarWindow?.RunOnAvatar(() => AvatarWindow?.ShowAskCard(card, unprompted));
+            Services.Companion.Asks.CompanionAskService.SaySurface = text =>
+            {
+                var avatar = AvatarWindow;
+                avatar?.RunOnAvatar(() => { if (avatar.IsVisible) avatar.GigglePriority(text, aiGenerated: false); });
+            };
+            Services.Companion.Asks.CompanionAskService.SessionOptions = () =>
+                MainWindowRef?.CompanionSessionOptions() ?? Array.Empty<Services.Companion.Asks.AskOption>();
+            Services.Companion.Asks.CompanionAskService.StartSession = id => MainWindowRef?.StartSessionFromCompanion(id) == true;
+            Services.Companion.Asks.CompanionAskService.OpenLink = Views.Controls.Companion.Runtime.CompanionLinkLauncher.Open;
+            Services.Companion.Asks.CompanionAskService.BusyProvider = () =>
+            {
+                if (StartupLadder?.IsQuiet == true || IsSessionRunning) return true;
+                if (MainWindowRef?.CompanionSessionRunning == true) return true;
+                if (Video?.IsPlaying == true) return true;
+                if (BrowserMedia?.IsPlaying == true || BrowserMedia?.IsTakeover == true) return true;
+                if (Lockdown?.IsActive == true) return true;
+                if (Mantra?.IsActive == true) return true;
+                // A Deeper audio session and a running Takeover action own the user too (ccp-bugs #1569:
+                // ask cards fired over a Deeper session).
+                if (DeeperHost?.IsRunning == true) return true;
+                if (Autonomy?.IsActionInProgress == true) return true;
+                if (RemoteControl?.ControllerConnected == true) return true;
+                return Current?.Windows.OfType<Window>().Any(w => w.IsVisible && w is LockCardWindow) == true;
+            };
+        }
+
+        private static void SeedTutorialSeam()
+        {
+            CoreTutorial.IsActiveProvider = () => Tutorial?.IsActive == true;
+            CoreTutorial.CurrentStepProvider = () => ProjectTutorialStep(Tutorial?.CurrentStep);
+            CoreTutorial.CurrentStepIndexProvider = () => Tutorial?.CurrentStepIndex ?? 0;
+            CoreTutorial.TotalStepsProvider = () => Tutorial?.TotalSteps ?? 0;
+            CoreTutorial.NextAction = () => Tutorial?.Next();
+            CoreTutorial.PreviousAction = () => Tutorial?.Previous();
+            CoreTutorial.SkipAction = () => Tutorial?.Skip();
+            CoreTutorial.StartAction = name =>
+            {
+                if (!Enum.TryParse<TutorialType>(name, ignoreCase: true, out var type))
+                {
+                    Logger?.Warning("CoreTutorial.Start: no tour named {Tour}", name);
+                    return;
+                }
+                (Current?.MainWindow as MainWindow)?.StartTutorial(type);
+            };
+        }
+
+        /// <summary>The head's step -> the seam's snapshot. Null in, null out.</summary>
+        private static CoreTutorial.Step? ProjectTutorialStep(Models.TutorialStep? s)
+        {
+            if (s == null) return null;
+            return new CoreTutorial.Step
+            {
+                Id = s.Id,
+                Title = s.Title,
+                Description = s.Description,
+                Icon = s.Icon,
+                TargetElementName = s.TargetElementName,
+                TargetWindowTypeName = s.TargetWindowTypeName,
+                // Named, not cast: the two enums happen to agree ordinal for ordinal today, and a
+                // cast would keep compiling - and start placing cards on the wrong side - the day
+                // one of them gains a value in the middle.
+                TextPosition = s.TextPosition switch
+                {
+                    Models.TutorialStepPosition.Top    => CoreTutorial.StepPosition.Top,
+                    Models.TutorialStepPosition.Left   => CoreTutorial.StepPosition.Left,
+                    Models.TutorialStepPosition.Right  => CoreTutorial.StepPosition.Right,
+                    Models.TutorialStepPosition.Center => CoreTutorial.StepPosition.Center,
+                    _ => CoreTutorial.StepPosition.Bottom,
+                },
+                Advance = s.AdvanceTrigger switch
+                {
+                    Models.TutorialAdvanceTrigger.OnButtonClick     => CoreTutorial.AdvanceTrigger.OnButtonClick,
+                    Models.TutorialAdvanceTrigger.OnTextEquals      => CoreTutorial.AdvanceTrigger.OnTextEquals,
+                    Models.TutorialAdvanceTrigger.OnSelectionEquals => CoreTutorial.AdvanceTrigger.OnSelectionEquals,
+                    Models.TutorialAdvanceTrigger.OnSliderAtLeast   => CoreTutorial.AdvanceTrigger.OnSliderAtLeast,
+                    Models.TutorialAdvanceTrigger.OnEvent           => CoreTutorial.AdvanceTrigger.OnEvent,
+                    _ => CoreTutorial.AdvanceTrigger.Manual,
+                },
+                AllowManualSkip = s.AllowManualSkip,
+                IsFollowUpCard = s.IsFollowUpCard,
+                BlockBackgroundClicks = s.BlockBackgroundClicks,
+                FollowUp1Text = s.FollowUpButton1Text,
+                FollowUp2Text = s.FollowUpButton2Text,
+                FollowUp3Text = s.FollowUpButton3Text,
+                FollowUp1 = s.FollowUpAction1 == null ? null : () => s.FollowUpAction1(s),
+                FollowUp2 = s.FollowUpAction2 == null ? null : () => s.FollowUpAction2(s),
+                FollowUp3 = s.FollowUpAction3 == null ? null : () => s.FollowUpAction3(s),
+            };
+        }
 
         #region Remote media handoff (Phase 1.5)
 
@@ -371,29 +1024,8 @@ namespace ConditioningControlPanel
 
         #endregion
 
-        /// <summary>
-        /// Returns a temp directory for media files (decrypted packs, video downloads, etc.)
-        /// located inside the effective assets path so it lives on the same drive as assets.
-        /// Falls back to system temp if the assets path isn't available yet.
-        /// </summary>
-        public static string GetMediaTempPath()
-        {
-            try
-            {
-                var assetsPath = EffectiveAssetsPath;
-                if (!string.IsNullOrEmpty(assetsPath))
-                {
-                    var tempDir = Path.Combine(assetsPath, ".temp");
-                    Directory.CreateDirectory(tempDir);
-                    return tempDir;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger?.Debug("GetMediaTempPath: Could not use assets temp dir, falling back to system temp: {Error}", ex.Message);
-            }
-            return Path.GetTempPath();
-        }
+        /// <summary>Media temp directory (assets/.temp, else system temp); the rule lives in <see cref="CorePaths.MediaTemp"/>.</summary>
+        public static string GetMediaTempPath() => CorePaths.MediaTemp();
 
         /// <summary>
         /// Cleans up stale temp files from previous sessions (crash recovery).
@@ -507,6 +1139,12 @@ namespace ConditioningControlPanel
         /// copy that drifts leaves that feature split-brained on the wrong render path.</summary>
         public static bool CompositorEnabled =>
             (CompositorForced || Settings?.Current?.UnifiedOverlayHost == true) && Compositor != null;
+        /// <summary>A diagnostics flag read that never throws (bug report header, ccp-bugs #1808).</summary>
+        private static bool RenderFlag(Func<bool> read, bool fallback)
+        {
+            try { return read(); }
+            catch { return fallback; }
+        }
         public static OverlayService Overlay { get; private set; } = null!;
         public static ScreenShakeService ScreenShake { get; private set; } = null!;
         public static BubbleService Bubbles { get; private set; } = null!;
@@ -819,22 +1457,12 @@ namespace ConditioningControlPanel
         /// <summary>
         /// Unified user ID that links Patreon and Discord accounts together
         /// </summary>
-        private static string? _unifiedUserId;
-        public static event EventHandler? UnifiedIdentityChanged;
-        public static string? UnifiedUserId
+        public static event EventHandler? UnifiedIdentityChanged
         {
-            get => _unifiedUserId;
-            set
-            {
-                if (string.Equals(_unifiedUserId, value, StringComparison.Ordinal)) return;
-                _unifiedUserId = value;
-                foreach (EventHandler handler in UnifiedIdentityChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
-                {
-                    try { handler(null, EventArgs.Empty); }
-                    catch (Exception ex) { Logger?.Debug("Identity observer failed ({Kind})", ex.GetType().Name); }
-                }
-            }
+            add => CoreAccount.UnifiedIdentityChanged += value;
+            remove => CoreAccount.UnifiedIdentityChanged -= value;
         }
+        public static string? UnifiedUserId { get => CoreAccount.UnifiedUserId; set => CoreAccount.UnifiedUserId = value; }
 
         /// <summary>
         /// Snapshot of the UnifiedUserId as restored from settings at startup, captured
@@ -1030,6 +1658,23 @@ namespace ConditioningControlPanel
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+
+        /// <summary>WindowAwarenessService's title source (moved verbatim from that service).</summary>
+        private static string ReadForegroundWindowTitle()
+        {
+            var handle = GetForegroundWindow();
+            if (handle == IntPtr.Zero) return "";
+
+            var sb = new StringBuilder(512);
+            GetWindowText(handle, sb, 512);
+            return sb.ToString();
+        }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         private struct CcpRect { public int Left, Top, Right, Bottom; }
@@ -1491,6 +2136,18 @@ namespace ConditioningControlPanel
 #endif
         protected override void OnStartup(StartupEventArgs e)
         {
+            var perfIndex = Array.IndexOf(e.Args, "--perf-bench");
+            var perfBench = perfIndex >= 0;
+            if (perfBench)
+            {
+                if (perfIndex + 1 >= e.Args.Length || e.Args[perfIndex + 1].StartsWith("--")
+                    || !Path.IsPathRooted(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")))
+                {
+                    Console.Error.WriteLine("usage: --perf-bench <out.json> [--perf-bench-tabs A,B] (needs an absolute CCP_USERDATA_DIR sandbox)");
+                    PerfBench.Exit(2);
+                }
+                IsUnattendedRig = true;
+            }
 #if DEBUG
             if (e.Args.Contains("--first-show-preview"))
             {
@@ -1543,7 +2200,7 @@ namespace ConditioningControlPanel
             // one click marked it "Not Responding". On a dedicated thread it stays
             // responsive and animating for the whole load. Null if creation failed;
             // every use below is ?. so startup proceeds splash-less in that case.
-            _splash = SplashScreen.ShowOnOwnThread();
+            _splash = perfBench ? null : SplashScreen.ShowOnOwnThread();
             var splash = _splash;
             splash?.SetProgress(0.0, "Starting...");
 
@@ -1892,6 +2549,7 @@ namespace ConditioningControlPanel
             DispatcherUnhandledException += (s, args) =>
             {
                 LogCrashDetails("DISPATCHER", args.Exception);
+                if (perfBench) PerfBench.Exit(1); // unattended benchmark must never wait on an error dialog
 
                 // GDI / desktop-heap quota exhaustion while WPF shows a layered window
                 // (heavy effect load, esp. many full-screen subliminal/flash surfaces on a
@@ -2021,6 +2679,7 @@ namespace ConditioningControlPanel
 
             // Initialize services
             Settings = new SettingsService();
+            if (perfBench) PerfBench.PrepareSettings(Settings.Current);
 
             // THE STARTUP LADDER. Built here, before a single service that might want to interrupt
             // and long before MainWindow exists, because MainWindow's constructor is the first
@@ -2028,6 +2687,7 @@ namespace ConditioningControlPanel
             // allowed to open - the failed-update report, the wizard, What's New, the season
             // recap, the mod picker, the enhance nudge, the update dialog - now asks this.
             StartupLadder = new Services.Startup.StartupPresenter(Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            if (perfBench) StartupLadder.Hold(); // no modal startup cards on an unattended runner
 
             // One-shot settings migrations. Must run before anything reads
             // the migrated fields (Flash UI, GazeFocusService, etc.).
@@ -2085,7 +2745,7 @@ namespace ConditioningControlPanel
             // configured CustomAssetsPath whose folder is missing makes EffectiveAssetsPath
             // silently fall back to the default AppData location, so pack extraction and
             // drag-drop imports land in the wrong place (#391).
-            EnsureCustomAssetsDirectories();
+            CorePaths.EnsureCustomAssetsDirectories(Settings?.Current?.CustomAssetsPath);
 
             // Clean up stale temp files from previous sessions (crash recovery, leaked files)
             CleanupStaleTempFiles();
@@ -2113,6 +2773,9 @@ namespace ConditioningControlPanel
 
             // Initialize mod system (must be after settings, before services that use content config)
             Mods = new ModService();
+            // Seeds the CoreMods providers and forwards ModChanged / ModAvailabilityChanged, so
+            // views subscribe through Core on every head. Shared with the Avalonia head.
+            CoreMods.Attach(Mods);
             Mods.Initialize(Settings?.Current?.ActiveModId);
 
             // Mod-coded title bars: tint every window's OS caption with the active mod accent.
@@ -2170,6 +2833,7 @@ namespace ConditioningControlPanel
 
             splash?.SetProgress(0.5, "Initializing video service...");
             Video = new VideoService();
+            Services.Fyp.FypAssetManifest.DurationProvider = p => Video?.MetadataCache?.TryGetDuration(p);   // the manifest moved to Core
             Video.PreloadLibVLC(); // Pre-load LibVLC in background for faster first video
             Services.Super.LightsDownService.Attach(Video); // Super add-on; idle until a video starts with it on
 
@@ -2193,6 +2857,9 @@ namespace ConditioningControlPanel
             // App-lifetime media recap (Assets tab -> "Media Log"). Also subscribes to Flash/Video,
             // so likewise must come after both are constructed.
             MediaHistory = new MediaHistoryService();
+            // The service moved to CCP.Core; the head feeds it what it used to subscribe to itself.
+            if (Flash != null) Flash.FlashDisplayed += (_, _) => MediaHistory?.RecordImages(Flash?.LastDisplayedImagePaths);
+            if (Video != null) Video.VideoStarted += (_, _) => MediaHistory?.RecordVideo(Video?.LastVideoPath);
 
             splash?.SetProgress(0.6, "Initializing effects...");
             Progression = new ProgressionService();
@@ -2201,7 +2868,12 @@ namespace ConditioningControlPanel
             // Initialize companion leveling system (v5.3) - migrate existing users if needed
             CompanionService.MigrateFromLegacy(Settings.Current);
             Companion = new CompanionService();
-            CommunityPrompts = new CommunityPromptService();
+            CommunityPrompts = new CommunityPromptService(validatorProvider: () => PromptValidator);
+            CommunityPrompts.ValidationAdvisory += (_, count) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { MessageBox.Show(Loc.GetF("community_prompt_warning_body", count), Loc.Get("community_prompt_warning_title"), MessageBoxButton.OK, MessageBoxImage.Warning); }
+                catch (Exception ex) { Logger?.Debug("Community prompt advisory failed: {Error}", ex.Message); }
+            }));
 
             // Initialize personality preset system (v5.5) - migrate from legacy SlutModeEnabled
             Personality = new PersonalityService();
@@ -2232,6 +2904,9 @@ namespace ConditioningControlPanel
             // Suggestion #659 — layered audio mixer. Inert until Start() (used by the Audio
             // Layers window and by #668 audio-only sessions), so constructing it is free.
             LayeredAudio = new Services.Audio.LayeredAudioService();
+            Services.Chaos.ChaosLessons.LessonBark = id => App.Bark?.NotifyChaosLessonComplete(id);
+            Services.Chaos.ChaosLessons.GiftGivenBark = () => App.Bark?.NotifyChaosGiftGiven();
+            Services.Chaos.ChaosLessons.FirstTimeBark = id => App.Bark?.NotifyChaosFirstTime(id);
             Services.Chaos.ChaosMeta.Init();   // load persistent Chaos meta-progression before the run service
             Chaos = new Services.Chaos.ChaosModeService();
             InteractionQueue = new InteractionQueueService();
@@ -2251,7 +2926,7 @@ namespace ConditioningControlPanel
             // later in OnStartup, so this only moves the entitlement READ earlier.
             Patreon = new PatreonService();
             SubscribeStar = new SubscribeStarService();
-            Chaster = Services.Chaster.ChasterService.CreateForApp();
+            Chaster = Services.Chaster.ChasterServiceApp.CreateForApp();
 
             splash?.SetProgress(0.75, "Loading achievements...");
             Achievements = new AchievementService();
@@ -2272,7 +2947,7 @@ namespace ConditioningControlPanel
             }
             QuestDefinitions = new QuestDefinitionService();
             _ = QuestDefinitions.InitializeAsync(); // Fire and forget - will load from cache first
-            Quests = new QuestService();
+            Quests = new QuestService(QuestDefinitions);
             QuestDefinitions.QuestDefinitionsUpdated += () =>
             {
                 // When server definitions change, re-check quests (regenerates if definition was removed)
@@ -2280,7 +2955,7 @@ namespace ConditioningControlPanel
             };
             // Spiral rail day log. Needs Achievements and Settings (both up by now); reads them on
             // a 60 s timer and on sync, never hooks a feature. Its loss must not cost the launch.
-            try { FeatureDayLog = new FeatureDayLogService(); }
+            try { FeatureDayLog = new FeatureDayLogService(() => Achievements?.Progress); }
             catch (Exception exDayLog) { Logger?.Warning(exDayLog, "[FeatureDayLog] service construction failed; per-day feature use is not recorded this run"); }
             // Intake onboarding. Both are cheap and synchronous (the pass reads AppSettings; the
             // punch card loads one small json), and both must exist before MainWindow paints the
@@ -2295,7 +2970,23 @@ namespace ConditioningControlPanel
             _ = DailyFree.RefreshAsync();
             // Prize ownership. Pure constructor: no I/O, no network; it only reads the DEBUG
             // CCP_PRIZE_GRANTS desk-test override. The static PrizeGrants facade the effect lanes call forwards here.
-            Ownership = new Services.Prizes.OwnershipService();
+            // Core holds the rules; WPF hands it the UI-thread marshal (inline when already on the
+            // UI thread, dropped once the dispatcher is shutting down, synchronous with no Application).
+            Ownership = new Services.Prizes.OwnershipService(invoke =>
+            {
+                try
+                {
+                    var dispatcher = Current?.Dispatcher;
+                    if (dispatcher is null) { invoke(); return; }
+                    if (dispatcher.HasShutdownStarted) return;
+                    if (dispatcher.CheckAccess()) invoke();
+                    else dispatcher.BeginInvoke(invoke);
+                }
+                catch (Exception ex)
+                {
+                    Logger?.Debug("[Prizes] could not raise OwnershipChanged: {Error}", ex.Message);
+                }
+            });
             Services.Prizes.PrizeGrants.Attach(Ownership);
             // Rain's wardrobe reaches the Prize Counter (its Open counter door and price badges).
             Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
@@ -2308,9 +2999,15 @@ namespace ConditioningControlPanel
             Services.Season.WinterSounds.Start();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
+            // Core relay (port): the counter relay reaches the look store through this seam.
+            Services.PrizeCounter.PrizeCounterRelay.LooksProvider = Services.Prizes.AccountLookStore.ForRelay;
 #if DEBUG
             // CCP_SHOP_PREVIEW=1: the counter answers from a local preview file and feeds the worn looks.
-            Services.PrizeCounter.ShopPreviewBackend.Wire();
+            Services.PrizeCounter.ShopPreviewBackend.BundledSample = () => typeof(App).Assembly.GetManifestResourceStream(Services.PrizeCounter.ShopPreviewBackend.SampleResource);
+            Services.PrizeCounter.ShopPreviewBackend.Wire(b => Services.OwnProfileLook.Preview = new Services.PreviewProfileLook(b));
+            // Core relay (port): the preview answers through the relay's DEBUG seam.
+            Services.PrizeCounter.PrizeCounterRelay.PreviewOn = () => Services.PrizeCounter.ShopPreviewBackend.Enabled;
+            Services.PrizeCounter.PrizeCounterRelay.PreviewHandle = (op, body, idem) => Services.PrizeCounter.ShopPreviewBackend.Shared.Handle(op, body, idem);
 #endif
             // Buying a v2 prize from the options panel instead of the Back Room (owner decision,
             // 2026-09-19). Pure constructor: the counter is read only when a "Get it" row is put on
@@ -2323,7 +3020,7 @@ namespace ConditioningControlPanel
             V2Purchase = new Services.Prizes.V2PurchaseService(
                 new Services.BackRoom.BackRoomApi(null, Services.BackRoom.BackRoomApi.AppIdentity, adoptSp: null),
                 () => Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId,
-                Services.Prizes.V2PurchaseRule.OwnsPrize,
+                id => Services.Prizes.V2PurchaseRule.OwnsPrize(id, Services.Prizes.PrizeGrants.IsGranted),
                 () => Settings?.Current?.SkillPoints ?? 0,
                 // The account is captured when the reply lands and checked AGAIN inside the
                 // marshalled write, the `canAdopt` shape BackRoomBridge.AdoptSp uses: the write
@@ -2349,6 +3046,23 @@ namespace ConditioningControlPanel
             ProgramRewards = new Services.Program.ProgramRewardService();
             SkillTree = new SkillTreeService();
             Tutorial = new TutorialService();
+            // Forward the tour's two outward events onto the seam so a Core-side overlay subscribes
+            // once, to Core, on every head. Synchronously and on the same thread the service raised
+            // on: the overlay must have the new spotlight in place before the user's next click.
+            // Both lambdas swallow - TutorialService invokes StepChanged unguarded, so a throwing
+            // Core subscriber would otherwise take a WPF tour down mid-step.
+            Tutorial.StepChanged += (s, step) =>
+            {
+                try { CoreTutorial.RaiseStepChanged(s, ProjectTutorialStep(step)!); }
+                catch { /* a tour never blocks on UI quirks */ }
+            };
+            // TutorialFinished, not TutorialCompleted: the pair fire together, and only this one
+            // carries whether the tour was walked to the end or abandoned.
+            Tutorial.TutorialFinished += (s, e) =>
+            {
+                try { CoreTutorial.RaiseFinished(s, e.Completed); }
+                catch { /* see above */ }
+            };
 
             // Award daily streak bonus now that SkillTree is available
             // (AchievementService runs UpdateDailyStreak in its constructor before SkillTree exists)
@@ -2382,6 +3096,63 @@ namespace ConditioningControlPanel
 
             Ai = new AiServiceStrategy();
             Commands = new AiCommandService();
+            SeedAiEffectSurfaces();
+
+            // Core brain pieces reach head-only services through these (PromptAssembler/MemoryStore moved to Core).
+            Services.Companion.Brain.MemoryStore.SignalMirrorFactory = store =>
+            {
+                var writer = new Services.Companion.Brain.MemorySignalWriter(store);
+                try { writer.Start(); }
+                catch { writer.Dispose(); throw; }   // a half-started writer keeps its subscriptions otherwise
+                return writer;
+            };
+            // MemorySignalWriter moved to Core; its App.* sources are seeded here unchanged.
+            Services.Companion.Brain.MemorySignalWriter.SourcesHook = WireMemorySignalSources;
+            Services.Companion.Brain.MemorySignalWriter.DeferredSourcesHook = w =>
+            {
+                if (Mantra == null) return false;
+                w.Wire<Action>(h => Mantra.MantraCompleted += h, h => Mantra.MantraCompleted -= h,
+                    () => w.NoteFeatureUse(Services.Companion.Brain.MemorySignalWriter.FeatureMantra));
+                return true;
+            };
+            Services.Companion.Brain.MemoryStore.WireDeferredSignalsHook = signals =>
+                (signals as Services.Companion.Brain.MemorySignalWriter)?.WireDeferredSources();
+            Services.Companion.Brain.PromptAssembler.PossessionState = () =>
+                (Possession is { IsHaunting: true } director ? (int)director.CurrentRung : null,
+                 Services.Possession.PossessionRemember.EscapeAttempts);
+            Services.Companion.Brain.PromptAssembler.NoticeSurface = () =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted) return null;
+                return message => dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { Notifications?.Show(message, NotificationType.Warning, TimeSpan.FromSeconds(12)); }
+                    catch (Exception ex) { Logger?.Debug("PromptAssembler: oversize notice failed to show: {Error}", ex.Message); }
+                }));
+            };
+
+            Services.Companion.Brain.CompanionBrain.UserMessageSent = () => Companion?.NotifyUserMessageSent();
+            Services.Companion.Brain.CompanionBrain.CommandExecutor = commands =>
+            {
+                if (Commands == null) return;
+                Commands.BeginBatch();
+                foreach (var command in commands) Commands.ExecuteCommand(command);
+            };
+            Services.Companion.Brain.CompanionBrain.EffectScheduler = execute =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.CheckAccess()) execute();
+                else dispatcher.BeginInvoke(execute, System.Windows.Threading.DispatcherPriority.Normal);
+            };
+            Services.Companion.Brain.CompanionBrain.ClearLegacyLocalHistoryHook = () => (Ai as AiServiceStrategy)?.ClearLocalHistory();
+            Services.Companion.Brain.CompanionBrain.MemoryRecalled = LocalAiService.SignalPersistentMemoryRecalled;
+            // The Back Room page's end-card funnel message (Core BackRoomBridge) counts and opens checkouts here.
+            Services.BackRoom.BackRoomBridge.FunnelMessage = (m, mayOpen) => Services.Funnel.FunnelPageMessage.Handle(m, mayOpen);
+            Services.Companion.Brain.CompanionBrain.IdleLineVoiced = trigger =>
+                Services.Companion.CompanionIdleVoice.ShouldVoiceNow(Services.Companion.CompanionIdleVoice.IsUnprompted(trigger));
+            Services.Companion.Brain.CompanionBrain.ActivitiesProvider = Services.Companion.CompanionActivities.Current;
+            Services.Companion.ConversationDelivery.AskCardsShown = _ => true;   // ChatInput.cs OfferForRequest
+            SeedAskSeams();
 
             // CompanionBrain sits between every caller and the AI strategy: it owns conversation
             // state so providers stay dumb transports. Constructed unconditionally (it reads the
@@ -2391,7 +3162,7 @@ namespace ConditioningControlPanel
             try
             {
                 Brain = new Services.Companion.Brain.CompanionBrain(Ai);
-                Brain.AttachBarkSource(Bark);
+                if (Bark is { } bark) Brain.AttachBarkSource(h => bark.BarkSpoken += h, h => bark.BarkSpoken -= h);
                 Services.Companion.Asks.CompanionAskService.Instance.Start();
                 Logger?.Information("CompanionBrain initialized (enabled={Enabled}, restored={Restored} turns)",
                     Services.Companion.Brain.CompanionBrain.IsEnabled, Brain.RestoredTurnCount);
@@ -2412,7 +3183,28 @@ namespace ConditioningControlPanel
                 _ = Task.Run(async () => { try { await aiStrategy.WarmUpLocalAsync(); } catch (Exception ex) { Diag.Swallowed(ex); } });
             }
 
-            WindowAwareness = new WindowAwarenessService();
+            // Core service since awareness-observer; the head supplies the user32 title read and the
+            // v2 hooks it used to call directly. No privacy filter: unchanged legacy behaviour.
+            WindowAwarenessService.V2OwnsReactionsProvider = () => Services.Awareness.AwarenessV2Routing.IsActive;
+            // The awareness mouth moved to Core; these are the App.* reads it used to make.
+            Services.Awareness.AvatarAwarenessSpeaker.RaiseBark = frame => Bark?.RaiseAwarenessBark(frame) ?? false;
+            Services.Awareness.AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>
+            {
+                var dispatcher = Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted) return false;
+                var avatar = AvatarWindow;
+                if (avatar == null) return false;
+                avatar.SpeakAwarenessLine(line, doubleBounce);
+                return true;
+            };
+            Services.Awareness.AvatarAwarenessSpeaker.CompanionBusy = window => AvatarWindow?.IsCompanionBusy(window) ?? false;
+            Services.Awareness.AvatarAwarenessSpeaker.LineSpoken = () => Bark?.NotifyExternalLineSpoken();
+            Services.Awareness.AvatarAwarenessSpeaker.MuteKeywordEcho = (line, ms) => KeywordTriggers?.MuteKeywordEcho(line, ms);
+            Services.Awareness.AvatarAwarenessSpeaker.ForegroundTitle = ReadForegroundWindowTitle;
+            Services.Awareness.BrainAwarenessLineSource.BrainProvider = () => Brain;
+            Services.Awareness.BrainAwarenessLineSource.AiProvider = () => Ai;
+            WindowAwarenessService.V2Lifecycle = start => { if (start) Awareness?.Start(); else Awareness?.Stop(); };
+            WindowAwareness = new WindowAwarenessService(ReadForegroundWindowTitle);
 
             // Awareness v2 (Train 2). Built after Brain because the arbiter is the companion's one
             // mouth and the memory seam is the brain's to fill later; started from
@@ -2453,11 +3245,12 @@ namespace ConditioningControlPanel
                     lineSource: new Services.Awareness.BrainAwarenessLineSource(),
                     memory: awarenessMemory);
 
+                var awarenessAppState = new Services.Awareness.AppStateProbe();
                 Awareness = new Services.Awareness.AwarenessObserver(
-                    awarenessLedger,
-                    awarenessScorer,
-                    arbiter,
-                    awarenessMemory);
+                    awarenessLedger, awarenessScorer, arbiter, awarenessMemory, null,
+                    new Services.Awareness.Win32ForegroundProbe(), new Services.Awareness.Win32InputProbe(),
+                    new Services.Awareness.WasapiMicrophoneProbe(), new Services.Awareness.SmtcMediaWatcher(),
+                    awarenessAppState, null, attachAppState: awarenessAppState.Attach);
                 observerRef = Awareness;
 
                 // The trust surface's seam: the privacy panel renders the real last frame and erases
@@ -2531,7 +3324,9 @@ namespace ConditioningControlPanel
             // which only resolves once the async validation below returns. Hook both providers now
             // that they exist so the pass re-evaluates (and every listener repaints) the moment the
             // answer lands, instead of leaving a patron looking free until something else refreshes.
-            IntakePass?.AttachEntitlementSources();
+            IntakePass?.AttachEntitlementSources(
+                h => { if (Patreon != null) Patreon.TierChanged += h; if (SubscribeStar != null) SubscribeStar.TierChanged += h; },
+                h => { if (Patreon != null) Patreon.TierChanged -= h; if (SubscribeStar != null) SubscribeStar.TierChanged -= h; });
             ProfileSync = new ProfileSyncService();
             // THE XP NUDGE (pitch "The tap holds", 2026-08-30): an earn outside a
             // running session schedules one coalesced sync inside the existing 30s
@@ -2543,15 +3338,15 @@ namespace ConditioningControlPanel
             // (there is no sign-out event), and a loaded profile is the sign-in moment to poll now.
             try
             {
-                _friendsService = Services.Friends.FriendsService.CreateForApp();
+                _friendsService = Services.Friends.FriendsServiceApp.CreateForApp();
                 Friends = _friendsService;
 #if DEBUG
                 // CCP_DARES_PREVIEW=1: three fake friends stand in while the real list is empty or signed out.
                 if (Services.Dares.PreviewDaresService.Enabled) Friends = new Services.Dares.PreviewFriendsService(_friendsService);
 #endif
-                try { FriendsFeed = Services.Friends.FriendsFeed.CreateForApp(_friendsService); } catch (Exception exFeed) { Logger?.Debug("Friends feed failed to start: {E}", exFeed.Message); }
+                try { FriendsFeed = Services.Friends.FriendsFeed.CreateForApp(_friendsService, () => Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId); } catch (Exception exFeed) { Logger?.Debug("Friends feed failed to start: {E}", exFeed.Message); }
                 ProfileSync.ProfileLoaded += (_, _) => _friendsService?.Kick();
-                _friendsService.Start();
+                _friendsService.Start(new Services.Friends.FriendsServiceApp.Timer());
             }
             catch (Exception ex) { Logger?.Warning("Friends service failed to start: {E}", ex.Message); }
             // THE LEASH: no timer of its own. The friends poll carries its report out and its
@@ -2561,7 +3356,7 @@ namespace ConditioningControlPanel
                 if (_friendsService != null)
                 {
                     var friends = _friendsService;
-                    _leashService = Services.Leash.LeashService.CreateForApp(() => friends.Kick());
+                    _leashService = Services.Leash.LeashServiceApp.CreateForApp(() => friends.Kick());
                     Leash = _leashService;
                     friends.LeashReportProvider = _leashService.BuildReportJson;
                     friends.LeashActive = () => _leashService?.Active == true;
@@ -2574,6 +3369,7 @@ namespace ConditioningControlPanel
                     };
 
                     _leashTaskHost = new Services.Leash.AppLeashTaskHost();
+                    Services.Leash.LeashTaskRunner.TimerFactory ??= () => new Services.Friends.FriendsServiceApp.Timer(System.Windows.Threading.DispatcherPriority.Normal);
                     LeashRunner = new Services.Leash.LeashTaskRunner(_leashTaskHost);
                     LeashRunner.AssignmentWatched += aid => _leashService?.NoteAssignmentWatched(aid);
                     Controls.Leash.LeashLocator.Service = () => App.Leash;
@@ -2590,7 +3386,14 @@ namespace ConditioningControlPanel
             // retired in the Redis bandwidth pass (2026-09-15) - the cross-device XP adopt
             // it fed now reads level/xp off the heartbeat response instead
             // (ProfileSyncService.SendHeartbeatAsync -> TryAdoptFromProfilePoll).
-            Descent = new Services.Descent.DescentService();
+            Descent = new Services.Descent.DescentService
+            {
+                ProgressionReceived = (level, xp, season, epoch) =>
+                {
+                    ProfileSync?.ApplyServerCurveEpoch(epoch, "profile poll");
+                    ProfileSync?.TryAdoptFromProfilePoll(level, xp, season);
+                },
+            };
             // Costs one allocation and issues nothing. See the property doc: it cannot act until
             // a server offer arrives.
             DescentMigration = new Services.Descent.DescentMigrationService();
@@ -2598,7 +3401,15 @@ namespace ConditioningControlPanel
             // immediately: Start() reads the cached timestamp, finds none on every install today,
             // and returns without arming a timer or issuing a request. It must exist before
             // MainWindow so the header spark can subscribe during construction.
-            DescentCountdown = new Services.Descent.DescentCountdownService();
+            DescentCountdown = new Services.Descent.DescentCountdownService
+            {
+                Speaker = line =>
+                {
+                    if (AvatarWindow is not { } avatar) return false;
+                    avatar.GigglePriority(line, playSound: false, aiGenerated: false);
+                    return true;
+                },
+            };
             DescentCountdown.Start();
             // THE ZERO SHOW. Armed on the same line as the clock it watches, and SYNCHRONOUSLY:
             // when a launch owes the catch-up crack, Arm() takes the ceremony's offer hold before
@@ -2609,7 +3420,18 @@ namespace ConditioningControlPanel
             DescentShow = new Services.Descent.DescentShowDirector();
             DescentShow.Arm();
             Leaderboard = new LeaderboardService();
+            // HapticService lives in Core; these are its three head seams.
+            Services.Haptics.Core.MockProviderV2.Toast = Services.Haptics.Core.MockToast.Post;
+            Services.Haptics.FunScriptService.SubscribePlaybackTime = h =>
+            {
+                var video = Video;
+                if (video == null) return null;
+                video.PrimaryPlaybackTimeMsChanged += h;
+                return () => video.PrimaryPlaybackTimeMsChanged -= h;
+            };
+            HapticService.EmiDeskFire = (moment, ctx) => EmiDesk?.Fire(moment, ctx);
             Haptics = new HapticService(Settings.Current.Haptics);
+            CoreHaptics.Service = Haptics;
             AudioSync = new AudioSyncService(Haptics, Settings.Current.Haptics.AudioSync);
             KeywordTriggers = new KeywordTriggerService();
             KeywordPresets = new KeywordTriggerPresetService();
@@ -2665,14 +3487,14 @@ namespace ConditioningControlPanel
             // value, which means every v6.6.3 upgrader with AutoConnect on would silently bring up
             // three virtual toys and a stream of pink toasts at each launch. Only a REAL provider
             // justifies auto-connecting; Lovense and/or Buttplug still work in any combination.
-            if (Settings.Current.Haptics.AutoConnect && HasRealHapticProviderEnabled())
-            {
-                _ = AutoConnectHapticsAsync();
-            }
+            _ = Haptics.AutoConnectOnStartupAsync();   // Core: AutoConnect + a real provider only
 
             // Initialize Discord Rich Presence (only if Discord is linked — prevents
             // accidental exposure for users who chose anonymous invite-code accounts)
+            // The service lives in Core; its 15 s refresh ticks hop back to this UI thread (was a DispatcherTimer).
+            DiscordRichPresenceService.PostToUi = a => Dispatcher.BeginInvoke(a);
             DiscordRpc = new DiscordRichPresenceService();
+            CoreDiscord.ServiceProvider = () => DiscordRpc;
             if (Settings.Current.DiscordRichPresenceEnabled && Settings.Current.HasLinkedDiscord)
             {
                 DiscordRpc.IsEnabled = true;
@@ -2724,7 +3546,7 @@ namespace ConditioningControlPanel
                 // downloaded .ccpmod into its built-in slot, drop the resource caches, refresh mod
                 // lists. Wired here rather than in ModService's ctor - that runs far earlier, while
                 // ReleaseContent is still null.
-                Mods?.AttachReleaseContent(releaseContent);
+                Mods?.AttachReleaseContent();
 
                 _ = Task.Run(async () =>
                 {
@@ -2829,6 +3651,9 @@ namespace ConditioningControlPanel
 
             // Initialize lockdown service (ephemeral — not persisted). Recover from a
             // prior run that was killed mid-lockdown so the panic key isn't stuck off.
+            LockdownService.PanicKeyUiSync = () => MainWindowRef?.SyncNoPanicState();
+            // Panel chrome stands down while a lockdown runs (7.4.4, ccp-bugs #1808).
+            LockdownService.RunningChanged = MotionFx.SetLockdownRunning;
             LockdownService.RecoverIfNeeded();
             // A Remote Control session the app died in: the controller's spiral / pink / strict lock
             // values go back to the wearer's own. After Lockdown's recovery, which can put a
@@ -2846,16 +3671,23 @@ namespace ConditioningControlPanel
                 catch (Exception ex) { Logger?.Warning(ex, "Rain pack sweep failed (non-fatal)"); }
             });
             Lockdown = new LockdownService();
+            LockdownService.Current = Lockdown;
             // The VR remote (2026-12-10): a running headset session ends when Lockdown starts.
             try
             {
                 Vr = Services.Vr.VrService.CreateDefault();
+                Services.Vr.VrService.Current = Vr;   // the Core VR classes read it (lane zvr moved them to CCP.Core)
+                Services.Vr.VrIndexService.CatalogueProvider = () => CatalogueLookup;
                 Vr.Attach(Lockdown);
                 // The home bridge (BRIEF-VRFIRST): it runs while the app is open, signed in with Prime and a headset
                 // is paired, and reads videos through the in-app browser (VrService.Bridge.cs).
                 Vr.Bridge = Services.Vr.VrBridgeHost.CreateDefault(new Services.Vr.VrBridgeSources((id, ct) =>
                     MainWindowRef is { } mw ? mw.ResolveVrVideoAsync(id, ct)
-                                            : System.Threading.Tasks.Task.FromResult<CCP.Core.Vr.VrVideoInfo?>(null)));
+                                            : System.Threading.Tasks.Task.FromResult<CCP.Core.Vr.VrVideoInfo?>(null))
+                {
+                    // WPF keeps its own pool walk (Core's GameMediaManifest is the default for the other head).
+                    OwnPool = Services.Chaos.DtrhAssetManifest.EnumerateActive,
+                });
                 Vr.Bridge.Stopped += () => MainWindowRef?.OnVrBridgeStopped();
                 if (Patreon != null) Patreon.TierChanged += (_, _) => _ = Vr?.EvaluateBridgeAsync();
                 Vr.StartBridgeLife();
@@ -2864,13 +3696,14 @@ namespace ConditioningControlPanel
             catch (Exception ex) { Logger?.Warning(ex, "VR remote failed to start (non-fatal)"); }
             // Possession: the haunt that rides the lockdown timer. It only arms when a lockdown starts
             // and LockdownPossessionEnabled is on, so constructing it here costs nothing.
-            Possession = new Services.Possession.PossessionDirector(Lockdown, Services.Possession.Effects.PossessionEffectCatalog.CreateAll());
+            Possession = new Services.Possession.PossessionDirector(Lockdown, Services.Possession.Effects.PossessionEffectCatalog.CreateAll(),
+                Services.Possession.PossessionWpfHead.CreateDirectorHead());
             Possession.Warden = new Services.Possession.Warden();
             // Companion wave (POSSESSION.md): the ember tick / dip cues, and the one remembered charge a
             // Full Doki lockdown leaves for the next launch. Both only subscribe; neither costs anything
             // until a lockdown runs (or, for the charge, until the flag from the last one is spent).
-            Services.Possession.PossessionAudio.Install();
-            Services.Possession.PossessionRemember.Install();
+            Services.Possession.PossessionAudio.Install(Lockdown, Possession);
+            Services.Possession.PossessionWpfHead.InstallRemember();
             // The Dose: a lockdown refuses to run empty (engine off -> started; nothing on -> the warden
             // picks). Recovery first, so a killed lockdown's conscripted toggles go back off before the
             // engine can ever read them.
@@ -2889,23 +3722,23 @@ namespace ConditioningControlPanel
 #if DEBUG
                 if (Services.Dares.PreviewDaresService.Enabled)
                 {
-                    _daresPreview = Services.Dares.PreviewDaresService.CreateForApp(out dareMeter);
+                    _daresPreview = Services.Dares.PreviewDaresService.Create(UserDataPath, new Services.Dares.AppDareHost(), () => Friends, out dareMeter);
                     Dares = _daresPreview;
                     _daresPreview.Changed += () => _dareHooks?.Wake();
                     _daresPreview.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
-                    _daresPreview.Start();
+                    _daresPreview.Start(new Services.Friends.FriendsServiceApp.Timer());
                 }
                 else
 #endif
                 {
-                    _daresService = Services.Dares.DaresService.CreateForApp(out dareMeter);
+                    _daresService = Services.Dares.DaresServiceApp.CreateForApp(out dareMeter);
                     Dares = _daresService;
                     _daresService.BetsRead += () => _dareHooks?.Wake();
                     _daresService.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
                     if (ProfileSync != null) ProfileSync.ProfileLoaded += (_, _) => _daresService?.Kick();
-                    _daresService.Start();
+                    _daresService.Start(new Services.Friends.FriendsServiceApp.Timer());
                 }
-                _dareHooks = new Services.Dares.DareMeterHooks(dareMeter);
+                _dareHooks = Services.Dares.DareMeterWpfHost.Create(dareMeter);
                 _dareHooks.Attach();
                 _dareHooks.Wake();
             }
@@ -3046,6 +3879,16 @@ namespace ConditioningControlPanel
             // Same problem hits anywhere code does `Application.Current.MainWindow as MainWindow`
             // — popups, feature controls, etc. Expose a stable static reference.
             MainWindowRef = mainWindow;
+
+            if (perfBench)
+            {
+                // Real services and shell; bypass only splash/launcher routing and modal onboarding.
+                var tabsIndex = Array.IndexOf(e.Args, "--perf-bench-tabs");
+                var tabs = tabsIndex >= 0 && tabsIndex + 1 < e.Args.Length
+                    ? e.Args[tabsIndex + 1].Split(',') : PerfBench.TabPanels;
+                _ = PerfBench.Run(mainWindow, e.Args[perfIndex + 1], tabs);
+                return;
+            }
 
             // Boot surface. Decided here and not earlier because the first-run wizard rides the
             // panel's constructor: ShouldRunAndClaim latched Welcomed = true a moment ago, so the
@@ -4178,54 +5021,12 @@ namespace ConditioningControlPanel
 
                 Logger?.Information("Validating restored session for {Id}...", UnifiedUserId);
 
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-                var storedToken = Settings?.Current?.AuthToken;
-                if (!string.IsNullOrEmpty(storedToken))
-                    http.DefaultRequestHeaders.Add("X-Auth-Token", storedToken);
-                var body = new Newtonsoft.Json.Linq.JObject
+                // The check itself is Core's (404 clears the id, 2xx stores a re-issued token, 401
+                // clears the token and, for a legacy re-auth, the id), shared with the Avalonia head.
+                var outcome = await new Services.V2AuthService().ValidateRestoredSessionAsync(UnifiedUserId!);
+                if (outcome == Services.V2AuthService.RestoreOutcome.Cleared) UnifiedUserId = null;
+                else if (outcome == Services.V2AuthService.RestoreOutcome.Validated)
                 {
-                    ["unified_id"] = UnifiedUserId,
-                    ["client_version"] = UpdateService.AppVersion
-                };
-                var content = new StringContent(body.ToString(), Encoding.UTF8, "application/json");
-                var response = await http.PostAsync("https://codebambi-proxy.vercel.app/v2/auth/restore-session", content);
-
-                // Split-accounts contract D: the restored id is a merge tombstone. The handler
-                // swaps to the canonical and re-runs the provider sign-in (or offers the prompt);
-                // nothing below applies to the old id any more.
-                if (await Services.MergedAccountRecovery.TryHandleAsync(response)) return;
-
-                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    Logger?.Warning("Restored session invalid (user not found on server). Clearing UnifiedUserId.");
-                    UnifiedUserId = null;
-                    if (Settings?.Current != null)
-                    {
-                        Settings.Current.UnifiedId = null;
-                        Settings.Save();
-                    }
-                }
-                else if (response.IsSuccessStatusCode)
-                {
-                    // Parse and store auth token from restore-session response
-                    try
-                    {
-                        var responseJson = await response.Content.ReadAsStringAsync();
-                        var responseObj = Newtonsoft.Json.Linq.JObject.Parse(responseJson);
-                        var authToken = responseObj["auth_token"]?.ToString();
-                        if (!string.IsNullOrEmpty(authToken) && Settings?.Current != null)
-                        {
-                            Settings.Current.AuthToken = authToken;
-                            Settings.Save();
-                            Logger?.Information("Stored auth token from restore-session.");
-                        }
-                    }
-                    catch (Exception parseEx)
-                    {
-                        Logger?.Debug("Failed to parse restore-session auth token: {Error}", parseEx.Message);
-                    }
-                    Logger?.Information("Restored session validated successfully.");
-
                     // ...and then actually USE the session we just validated. Only two places load
                     // the cloud profile and start the heartbeat: InitializePatreonAndSyncAsync
                     // (gated on Patreon.IsAuthenticated) and InitializeDiscordAsync (gated on
@@ -4245,37 +5046,6 @@ namespace ConditioningControlPanel
                         await ProfileSync.LoadProfileAsync();
                         ProfileSync.StartHeartbeat();
                     }
-                }
-                else if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                {
-                    // Check if this is a legacy user that needs full re-auth
-                    var errorJson = await response.Content.ReadAsStringAsync();
-                    var isLegacyReauth = errorJson.Contains("legacy_user_reauth_required");
-
-                    if (isLegacyReauth)
-                    {
-                        Logger?.Warning("Restored session rejected (legacy user, no token ever issued). Clearing all auth state — user must re-login via OAuth.");
-                        UnifiedUserId = null;
-                        if (Settings?.Current != null)
-                        {
-                            Settings.Current.UnifiedId = null;
-                            Settings.Current.AuthToken = null;
-                            Settings.Save(suppressCloudBackup: true);
-                        }
-                    }
-                    else
-                    {
-                        Logger?.Warning("Restored session rejected (invalid token). Clearing auth token.");
-                        if (Settings?.Current != null)
-                        {
-                            Settings.Current.AuthToken = null;
-                            Settings.Save(suppressCloudBackup: true);
-                        }
-                    }
-                }
-                else
-                {
-                    Logger?.Warning("Session validation returned {Status} — keeping cached state.", response.StatusCode);
                 }
             }
             catch (Exception ex)
@@ -4953,46 +5723,6 @@ namespace ConditioningControlPanel
         /// legacy <c>Provider</c> enum defaults to, so treating it as a provider choice would make
         /// every upgrader auto-connect virtual toys they never asked for.
         /// </summary>
-        private static bool HasRealHapticProviderEnabled()
-        {
-            try
-            {
-                var v2 = Settings.Current.Haptics.V2;
-                return v2.Provider("lovense").Enabled || v2.Provider("buttplug").Enabled;
-            }
-            catch { return false; }
-        }
-
-        /// <summary>
-        /// Auto-connect to haptics device on startup if enabled
-        /// </summary>
-        private async Task AutoConnectHapticsAsync()
-        {
-            try
-            {
-                // Short delay to let app fully initialize
-                await Task.Delay(2000);
-
-                Logger?.Information("Auto-connecting haptics: Provider={Provider}", Settings.Current.Haptics.Provider);
-
-                var connected = await Haptics.ConnectAsync();
-
-                if (connected)
-                {
-                    Logger?.Information("Haptics auto-connected successfully to {Provider}", Haptics.ProviderName);
-                }
-                else
-                {
-                    Logger?.Warning("Haptics auto-connect failed for {Provider}", Settings.Current.Haptics.Provider);
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger?.Warning(ex, "Haptics auto-connect error");
-                // Silently fail - user can manually connect later
-            }
-        }
-
         /// <summary>
         /// Show update notification dialog and handle user response
         /// </summary>
@@ -5834,35 +6564,6 @@ Application State:
         }
 
         /// <summary>
-        /// Ensures a configured custom assets folder and its standard subfolders
-        /// (images/videos/audio/wallpapers) exist. The default UserAssetsPath subdirs are
-        /// created unconditionally at startup, but a custom path is only known after
-        /// settings load — and if its folder is missing, EffectiveAssetsPath silently
-        /// falls back to the default location, sending imports/extractions to the wrong
-        /// place even though settings show the custom path (#391).
-        /// </summary>
-        internal static void EnsureCustomAssetsDirectories()
-        {
-            var customPath = Settings?.Current?.CustomAssetsPath;
-            if (string.IsNullOrWhiteSpace(customPath)) return;
-
-            try
-            {
-                // CreateDirectory creates the parent customPath too if absent.
-                Directory.CreateDirectory(Path.Combine(customPath, "images"));
-                Directory.CreateDirectory(Path.Combine(customPath, "videos"));
-                // Same reason as the default scaffold: AI audio effects read assets/audio (#1120).
-                Directory.CreateDirectory(Path.Combine(customPath, "audio"));
-                Directory.CreateDirectory(Path.Combine(customPath, "wallpapers"));
-                Logger?.Information("Ensured custom assets directories at {Path}", customPath);
-            }
-            catch (Exception ex)
-            {
-                Logger?.Warning(ex, "Could not create custom assets directories at {Path} — EffectiveAssetsPath will fall back to the default location", customPath);
-            }
-        }
-
-        /// <summary>
         /// Check if the installer set a custom assets path in the registry and apply it.
         /// This allows users to confirm/change their assets folder during installation.
         /// </summary>
@@ -5921,6 +6622,10 @@ Application State:
 
         protected override void OnExit(ExitEventArgs e)
         {
+            // Before anything else: the fuse's pool timer outlives the dispatcher (it moved to Core),
+            // and after shutdown CoreDispatch runs a posted tick in place.
+            try { DescentCountdown?.Dispose(); } catch { /* exit must continue */ }
+            try { Services.Companion.Asks.CompanionAskService.Instance.Stop(); } catch { /* same pool-timer rule */ }
 #if DEBUG
             if (_firstShowPreview)
             {
@@ -6048,7 +6753,7 @@ Application State:
             KeywordHighlight?.Dispose();
 
             SessionLog?.Dispose();
-            MediaHistory?.Dispose(); // before Flash/Video so it unsubscribes cleanly + flushes final entries
+            MediaHistory?.Dispose(); // flushes final entries (the Flash/Video feeds are lambdas null-guarded on MediaHistory)
             Flash?.Dispose();
             // Dispose the enhancement bridge BEFORE the VideoService it subscribes to,
             // so it unsubscribes (VideoStarted/VideoEnded/time-source) and tears down its

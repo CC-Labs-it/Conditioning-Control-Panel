@@ -843,8 +843,8 @@ namespace ConditioningControlPanel.Features
         private void RouteClick(MouseButtonEventArgs e, bool right)
         {
             if (e.OriginalSource is DependencyObject src && IsDescendantOf(src, BtnHelp)) return;
-            bool invert = DashboardDepth && DimWhenInactive && App.Settings?.Current?.DashboardInvertClicks == true;
-            bool toggle = right != invert;
+            bool toggle = Services.UI.DashboardClickRules.IsToggle(right, DashboardDepth, DimWhenInactive,
+                App.Settings?.Current?.DashboardInvertClicks == true);
             // The V2 corner follows the tile's own rule: the on/off click flips the V2, the other
             // click falls through and opens the settings like the rest of the tile.
             if (toggle && _superCorner != null && e.OriginalSource is DependencyObject cs && IsDescendantOf(cs, _superCorner))

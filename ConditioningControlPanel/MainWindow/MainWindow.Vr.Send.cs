@@ -203,22 +203,10 @@ namespace ConditioningControlPanel
 
         /// <summary>The card's title and picture: Drift and its still; a video by the pick's title or the catalogue's,
         /// with the catalogue thumbnail; a session or a level this PC never heard named by its kind.</summary>
-        internal static (string Title, string? Picture) VrPlayingLook(VrPlayingCard card, Func<string?, VrIndexEntry?> find)
-        {
-            if (card.Mode == VrMode.Drift) return (Loc.Get("vr_drift_title"), VrTabView.DriftPicture);
-            var entry = card.HasVideo ? find(card.Track) : null;
-            var title = card.Title ?? VrIntent.CleanTitle(entry?.Title)
-                        ?? (card.HasVideo ? "HypnoTube " + card.Track : Loc.Get(card.Mode == VrMode.Play ? "vr_level_title" : "vr_session_title"));
-            return (title, entry?.Thumbnail);
-        }
+        internal static (string Title, string? Picture) VrPlayingLook(VrPlayingCard card, Func<string?, VrIndexEntry?> find) =>
+            VrPanelRules.PlayingLook(card, find, Loc.Get, VrTabView.DriftPicture);   // Core since lane zvr (both heads)
 
-        internal static string VrPlayLineKey(VrPlayLine line) => line switch
-        {
-            VrPlayLine.WaitingOff => "vr_line_waiting_off",
-            VrPlayLine.WaitingOn => "vr_line_waiting_on",
-            VrPlayLine.Connecting => "vr_line_connecting",
-            _ => "vr_line_playing",
-        };
+        internal static string VrPlayLineKey(VrPlayLine line) => VrPanelRules.PlayLineKey(line);
 
         /// <summary>The bridge stopped (panic, Lockdown, sign-out, unpair, a lost Prime, exit): what played through it is over.</summary>
         private void EndVrPlaying()

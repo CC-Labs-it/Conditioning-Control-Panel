@@ -173,7 +173,7 @@ public partial class LauncherWindow
         shortcutBtn.Click += (_, _) =>
         {
             LauncherSfx.Click();
-            ShowShortcutResult(LauncherShortcuts.TryCreateDesktopShortcut(entry.Id));
+            ShowShortcutResult(LauncherShortcutWriter.TryCreateDesktopShortcut(entry.Id));
         };
         if (revealed && LauncherDoorRules.OffersShortcut(entry.Door)) plate.Children.Add(shortcutBtn);
         body.Children.Add(plate);

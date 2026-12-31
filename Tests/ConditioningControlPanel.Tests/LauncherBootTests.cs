@@ -244,17 +244,18 @@ public class LauncherBootTests
         Assert.NotNull(dir);
         var app = Path.Combine(dir!.FullName, "ConditioningControlPanel");
         var catalogue = File.ReadAllText(Path.Combine(app, "Services", "Launcher", "LauncherCatalogue.cs"));
-        int at = catalogue.IndexOf("G(\"raceclassic\"", StringComparison.Ordinal);
+        // The head's catalogue is a host table over Core's LauncherCards since the port: one entry per id, ending "null),".
+        int at = catalogue.IndexOf("[\"raceclassic\"] = (", StringComparison.Ordinal);
         Assert.True(at >= 0);
-        var entry = catalogue.Substring(at, catalogue.IndexOf(");", at, StringComparison.Ordinal) - at);
+        var entry = catalogue.Substring(at, catalogue.IndexOf("null),", at, StringComparison.Ordinal) - at);
         Assert.Contains("Chaos.CaucusHostService.Launch()", entry);
         Assert.DoesNotContain("Glassroad", entry);
-        int race = catalogue.IndexOf("G(\"race\"", StringComparison.Ordinal);
-        var raceEntry = catalogue.Substring(race, catalogue.IndexOf(");", race, StringComparison.Ordinal) - race);
+        int race = catalogue.IndexOf("[\"race\"] = (", StringComparison.Ordinal);
+        var raceEntry = catalogue.Substring(race, catalogue.IndexOf("null),", race, StringComparison.Ordinal) - race);
         Assert.Contains("Glassroad.GlassroadHostService.Launch()", raceEntry);
         Assert.Contains("PrimeAllowed", raceEntry);
         // The key art is a real picture, not an LFS pointer.
-        var png = File.ReadAllBytes(Path.Combine(app, "Resources", "features", "race_classic.png"));
+        var png = File.ReadAllBytes(Path.Combine(SourceRoots.RepoRoot, "Assets", "features", "race_classic.png"));   // the art lives in Assets/
         Assert.True(png.Length > 1000 && png[0] == 0x89 && png[1] == (byte)'P' && png[2] == (byte)'N' && png[3] == (byte)'G');
     }
 
@@ -292,27 +293,22 @@ public class LauncherBootTests
     [Fact]
     public void Art_paths_point_at_files_that_ship()
     {
-        var root = RepoRoot();
+        // The art itself lives once at <repo>/Assets and every head LINKS what it needs, so the
+        // WPF head's pack URI (Resources/features/x.png) is an ALIAS of Assets/features/x.png --
+        // see the <Resource Include="..\Assets\features\*.png" Link="Resources\..."> item. Checking
+        // the shared source is what proves the byte ships; checking the head's aliased folder
+        // checked a directory that no longer exists on disk.
+        var assets = Path.Combine(SourceRoots.RepoRoot, "Assets");
         foreach (var g in LauncherCatalogue.Games.Where(g => g.ArtPath != null))
         {
-            var full = Path.Combine(root, "ConditioningControlPanel", "Resources",
-                g.ArtPath!.Replace('/', Path.DirectorySeparatorChar));
+            var full = Path.Combine(assets, g.ArtPath!.Replace('/', Path.DirectorySeparatorChar));
             Assert.True(File.Exists(full), $"{g.Id} art missing: {full}");
         }
     }
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "ConditioningControlPanel.csproj")))
-            dir = dir.Parent;
-        Assert.NotNull(dir);
-        return dir!.FullName;
-    }
-
     private static Dictionary<string, string> English()
     {
-        var path = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json");
+        var path = Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         return doc.RootElement.EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.GetString() ?? "", StringComparer.Ordinal);

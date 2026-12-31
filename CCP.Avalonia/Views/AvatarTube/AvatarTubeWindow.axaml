@@ -1,0 +1,876 @@
+<!-- PORTED from ConditioningControlPanel/AvatarTube/AvatarTubeWindow.xaml.
+     Structure, ordering, margins, ZIndexes and every colour preserved so the two diff cleanly.
+     Deviations, all forced:
+
+       WindowStyle="None" + AllowsTransparency="True" + Background="Transparent"
+                                      -> SystemDecorations="None" + TransparencyLevelHint="Transparent"
+                                         + Background="Transparent"
+       ShowActivated / ShowInTaskbar   -> kept as-is; together they are the Avalonia twin of the
+                                         WS_EX_NOACTIVATE + WS_EX_TOOLWINDOW that OnLoaded set by
+                                         P/Invoke in the WPF head. No user32 crosses over.
+       ResizeMode="NoResize"           -> CanResize="False"
+       SizeToContent="WidthAndHeight"  -> explicit Width/Height at the design canvas size. Faithful:
+                                         the WPF window flips to SizeToContent.Manual with an
+                                         explicit size after first paint (OnFirstContentRendered),
+                                         precisely to avoid the layered-window CompleteRender hang.
+       Panel.ZIndex                    -> ZIndex
+       Visibility="Collapsed"          -> IsVisible="False"
+       MouseEnter / MouseLeave         -> PointerEntered / PointerExited (wired in code-behind)
+       MouseLeftButtonDown             -> PointerPressed (wired in code-behind)
+       ToolTip="..."                   -> ToolTip.Tip="..."
+       DropShadowEffect ShadowDepth=0  -> OffsetX="0" OffsetY="0"; ShadowDepth="1.5" Direction="315"
+                                          -> OffsetX="1" OffsetY="1" (Avalonia has no polar offset)
+       {DynamicResource PinkColor} etc.
+         inside an Effect / GradientStop
+                                       -> {StaticResource ...}. Neither is in the logical tree, so a
+                                          DynamicResource has no scope to resolve through and the
+                                          shadow silently renders black. Measured on MantraWindow.
+       StartPoint="0,0" EndPoint="1,1" -> "0%,0%" / "100%,100%", and RadialGradientBrush
+       RenderTransformOrigin="0.5,0.5"    Center/GradientOrigin/Radius likewise, and
+                                          RenderTransformOrigin -> "50%,50%". A bare pair is
+                                          ABSOLUTE PIXELS in Avalonia; WPF's was relative.
+       x:Name on a Transform            -> dropped (AVLN2000: Avalonia only name-scopes
+                                           StyledElements). See the ponytail notes below for the
+                                           animations that hung off each one.
+       TinyPinkScrollBar / TinyPinkScrollViewer
+                                       -> whole ControlThemes on SpeechPopupRoot (an Avalonia
+                                          ControlTheme REPLACES the template, so each carries its
+                                          full template, CLAUDE.md trap 4): the content sits left
+                                          with a 4 px gap, the 6 px bar beside it on the panel
+                                          colour with a pink 3-radius thumb and no hover or press
+                                          look, shown only while the text overflows (WPF xaml:31-80).
+       ContextMenu ControlTemplate /
+       MenuItem ControlTemplate /
+       ItemContainerStyle              -> dropped for the same reason; the dark palette is applied
+                                          with property Styles below, which keep the default
+                                          template. A ContextMenu is never in the render frame.
+       ItemsControl DataTrigger IsUser -> Classes.user="{Binding IsUser}" + a Style selector.
+                                          Avalonia has no DataTriggers.
+       Tag="{Binding Text}" +
+       Loaded="ChatHistoryText_Loaded" -> kept: the shared link builder (AvatarTubeWindow.SpeechLinks.cs).
+       Window.CommandBindings          -> dropped. Avalonia has no CommandBindings.
+                                          The user's chat shortcut is NOT lost with them:
+                                          ApplyChatShortcutTo (code-behind) builds the KeyBinding
+                                          from CompanionPrompt.ChatShortcutKey and this window runs
+                                          it from Loaded. Nothing to restore here.
+       gif: xmlns                      -> dropped; the WPF XAML declares it and never uses it.
+       FontFamily="Segoe UI"           -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere) -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:at="clr-namespace:ConditioningControlPanel.Avalonia.Views.AvatarTube"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        x:Class="ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow" FontFamily="Segoe UI"
+        Title="{loc:Str dialog_avatar_tube}"
+
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        CanResize="False"
+        Width="780" Height="1080"
+        UseLayoutRounding="True">
+
+    <Window.Styles>
+        <Style Selector="Image.avatar-layer">
+            <Setter Property="Effect">
+                <DropShadowEffect Color="{StaticResource PinkColor}" BlurRadius="20" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+            </Setter>
+        </Style>
+        <Style Selector="Image.avatar-layer.portrait-mode">
+            <Setter Property="Effect" Value="{x:Null}"/>
+        </Style>
+        <!-- ponytail: local copy of AvatarTubeWindow.xaml:ContextMenu.Style / MenuItem Style,
+             reduced to the property setters that survive without a template. Hoist when a second
+             view needs a dark context menu. -->
+        <Style Selector="ContextMenu">
+            <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <!-- WPF's item template is a square, margin-less Border (AvatarTubeWindow.xaml MenuItem
+                 Style: BorderThickness 0, no CornerRadius); the app-wide rows are r6 with 0,1. -->
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+        <!-- WPF IsHighlighted fill #3D3D60 (the app-wide rows use TransparentPink20). -->
+        <Style Selector="ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot, ContextMenu MenuItem:open /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#3D3D60"/>
+        </Style>
+        <!-- WPF greys a disabled row's text to #666666 and keeps it opaque. -->
+        <Style Selector="ContextMenu MenuItem:disabled">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Foreground" Value="#666666"/>
+        </Style>
+        <!-- WPF's submenu popup is the menu's own shell: DarkerBg, pink 2, radius 8, padding 4. Trigger
+             priority (:not(:pressed) / :pressed) to beat the template's resource bindings, as InputMenus does. -->
+        <Style Selector="ContextMenu MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, ContextMenu MenuItem:pressed /template/ Popup#PART_Popup > Border">
+            <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+        <!-- WPF AvatarTubeWindow.xaml:383-384: the tube's submenus fly out Placement Right, HorizontalOffset -2, no
+             vertical offset (the app-wide rows use Inputs.xaml's +4 / -6, InputMenus.axaml). Fluent binds the
+             horizontal offset to this resource in its template, so the menu carries its own copy. -->
+        <Style Selector="ContextMenu">
+            <Style.Resources>
+                <x:Double x:Key="MenuFlyoutSubItemPopupHorizontalOffset">-2</x:Double>
+            </Style.Resources>
+        </Style>
+        <Style Selector="ContextMenu MenuItem /template/ Popup#PART_Popup">
+            <Setter Property="VerticalOffset" Value="0"/>
+        </Style>
+        <Style Selector="ContextMenu Separator">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Margin" Value="8,4"/>
+            <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid>
+        <!-- Speech bubble. WPF xaml:84-282: its own window, OUTSIDE the scaled design canvas, so text
+             is real size and the bubble can go anywhere on the monitor instead of wherever the tube
+             window happens to reach. This Grid is only parked here so its names stay in this
+             window's name scope: the constructor lifts it out and AvatarTubeWindow.SpeechWindow.cs
+             makes it the content of the bubble's own window (WPF CreateBubbleWindow, Speech.cs:1071).
+             Placed in physical px by AvatarTubeLayout.SpeechBubblePlacement: inside the work area,
+             off main's window, tail aimed at the avatar. Metrics are WPF's real-size ones. -->
+        <Grid x:Name="SpeechPopupRoot" IsVisible="False">
+            <Grid.Resources>
+                <!-- WPF xaml:31-56 TinyPinkScrollBar. WPF's Track keeps a thumb at least half a scroll
+                     button tall (SystemParameters.VerticalScrollBarButtonHeight 17 * 0.5). -->
+                <ControlTheme x:Key="TinyPinkThumb" TargetType="Thumb">
+                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="MinHeight" Value="8.5"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="3"/>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+                <ControlTheme x:Key="TinyPinkScrollBar" TargetType="ScrollBar">
+                    <Setter Property="Width" Value="6"/>
+                    <Setter Property="MinWidth" Value="6"/>
+                    <Setter Property="AllowAutoHide" Value="False"/>
+                    <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="ScrollBar">
+                            <Grid Background="{TemplateBinding Background}">
+                                <Track x:Name="PART_Track"
+                                       Orientation="Vertical"
+                                       IsDirectionReversed="True"
+                                       Minimum="{TemplateBinding Minimum}"
+                                       Maximum="{TemplateBinding Maximum}"
+                                       Value="{TemplateBinding Value, Mode=TwoWay}"
+                                       ViewportSize="{TemplateBinding ViewportSize}">
+                                    <Thumb Theme="{StaticResource TinyPinkThumb}"/>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+                <!-- WPF xaml:58-80 TinyPinkScrollViewer: content in the first column with a 4 px right
+                     margin, the bar in its own Auto column (beside the text, never over it). -->
+                <ControlTheme x:Key="TinyPinkScrollViewer" TargetType="ScrollViewer">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="ScrollViewer">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <ScrollContentPresenter x:Name="PART_ContentPresenter"
+                                                        Grid.Column="0"
+                                                        Margin="0,0,4,0"
+                                                        Background="{TemplateBinding Background}"
+                                                        Padding="{TemplateBinding Padding}"/>
+                                <ScrollBar x:Name="PART_VerticalScrollBar"
+                                           Grid.Column="1"
+                                           Orientation="Vertical"
+                                           Theme="{StaticResource TinyPinkScrollBar}"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+            </Grid.Resources>
+            <Grid.Styles>
+                <!-- Chat-history bubble. Replaces the WPF DataTrigger on ChatMessage.IsUser: the
+                     companion's lines sit left on plum, the user's right on pink. Here, not in
+                     Window.Styles, because this subtree is rendered by the bubble's window. -->
+                <Style Selector="Border.chatBubble">
+                    <Setter Property="HorizontalAlignment" Value="Left"/>
+                    <Setter Property="Background" Value="#3D2A55"/>
+                </Style>
+                <Style Selector="Border.chatBubble.user">
+                    <Setter Property="HorizontalAlignment" Value="Right"/>
+                    <Setter Property="Background" Value="#FF69B4"/>
+                </Style>
+            </Grid.Styles>
+            <Path x:Name="SpeechTail"
+                  ZIndex="1"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  IsHitTestVisible="False"
+                  Data="M0,0 L7,9 L14,0"
+                  Fill="#EB150F1E"
+                  Stroke="{DynamicResource PinkBrush}"
+                  StrokeThickness="1"
+                  RenderTransformOrigin="50%,50%"
+                  IsVisible="{Binding #SpeechBubble.IsVisible}"/>
+            <Border x:Name="SpeechBubble"
+                    IsVisible="False"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    Margin="16"
+                    MinWidth="120" MaxWidth="340"
+                    Background="#EB150F1E"
+                    CornerRadius="14"
+                    BorderBrush="{DynamicResource PinkBrush}"
+                    BorderThickness="1"
+                    Padding="16,14"
+                    BoxShadow="0 3 18 0 #8C000000">
+
+                <Grid>
+                    <!-- Single-message mode: existing bubble content -->
+                    <ScrollViewer x:Name="SpeechScroller"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  MaxHeight="280"
+                                  Theme="{StaticResource TinyPinkScrollViewer}">
+
+                        <StackPanel>
+                        <!-- Speech text: white on dark glass, real 15px, relaxed leading (WPF xaml:140-149) -->
+                        <TextBlock x:Name="TxtSpeech"
+                                   Text=""
+                                   Foreground="#F4EEF8"
+                                   FontSize="15"
+                                   FontWeight="Normal"
+                                   LineHeight="21"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Left"
+                                   Padding="0,0,6,0"/>
+                        <!-- Ask card answers (AvatarTubeWindow.Chat.cs); empty and hidden otherwise -->
+                        <WrapPanel x:Name="AskButtons" IsVisible="False" Margin="0,10,0,0" ItemSpacing="6"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- AI-generated content badge (top-left). Visibility is controlled in code-behind
+                         based on whether the current bubble text came from an AI inference vs. a canned
+                         phrase. Required for CCBill AI Content Merchant Addendum visible-labeling. -->
+                    <Border x:Name="AiBadge"
+                            IsVisible="False"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="-6,-6,0,0"
+                            Width="22" Height="14"
+                            CornerRadius="4"
+                            Background="{DynamicResource PinkBrush}"
+                            ZIndex="20"
+                            IsHitTestVisible="False">
+                        <TextBlock Text="{loc:Str label_ai_badge}"
+                                   Foreground="White"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Moderation-refusal POLICY badge (same slot as AiBadge). Shown by code-behind
+                         when ModerationGuard blocks an input or output. Mutually exclusive with the
+                         AI badge - they share the corner slot but visibility is managed in one place
+                         (ShowGiggle / ShowModerationRefusalBubble). Amber to distinguish from the pink
+                         AI badge. Part of P1.1 (CCBill substantive moderation). -->
+                    <Border x:Name="PolicyBadge"
+                            IsVisible="False"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="-6,-6,0,0"
+                            Width="44" Height="14"
+                            CornerRadius="4"
+                            Background="#FFC107"
+                            ZIndex="20"
+                            IsHitTestVisible="False">
+                        <TextBlock Text="{loc:Str label_policy_badge}"
+                                   Foreground="Black"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Chat history mode: scrollable WhatsApp-style log -->
+                    <Grid x:Name="ChatHistoryView" IsVisible="False">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="True">
+                            <!-- No style in WPF (AvatarTubeWindow.xaml:207-218): the stock Aero2 template, whose
+                                 hover and press fills show through the local Transparent. -->
+                            <Button x:Name="BtnCloseChatHistory"
+                                    DockPanel.Dock="Right"
+                                    Theme="{StaticResource Aero2Button}"
+                                    Width="24" Height="24"
+                                    Background="Transparent"
+                                    Foreground="{DynamicResource PinkBrush}"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    ToolTip.Tip="{loc:Str tooltip_close_chat_history}">
+                                <!-- A TextBlock, not a string Content: Avalonia parses "_" in Content
+                                     as an access key (CLAUDE.md trap 1). -->
+                                <fx:IconGlyph Kind="Dismiss"
+                                           Size="14"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Button>
+                            <TextBlock Text="{loc:Str label_chat_history_title}"
+                                       Foreground="{DynamicResource PinkBrush}"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <ScrollViewer x:Name="ChatHistoryScroller"
+                                      Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      MaxHeight="420"
+                                      Theme="{StaticResource TinyPinkScrollViewer}">
+                            <Grid>
+                                <!-- Empty-state hint when no chat history yet -->
+                                <TextBlock x:Name="TxtChatHistoryEmpty"
+                                           Text="{loc:Str label_chat_history_empty}"
+                                           Foreground="#AAAAAA"
+                                           FontSize="14"
+                                           FontStyle="Italic"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,20,0,20"
+                                           IsVisible="False"/>
+
+                                <ItemsControl x:Name="ChatHistoryList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="at:ChatMessage">
+                                            <Border Classes="chatBubble"
+                                                    Classes.user="{Binding IsUser}"
+                                                    CornerRadius="10" Padding="9,6" Margin="2,3" MaxWidth="380">
+                                                <StackPanel>
+                                                    <TextBlock Tag="{Binding Text}"
+                                                               Loaded="ChatHistoryText_Loaded"
+                                                               Foreground="White"
+                                                               FontSize="14"
+                                                               TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding TimeLabel}"
+                                                               Foreground="#DDDDDD"
+                                                               FontSize="10"
+                                                               HorizontalAlignment="Right"
+                                                               Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Viewbox scales content uniformly to fit any screen size -->
+        <Viewbox x:Name="ContentViewbox" Stretch="Uniform" ClipToBounds="False">
+            <!-- Design canvas at fixed reference size - will be scaled -->
+            <Grid Width="780" Height="1080" ClipToBounds="False">
+            <!-- Tube frame FIRST (behind) - Z-Index 0 implicit. Sourceless in markup ON PURPOSE:
+                 WPF's pack:// URI becomes a mod-aware lookup, so SetTubeStyle (code-behind) points
+                 this at the active mod's tube.png / tube2.png and falls back to this head's own
+                 avares:// copy. Setting a Source here would win over a mod's chamber art. -->
+            <Image x:Name="ImgTubeFrame"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsHitTestVisible="False"/>
+
+            <!-- The 3D tube's back layer (AvatarTubeWindow.Tube3d.cs): her chamber, caps and pipes, on the layers' crop
+                 rect in design units. Hidden unless the 3D tube shows; then ImgTubeFrame hides. -->
+            <Image x:Name="ImgTube3dBack"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+
+            <!-- WPF polish wave 13: motes rising inside the glass, over the chamber and behind her.
+                 Placed on the chamber's interior box by ApplyTubeMotes; only over OUR tube art. -->
+            <fx:AmbientFxCanvas x:Name="TubeMotes"
+                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="273,553,0,0" Width="126" Height="269"
+                                ClipToBounds="True" IsHitTestVisible="False"/>
+
+            <!-- Text Input Panel (hidden by default) - Z-Index 3, positioned near avatar -->
+            <Border x:Name="InputPanel"
+                    ZIndex="3"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,126,520"
+                    Background="{DynamicResource PanelBgBrush}"
+                    CornerRadius="10"
+                    Padding="10"
+                    BorderBrush="{DynamicResource PinkBrush}"
+                    BorderThickness="2">
+                <StackPanel Orientation="Horizontal">
+                    <TextBox x:Name="TxtUserInput"
+                             Width="180"
+                             Height="30"
+                             FontSize="14"
+                             Background="{DynamicResource DarkerBgBrush}"
+                             Foreground="White"
+                             BorderBrush="{DynamicResource PinkBrush}"
+                             BorderThickness="1"
+                             Padding="5,3"
+                             VerticalContentAlignment="Center"/>
+                    <!-- No style in WPF (AvatarTubeWindow.xaml:330-340): the stock Aero2 template. -->
+                    <Button x:Name="BtnSendChat"
+                            Theme="{StaticResource Aero2Button}"
+                            Width="50"
+                            Height="30"
+                            Margin="5,0,0,0"
+                            Background="{DynamicResource PinkBrush}"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand">
+                        <TextBlock Text="{loc:Str btn_send}"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Avatar/Sprite - Z-Index 1 implicit, with floating animation -->
+            <Border x:Name="AvatarBorder"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="5,100,126,210"
+                    Cursor="Hand"
+                    ClipToBounds="False">
+                <Border.ContextMenu>
+                    <ContextMenu x:Name="AvatarContextMenu">
+                        <MenuItem x:Name="MenuItemTalkToBambi" Header="{loc:Str section_talk_to_companion}" Foreground="{DynamicResource PinkBrush}" FontWeight="Bold"/>
+                        <Separator/>
+                        <MenuItem x:Name="MenuItemDetach" Header="{loc:Str section_detach}"/>
+                        <MenuItem x:Name="MenuItemAttach" Header="{loc:Str section_attach_to_main_window}" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemShrink" Header="{loc:Str section_shrink}" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemGrow" Header="{loc:Str section_grow}" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemDismiss" Header="{loc:Str section_dismiss}" IsVisible="False"/>
+                        <Separator/>
+                        <MenuItem x:Name="MenuItemEngine" Header="{loc:Str section_start_engine}" Foreground="#90EE90"/>
+                        <MenuItem x:Name="MenuItemTriggerMode" Header="{loc:Str section_trigger_mode}"/>
+                        <MenuItem x:Name="MenuItemBambiTakeover" Header="{loc:Str section_takeover}"/>
+                        <MenuItem x:Name="MenuItemPersonality" Header="{loc:Str section_personality}" Foreground="{DynamicResource PinkBrush}"/>
+                        <MenuItem x:Name="MenuItemMute" Header="{loc:Str section_mute_avatar}"/>
+                        <MenuItem x:Name="MenuItemRainWardrobe" IsVisible="False"><MenuItem.Header><fx:IconLabel Key="section_rain_wardrobe"/></MenuItem.Header></MenuItem>
+                        <MenuItem x:Name="MenuItemDressingRoom" IsVisible="False"><MenuItem.Header><fx:IconLabel Key="tube_menu_dressing_room"/></MenuItem.Header></MenuItem>
+                        <MenuItem x:Name="MenuItemEmote1" Header="" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemEmote2" Header="" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemEmote3" Header="" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemEmote4" Header="" IsVisible="False"/>
+                        <MenuItem x:Name="MenuItemEmote5" Header="" IsVisible="False"/>
+                        <Separator/>
+                        <MenuItem x:Name="MenuItemShowChatHistory" Header="{loc:Str section_show_chat_history}"/>
+                        <MenuItem x:Name="MenuItemMuteWhispers" Header="{loc:Str section_mute_whispers}"/>
+                        <MenuItem x:Name="MenuItemPauseBrowser" Header="{loc:Str section_pause_browser}"/>
+                    </ContextMenu>
+                </Border.ContextMenu>
+                <!-- ponytail: AvatarScale/AvatarRotate/AvatarTranslate
+                     and the B pair (60fps breathing / wobble / bob), MistScale (mist drift) and
+                     AvatarAnimatedTranslate (GIF bob) were all x:Named transforms driven from
+                     AvatarTubeWindow.Avatar.cs. Avalonia only name-scopes StyledElements (AVLN2000),
+                     so transform drivers live in code. Floating.cs now bobs ImgAvatar independently
+                     of the reply bounce; portrait breathing and animated layers remain part B. -->
+                <Grid x:Name="ClickBounceHost" RenderTransformOrigin="50%,100%">
+                <Grid x:Name="AvatarBounceHost" RenderTransformOrigin="50%,100%">
+                    <!-- Static PNG avatar (default) / emotive-portrait crossfade layer A -->
+                    <Image x:Name="ImgAvatar" Classes="avatar-layer"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           RenderTransformOrigin="50%,50%">
+                    </Image>
+                    <!-- Emotive-portrait crossfade layer B (hidden unless portrait mode is active) -->
+                    <Image x:Name="ImgAvatarB" Classes="avatar-layer"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           Opacity="0"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%">
+                    </Image>
+                    <!-- Pink mist overlay (emotive-portrait mode only): soft drifting pink glow over the avatar -->
+                    <Ellipse x:Name="MistOverlay"
+                             IsHitTestVisible="False"
+                             IsVisible="False"
+                             Opacity="0.12"
+                             RenderTransformOrigin="50%,50%">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush GradientOrigin="50%,45%" Center="50%,45%" RadiusX="60%" RadiusY="72%">
+                                <GradientStop Color="#FFFF8FCF" Offset="0.0"/>
+                                <GradientStop Color="#66FF69B4" Offset="0.45"/>
+                                <GradientStop Color="#00FF69B4" Offset="1.0"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <!-- The animated avatar layer; V2 Rain playback uses this and the second layer. WPF puts a pink
+                         DropShadowEffect (BlurRadius 10, Opacity 0.6) on both; here it is baked per clip frame and
+                         drawn under the frame by AvatarGlowImage (no live Effect under the clip's frame loop). Baked Rain
+                         frames are 2x the layer: a filtered downscale, as WPF EmoteLayers.cs:94-95 (HighQuality). -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarAnimated"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%"/>
+                    <!-- Second animated layer: crossfade target for Circe WebP emotes
+                         (AvatarTubeWindow.CirceEmotes.cs). Mirrors ImgAvatarAnimated. -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarAnimatedB"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           Opacity="0"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%"/>
+                    <!-- Her turntable (AvatarTubeWindow.Turn.cs): over both clip layers while the player turns her, its
+                         frames scrubbed under the drag; hidden the rest of the time. -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarTurn"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="Uniform"
+                           MaxHeight="306"
+                           MaxWidth="198"
+                           Opacity="0"
+                           IsVisible="False"
+                           RenderTransformOrigin="50%,50%"/>
+                    <!-- Possession (Lockdown R4, "glitchportrait"): the corrupted-portrait layer.
+                         A SIBLING of the avatar images inside AvatarBounceHost on purpose - a copy
+                         placed here inherits the exact same layout slot, so a sliced duplicate lines
+                         up with the real portrait pixel for pixel without measuring anything.
+                         Filled and emptied entirely by GlitchPortrait below. -->
+                    <Grid x:Name="PossessionGlitchLayer"
+                          IsHitTestVisible="False"
+                          IsVisible="False"
+                          ClipToBounds="False"/>
+                </Grid>
+                </Grid>
+            </Border>
+
+            <!-- The 3D tube's front layers, in front of her (AvatarTubeWindow.Tube3d.cs): the steam loop, the detach /
+                 attach puff while it plays, and the glass. Never hit-tested, so her clicks land on her. -->
+            <Image x:Name="ImgTube3dSteam"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <Image x:Name="ImgTube3dPuff"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <!-- The dressing smoke (AvatarTubeWindow.Smoke.cs): fills the chamber while she changes, between her and
+                 the glass. Never hit-tested. -->
+            <Image x:Name="ImgTube3dSmoke"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <Image x:Name="ImgTube3dGlass"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+
+            <!-- A mod's own tube can put bars or a rim IN FRONT of her: tube_front.png / tube2_front.png, drawn on the
+                 same square as tube.png / tube2.png. Sourceless and hidden for every tube that ships none. -->
+            <Image x:Name="ImgTubeFront"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsVisible="False"
+                   IsHitTestVisible="False"/>
+
+            <!-- Possession (Lockdown R4): the warden's note, left in the tube while the companion is
+                 away (Warden.LeaveAsync) and taken down by ReturnAsync. Crimson - the Lockdown THEME
+                 colour, never ember: ember means something is happening RIGHT NOW, and a note is the
+                 opposite of that. Same margin as AvatarBorder so it sits where she was standing. -->
+            <Border x:Name="PossessionNoteCard"
+                    ZIndex="6"
+                    IsVisible="False"
+                    IsHitTestVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Margin="5,100,126,210"
+                    MaxWidth="210"
+                    Padding="16,12"
+                    CornerRadius="10"
+                    Background="#F21A0A0E"
+                    BorderBrush="#DC143C" BorderThickness="1.5"
+                    RenderTransformOrigin="50%,50%">
+                <Border.RenderTransform>
+                    <!-- Unnamed: ShowPossessionNote reaches it through PossessionNoteCard.RenderTransform -->
+                    <RotateTransform Angle="-3"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect Color="#DC143C" BlurRadius="18" OffsetX="0" OffsetY="0" Opacity="0.55"/>
+                </Border.Effect>
+                <TextBlock x:Name="TxtPossessionNote"
+                           Foreground="#FFE3E8" FontSize="15" FontWeight="SemiBold"
+                           TextWrapping="Wrap" TextAlignment="Center" LineHeight="20"/>
+            </Border>
+
+            <!-- Takeover countdown bar - thin pink bar under the avatar, drains toward the next
+                 random Takeover action. Shown only while Takeover is running (driven in code-behind).
+                 The fill scales from full to empty on the 100 ms Takeover ticker. -->
+            <Border x:Name="TakeoverCountdownBar"
+                    ZIndex="5"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,116,246"
+                    Width="120" Height="9"
+                    CornerRadius="4"
+                    Background="#EE14141C"
+                    BorderBrush="#FFFF1493"
+                    BorderThickness="1"
+                    IsVisible="False"
+                    IsHitTestVisible="False">
+                <Border x:Name="TakeoverCountdownFill"
+                        HorizontalAlignment="Left"
+                        Width="116" Height="5"
+                        CornerRadius="2"
+                        Background="#FFF7A8D8"
+                        RenderTransformOrigin="0%,50%">
+                    <Border.Effect>
+                        <DropShadowEffect Color="{StaticResource PinkColor}" BlurRadius="6" OffsetX="0" OffsetY="0" Opacity="0.6"/>
+                    </Border.Effect>
+                </Border>
+            </Border>
+
+            <!-- THE FUSE's candle (CONTRACT-FUSE-0816 2.2). From twelve hours out, a small flame
+                 stands beside the tube. It says nothing and does nothing; it is company.
+
+                 Decorative-element recipe, same as ImgTubeFrame / MistOverlay / TakeoverCountdownBar:
+                 a sibling of the 780x1080 design grid with an explicit ZIndex and
+                 IsHitTestVisible="False", so AvatarBorder's click, right-click and context menu are
+                 untouched. Collapsed here and shown only by AvatarTubeWindow.DescentFuse.cs, which
+                 does nothing without a cached ceremony timestamp.
+
+                 Two layers: a soft radial halo and the flame body.
+                 ponytail: the flicker animated the halo's opacity and the body's x:Named
+                 FuseCandleFlameScale. Both drivers are in the DescentFuse partial, so the candle is
+                 the STATIC rest frame the WPF original falls back to when ambient loops are off -
+                 which is the same picture, and the intended one. -->
+            <Grid x:Name="FuseCandleHost"
+                  ZIndex="2"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Bottom"
+                  Margin="96,0,0,214"
+                  Width="54" Height="74"
+                  IsVisible="False"
+                  IsHitTestVisible="False">
+                <Ellipse x:Name="FuseCandleHalo" Width="54" Height="54"
+                         VerticalAlignment="Top" Opacity="0.5">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush GradientOrigin="50%,50%" Center="50%,50%" RadiusX="50%" RadiusY="50%">
+                            <GradientStop Offset="0" Color="#90FFC864"/>
+                            <GradientStop Offset="0.55" Color="#30E0B052"/>
+                            <GradientStop Offset="1" Color="#00E0B052"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <!-- The flame body. Teardrop, origin at its base so the flicker's scale reads as a
+                     flame stretching upward rather than a shape growing in place. -->
+                <Path x:Name="FuseCandleFlame" Width="18" Height="30" Stretch="Fill"
+                      HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
+                      RenderTransformOrigin="50%,100%"
+                      Data="M 9,0 C 15,10 18,16 18,21 C 18,26 14,30 9,30 C 4,30 0,26 0,21 C 0,16 3,10 9,0 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
+                            <GradientStop Offset="0" Color="#FFFFE9B0"/>
+                            <GradientStop Offset="0.5" Color="#FFE0B052"/>
+                            <GradientStop Offset="1" Color="#FFB4642A"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <!-- The stub it burns on. Static, always. -->
+                <Border Width="14" Height="26" CornerRadius="3,3,1,1"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Background="#FF2A2440" BorderBrush="#40E0B052" BorderThickness="1"/>
+            </Grid>
+
+            <!-- Title/Level Box with Avatar Selection - Z-Index 4 to be above everything.
+                 WPF polish wave 13 (2889ddb23): under the depth law the box is a FLOATING plate with its
+                 band under it, and the two arrows are RAISED coins that lift on hover. No Effects.
+                 TitleBox stays the outer element: code moves its Margin and hit-tests against it.
+                 The Depth.xaml brushes this needs are local (this head has no Depth theme yet), and the
+                 Segoe MDL2 chevrons are drawn as Paths (no MDL2 font on Linux). -->
+            <Border x:Name="TitleBox"
+                    ZIndex="4"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,121,180"
+                    Background="Transparent">
+                <Border.Resources>
+                    <LinearGradientBrush x:Key="DepthRaisedBevel" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0.0" Color="#42FFFFFF"/>
+                        <GradientStop Offset="0.5" Color="#10FFFFFF"/>
+                        <GradientStop Offset="1.0" Color="#80000000"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="DepthRaisedSheen" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0.00" Color="#17FFFFFF"/>
+                        <GradientStop Offset="0.55" Color="#00FFFFFF"/>
+                    </LinearGradientBrush>
+                    <RadialGradientBrush x:Key="DepthDropDisc">
+                        <GradientStop Offset="0.0" Color="#9E06020F"/>
+                        <GradientStop Offset="0.6" Color="#5C06020F"/>
+                        <GradientStop Offset="1.0" Color="#0006020F"/>
+                    </RadialGradientBrush>
+                    <LinearGradientBrush x:Key="DepthFloatBand" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0.0" Color="#6606020F"/>
+                        <GradientStop Offset="1.0" Color="#0006020F"/>
+                    </LinearGradientBrush>
+                </Border.Resources>
+                <Border.Styles>
+                    <Style Selector="Border.tubeArrowFace">
+                        <Setter Property="Width" Value="30"/>
+                        <Setter Property="Height" Value="30"/>
+                        <Setter Property="CornerRadius" Value="15"/>
+                        <Setter Property="VerticalAlignment" Value="Top"/>
+                        <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource DepthRaisedBevel}"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="RenderTransform" Value="translateY(0px)"/>
+                    </Style>
+                    <Style Selector="Grid:pointerover > Border.tubeArrowFace">
+                        <Setter Property="RenderTransform" Value="translateY(-2px)"/>
+                    </Style>
+                </Border.Styles>
+                <Grid>
+                    <!-- the plate's shadow band under its foot -->
+                    <Border Background="{StaticResource DepthFloatBand}" Height="12" VerticalAlignment="Bottom"
+                            Margin="8,0,8,-9" CornerRadius="6" IsHitTestVisible="False"/>
+                    <Border CornerRadius="12" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1.5" Padding="8,6">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                <GradientStop Offset="0" Color="#F2281A36"/>
+                                <GradientStop Offset="1" Color="#F2140C1E"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- the lamp's sheen across the plate's top half -->
+                    <Border Grid.ColumnSpan="5" Margin="-7,-5,-7,0" Height="18" VerticalAlignment="Top" CornerRadius="10,10,4,4"
+                            Background="{StaticResource DepthRaisedSheen}" IsHitTestVisible="False"/>
+
+                    <!-- Left Arrow (Previous Avatar): a raised coin with its drop disc -->
+                    <Border x:Name="BtnPrevAvatar" Grid.Column="0"
+                            Background="Transparent" Cursor="Hand"
+                            IsVisible="False"
+                            VerticalAlignment="Center" Margin="0,0,10,0">
+                        <Grid Width="30" Height="34" Background="Transparent">
+                            <Ellipse Width="28" Height="10" VerticalAlignment="Bottom" Fill="{StaticResource DepthDropDisc}" IsHitTestVisible="False"/>
+                            <Border Classes="tubeArrowFace">
+                                <Border CornerRadius="15" Background="{StaticResource DepthRaisedSheen}">
+                                    <Path Data="M 4,0 L 0,4 L 4,8" Stroke="White" StrokeThickness="1.6" Width="5" Height="9"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-1,0,0,0"/>
+                                </Border>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Title and Level -->
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtAvatarTitle"
+                                   Text="{loc:Str label_basic_subject_2}"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource PinkBrush}"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="TxtAvatarLevel"
+                                   Text="{loc:Str label_lv_1_2}"
+                                   FontSize="13"
+                                   Foreground="#B8A9C6"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,-2,0,0"/>
+                    </StackPanel>
+
+                    <!-- Right Arrow (Next Avatar): a raised coin with its drop disc -->
+                    <Border x:Name="BtnNextAvatar" Grid.Column="2"
+                            Background="Transparent" Cursor="Hand"
+                            IsVisible="False"
+                            VerticalAlignment="Center" Margin="10,0,0,0">
+                        <Grid Width="30" Height="34" Background="Transparent">
+                            <Ellipse Width="28" Height="10" VerticalAlignment="Bottom" Fill="{StaticResource DepthDropDisc}" IsHitTestVisible="False"/>
+                            <Border Classes="tubeArrowFace">
+                                <Border CornerRadius="15" Background="{StaticResource DepthRaisedSheen}">
+                                    <Path Data="M 0,0 L 4,4 L 0,8" Stroke="White" StrokeThickness="1.6" Width="5" Height="9"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,0"/>
+                                </Border>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Classic | 3D pill (WPF AvatarTubeWindow.xaml:832-853, owner's wording 2026-12-08), painted by
+                         AvatarTubeWindow.GenerationPill.cs. Its width follows the words, which vary by language. -->
+                    <Border x:Name="BtnAvatarGeneration" Grid.Column="3"
+                            MinWidth="60" Height="18" CornerRadius="9"
+                            Margin="10,0,0,0" VerticalAlignment="Center"
+                            Background="{DynamicResource DepthWellFloorBrush}"
+                            BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1"
+                            Cursor="Hand" IsVisible="False" Opacity="0" IsHitTestVisible="False">
+                        <Grid ColumnDefinitions="Auto,Auto">
+                            <Border x:Name="PillSegV1" Grid.Column="0" CornerRadius="8,0,0,8" Margin="1,1,0,1" Padding="6,0,5,0" MinWidth="29">
+                                <TextBlock x:Name="PillTxtV1" Text="{loc:Str tube_pill_classic}" FontSize="9" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="PillSegV2" Grid.Column="1" CornerRadius="0,8,8,0" Margin="0,1,1,1" Padding="5,0,6,0" MinWidth="29">
+                                <TextBlock x:Name="PillTxtV2" Text="{loc:Str tube_pill_3d}" FontSize="9" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- The dressing room's door (AvatarTubeWindow.DressingRoom.cs): a hanger coin, shown only with the 3D
+                         companion on and her files installed. -->
+                    <Border x:Name="BtnDressingRoom" Grid.Column="4"
+                            Background="Transparent" Cursor="Hand" IsVisible="False"
+                            VerticalAlignment="Center" Margin="8,0,0,0">
+                        <Grid Width="30" Height="34" Background="Transparent">
+                            <Ellipse Width="28" Height="10" VerticalAlignment="Bottom" Fill="{StaticResource DepthDropDisc}" IsHitTestVisible="False"/>
+                            <Border Classes="tubeArrowFace">
+                                <Border CornerRadius="15" Background="{StaticResource DepthRaisedSheen}">
+                                    <fx:IconGlyph Kind="ClothesHanger" Foreground="White" Size="16"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Border>
+                            <!-- The look bake's quiet ring (AvatarTubeWindow.LookBake.cs): fills while her clips for a new look bake. -->
+                            <Arc x:Name="HangerBakeRing" Width="32" Height="32" Margin="-1,-1,-1,0" VerticalAlignment="Top"
+                                 StartAngle="-90" SweepAngle="0" Stroke="#FFD24A" StrokeThickness="2" StrokeLineCap="Round"
+                                 Opacity="0" IsHitTestVisible="False"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+        </Grid>
+        </Viewbox>
+    </Grid>
+</Window>

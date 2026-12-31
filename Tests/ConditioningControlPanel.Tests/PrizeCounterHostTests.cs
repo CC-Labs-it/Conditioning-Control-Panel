@@ -54,8 +54,10 @@ public class PrizeCounterHostTests
         Assert.Contains("ExtraBrowserArguments = BrowserArguments,", src);
         Assert.DoesNotContain("EnsureCoreWebView2Async", src);
         // The page plays the kept press (host-escape.js), wired before the page mounts.
-        var page = Read("ConditioningControlPanel", "Resources", "web", "prizecounter", "index.html");
-        Assert.True(page.IndexOf("createHostEscape()", StringComparison.Ordinal) < page.IndexOf("mountPrizeCounter(createHost()", StringComparison.Ordinal));
+        var page = Read("Assets", "web", "prizecounter", "index.html");
+        // The port page builds the host first (shared carrier, WebKitGTK too), then mounts it.
+        Assert.True(page.IndexOf("createHostEscape()", StringComparison.Ordinal) is >= 0 and var esc
+            && esc < page.IndexOf("mountPrizeCounter(host", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -83,7 +85,7 @@ public class PrizeCounterHostTests
         Assert.Contains("OpenUnifiedLoginDialog(owner)", src);
         Assert.Contains("RequestSignIn(_host.Window)", src);
         // The page's frame is the one CONTRACT.md names.
-        var host = Read("ConditioningControlPanel", "Resources", "web", "prizecounter", "host.js");
+        var host = Read("Assets", "web", "prizecounter", "host.js");
         Assert.Contains("post({ type: 'signin' })", host);
     }
 

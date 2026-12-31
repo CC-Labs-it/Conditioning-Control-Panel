@@ -1,0 +1,1231 @@
+<!-- PORTED from ConditioningControlPanel/Views/Tabs/PresetsTabView.xaml.
+
+     THE SESSION DOOR (tab key "presets"). Same bones as the WPF original: a header band, then
+     rack | splitter | detail. The left column stacks three zones - PRESETS (a wrapped chip rail),
+     SESSIONS (toolbar + one code-built list) and TAKEAWAY (a one-line strip over an overflow
+     tray). The right column is one detail panel shared by presets and sessions, with the spoiler
+     veil opt-in.
+
+     The design essays in the WPF file (why the rail wraps, why the rack is one list, why the
+     catalogue is a chip) are NOT transcribed - they describe decisions, not code, and they are
+     still readable in the original. What IS kept verbatim: every x:Name, every resource key and
+     every loc key, because MainWindow reaches into this view by all three.
+
+     Documented deviations, all forced by real WPF/Avalonia differences:
+
+       Style="{StaticResource X}"       -> Theme="{StaticResource X}"  (keyed styles are ControlThemes)
+       <Style x:Key TargetType>         -> <ControlTheme x:Key TargetType>; the four templated ones
+                                           (SdRackChip, SdRackDot, SdRowAction, SdRowActionDanger)
+                                           keep a Template whose ContentPresenter binds Content, or
+                                           they draw nothing (CLAUDE.md traps 4 and 6)
+       <Style.Triggers> IsMouseOver     -> <Style Selector="^:pointerover /template/ Border#x">
+       <Trigger IsChecked>              -> <Style Selector="^:checked ...">
+       SdRowActionDanger BasedOn        -> NOT BasedOn: the base's :pointerover sets a pink fill the
+                                           danger variant must not inherit. Restated in full.
+       Visibility="Collapsed"           -> IsVisible="False"
+       Visibility="Hidden" (SdRackActions) -> Opacity 0 + no hit test (keeps the row's right edge);
+                                           the rackActions style under UserControl.Styles
+       Panel.ZIndex="-1"                -> ZIndex="-1"
+       helpers:EmojiTextBlock           -> TextBlock (Avalonia renders colour emoji natively)
+       ToolTip="…"                      -> ToolTip.Tip="…"
+       Content="{loc:Str snake_case}"   -> a <TextBlock> child on every Button, RadioButton and
+                                           ComboBoxItem: Avalonia parses `_` in Content as an
+                                           access key (CLAUDE.md trap 1)
+       TxtRackSearchHint sibling        -> TextBox.PlaceholderText, which Avalonia has natively. The
+                                           WPF sibling exists only because that head's watermark
+                                           template drags in EmoteHelper's attached properties.
+       GridSplitter                     -> same control, ResizeDirection stated explicitly
+       Click / MouseLeftButtonUp / …    -> the built-in session rows use local pointer/keyboard
+                                           selection; CRUD lives in this view (session-io: edit, create, export,
+                                           delete, share, drop) and the feature handlers in its code-behind.
+
+     The preset chips, toolbar chips and takeaway chips are still code-built furniture. Session
+     rows come from Core's available built-ins, all against these same keys, so the ControlThemes
+     are actually exercised. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.PresetsTabView"
+             AttachedToVisualTree="OnModLabelsAttached" DetachedFromVisualTree="OnModLabelsDetached">
+    <UserControl.Resources>
+
+        <!-- ============================ zone furniture ============================ -->
+        <ControlTheme x:Key="SdZoneTag" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+        </ControlTheme>
+        <!-- 7.4.1 LIFT (WPF 43c014f363, ccp-bugs #1743): the two main zones' titles in the fold-header
+             face of Readable Rows, Fredoka 22 SemiBold, in the zone's own hue (Foreground per zone).
+             Presets wear the Studio pink, Sessions the SectionHueNotifications blue, so a session is
+             never saved where a preset was meant. The old mono tag stays on Takeaway. -->
+        <ControlTheme x:Key="SdZoneTitle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Fredoka}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdZoneEmblem" TargetType="rows:OptionEmblem">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="0,0,9,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </ControlTheme>
+        <!-- One line under a zone title saying what the zone holds. -->
+        <ControlTheme x:Key="SdZoneWhat" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </ControlTheme>
+        <!-- The chevron at the right of each zone header: open points down, folded points right. -->
+        <ControlTheme x:Key="SdFoldButton" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" CornerRadius="14">
+                        <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="SdZoneRule" TargetType="Border">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdZoneHint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
+        </ControlTheme>
+
+        <!-- ============================ THE SESSION RACK ============================
+             One 44px row per session, every one built by RepaintSessionRack on WPF. Zero padding
+             is deliberate: the difficulty stripe is full-bleed to the row's left edge. The 5px
+             bottom margin is hover headroom for the 2px lift. -->
+        <ControlTheme x:Key="SdSessionRow" TargetType="Border">
+            <!-- 48, not 44 (7.4.1): room for the 16 px Nunito name of Readable Rows. -->
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- Selection: accent tint + accent stroke, restated under :pointerover so a hovered
+             selected row stays lit rather than falling back to the base hover fill. -->
+        <ControlTheme x:Key="SdSessionRowSelected" TargetType="Border" BasedOn="{StaticResource SdSessionRow}">
+            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="SdRackIcon" TargetType="TextBlock">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </ControlTheme>
+        <!-- The session's name in the row-label face of Readable Rows: 16 Bold Nunito in the
+             Sessions ink (70% TextLight + 30% the zone hue, mixed by the code-behind). -->
+        <ControlTheme x:Key="SdRowTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SdSessionInk}"/>
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+        <!-- The spoiler-free blurb, on the same line as the name. Full text on the row tooltip. -->
+        <ControlTheme x:Key="SdRowBlurb" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+        <!-- Duration and reward. Consolas so the numbers form a column down the list. -->
+        <ControlTheme x:Key="SdRackMeta" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+        </ControlTheme>
+
+        <!-- SdRackActions: see the rackActions style under UserControl.Styles. -->
+
+        <!-- ============================ pills and badges ============================ -->
+        <ControlTheme x:Key="SdPill" TargetType="Border">
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="Padding" Value="7,1.5"/>
+            <Setter Property="Margin" Value="9,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdPillText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="9.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </ControlTheme>
+        <!-- BUILT-IN / YOURS / CAT. Mono means "structural label" on this page, never content. -->
+        <ControlTheme x:Key="SdRackBadgeText" TargetType="TextBlock" BasedOn="{StaticResource SdPillText}">
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontSize" Value="9"/>
+        </ControlTheme>
+
+        <!-- ============================ rack toolbar ============================ -->
+        <ControlTheme x:Key="SdRackChip" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="0,0,5,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chip" CornerRadius="11" Padding="9,3"
+                            Background="{DynamicResource SurfaceBgBrush}"
+                            BorderThickness="1"
+                            BorderBrush="{DynamicResource PanelAccentBrush}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Chip">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:checked /template/ Border#Chip">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:checked">
+                <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- A difficulty dot carries its OWN colour in Foreground (set per dot in code), so the
+             checked state dims the whole button rather than repainting it. -->
+        <ControlTheme x:Key="SdRackDot" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="0,0,3,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinWidth" Value="24"/>
+            <Setter Property="Opacity" Value="0.32"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Dot" CornerRadius="11" Padding="6,3"
+                            Background="{DynamicResource SurfaceBgBrush}"
+                            BorderThickness="1"
+                            BorderBrush="{DynamicResource PanelAccentBrush}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Dot">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:checked">
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+        </ControlTheme>
+        <!-- The line the list shows instead of rows when a filter has emptied it. -->
+        <ControlTheme x:Key="SdRackEmpty" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,26,0,0"/>
+        </ControlTheme>
+
+        <!-- ============================ row actions ============================ -->
+        <ControlTheme x:Key="SdRowAction" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="3,0,0,0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="chrome" CornerRadius="7"
+                            Background="{TemplateBinding Background}"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#chrome">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:pointerover">
+                <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- Same shape, red hover, and NO fill: destructive actions do not get the brand colour.
+             Restated rather than BasedOn - inheriting the base theme would inherit its pink
+             :pointerover fill along with the geometry. -->
+        <ControlTheme x:Key="SdRowActionDanger" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="3,0,0,0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="chrome" CornerRadius="7"
+                            Background="{TemplateBinding Background}"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#chrome">
+                <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+            </Style>
+            <Style Selector="^:pointerover">
+                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- ============================ THE PRESET CHIP RAIL ============================
+             34px pills on a WrapPanel. Selection is the rack's language - an accent tint plus a
+             1px accent stroke - never a fatter border, which would re-flow the chip on click. -->
+        <ControlTheme x:Key="SdPresetChip" TargetType="Border">
+            <!-- 38 / r19 since the 7.4.1 lift: the name went to 16 px Nunito. -->
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="CornerRadius" Value="19"/>
+            <Setter Property="Padding" Value="13,0"/>
+            <Setter Property="Margin" Value="0,0,7,7"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="SdPresetChipSelected" TargetType="Border" BasedOn="{StaticResource SdPresetChip}">
+            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- The fixed "new preset" chip at the end of the rail. -->
+        <ControlTheme x:Key="SdPresetChipNew" TargetType="Border" BasedOn="{StaticResource SdPresetChip}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink40Brush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- MaxWidth is set per chip in code - a theme cannot know how much room the glyphs took. -->
+        <ControlTheme x:Key="SdPresetChipName" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SdPresetInk}"/>
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+        <!-- A tag pill sized for the inside of a 34px chip; SdPill's lead overflows a pill-in-a-pill. -->
+        <ControlTheme x:Key="SdChipTag" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="5,1"/>
+            <Setter Property="Margin" Value="7,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </ControlTheme>
+
+        <!-- ==================== THE TAKEAWAY STRIP AND ITS TRAY ====================
+             A receipt, not a launcher: clicking one replays the order in the Just Drop window and
+             mints nothing. r16 on a 32px chip, a size down from the rail's r17 pills. -->
+        <ControlTheme x:Key="SdTakeawayChip" TargetType="Border">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="Padding" Value="11,0"/>
+            <Setter Property="Margin" Value="0,0,7,0"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- The "order a drop" door: muted stroke on nothing, so the strip ends on an invitation. -->
+        <ControlTheme x:Key="SdTakeawayChipDoor" TargetType="Border" BasedOn="{StaticResource SdTakeawayChip}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink40Brush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- The "+n more" toggle: the one chip that acts on the PAGE rather than on an order. -->
+        <ControlTheme x:Key="SdTakeawayChipAccent" TargetType="Border" BasedOn="{StaticResource SdTakeawayChip}">
+            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink40Brush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- The Community Catalogue door, violet: the same SessionSrcImported family the rack
+             spends on catalogue rows, so the colour keeps meaning across the page. -->
+        <ControlTheme x:Key="SdCatalogueChip" TargetType="Border" BasedOn="{StaticResource SdTakeawayChip}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Background" Value="{DynamicResource SessionSrcImportedWashBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SessionSrcImportedWashBrush}"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{DynamicResource SessionSrcImportedBrush}"/>
+            </Style>
+            <!-- Keyboard reach (P17): the chip is focusable, so focus must show. -->
+            <Style Selector="^:focus-visible">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="SdTakeawayChipTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdTakeawayChipMeta" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontSize" Value="9.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+        </ControlTheme>
+        <!-- The copy-link chip. Quiet until hovered: the chip's whole job is "click to replay". -->
+        <ControlTheme x:Key="SdTakeawayCopy" TargetType="Border">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Opacity" Value="0.55"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="Opacity" Value="1"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink40Brush}"/>
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- ============================ the tray ============================ -->
+        <ControlTheme x:Key="SdTakeawayRow" TargetType="Border">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="SdTakeawayRowTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdTakeawayRowMeta" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdTakeawayRowAge" TargetType="TextBlock" BasedOn="{StaticResource SdTakeawayRowMeta}">
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
+            <Setter Property="FontSize" Value="10"/>
+        </ControlTheme>
+
+        <!-- ============================ medallions ============================ -->
+        <ControlTheme x:Key="SdMedallion" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="6,9"/>
+        </ControlTheme>
+        <!-- Caption over a number in the unit face of Readable Rows (11 Bold Nunito, muted), the
+             number in the value face (19 ExtraBold Nunito). Reward and Grade keep the colour
+             SessionIO paints on them. -->
+        <ControlTheme x:Key="SdMedLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdMedValue" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontSize" Value="19"/>
+            <Setter Property="FontWeight" Value="ExtraBold"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </ControlTheme>
+
+        <!-- ============================ detail chrome ============================ -->
+        <!-- IconLabel twins of SdDetailLabel / SdMedLabel: a loc label that leads with an icon (fluent-icons 2026-10-10). -->
+        <!-- A detail row (7.4.1): RowLabel (emblem + 16 Bold Nunito in the zone hue, inherited from
+             the scroller's RowHue.Hue) over the summary line, which starts under the label's text. -->
+        <ControlTheme x:Key="SdDetailRow" TargetType="rows:RowLabel">
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Margin" Value="0,0,0,1"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdMedIconLabel" TargetType="fx:IconLabel">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="TextElement.FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="TextElement.FontWeight" Value="Bold"/>
+            <Setter Property="TextElement.FontSize" Value="11"/>
+            <Setter Property="Spacing" Value="3"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdDetailLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </ControlTheme>
+        <ControlTheme x:Key="SdDetailValue" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="44,0,0,12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </ControlTheme>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- WPF SdRackActions: a row's action buttons exist only under the pointer. Hidden, not
+             collapsed, so the row's right edge does not shuffle as the pointer crosses the list:
+             Avalonia has no Hidden, so the buttons go transparent and unhittable instead. -->
+        <Style Selector="StackPanel.rackActions">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <!-- WPF Visibility=Hidden also leaves the tab order: no Tab onto an invisible Edit/Delete. -->
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
+        </Style>
+        <Style Selector="Border:pointerover > Grid > StackPanel.rackActions">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="IsHitTestVisible" Value="True"/>
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- =====================================================================
+             HEADER BAND. The two actions that used to live in the placeholder
+             boxes at the bottom of the page. The wash is a one-way accent
+             gradient on its own layer rather than a filled bar.
+             ===================================================================== -->
+        <Border Grid.Row="0" Margin="5,5,5,0" CornerRadius="11" Padding="16,11"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderThickness="1" BorderBrush="{DynamicResource GlassBorderBrush}">
+            <Grid ColumnDefinitions="*,Auto">
+
+                <!-- The accent wash is its OWN low-opacity layer: theme colours are opaque and a
+                     GradientStop cannot borrow an alpha from one, so painting the background
+                     directly would give this band a solid pink left edge. The negative margin
+                     cancels the parent's Padding so the wash is full-bleed. -->
+                <Border Grid.Column="0" Grid.ColumnSpan="2" ZIndex="-1"
+                        CornerRadius="11" Opacity="0.16" Margin="-16,-11">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                            <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.7"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str sd_page_title}"/>
+                    <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str sd_page_sub}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- Recent and Create New used to sit at the right of this band. A page-wide
+                     "+ Create New" beside a Presets zone read as "new preset" (ccp-bugs #1743), so
+                     both went down into the Sessions zone header in the 7.4.1 lift. -->
+            </Grid>
+        </Border>
+
+        <!-- ===================== MAIN CONTENT: rack | splitter | detail ===================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="430" MinWidth="300" MaxWidth="700"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ============================ LEFT: the rack ============================
+                 The rack takes every pixel the other two zones do not; Takeaway is Auto, so the
+                 strip costs it one 32px line and the tray only costs more while it is open. -->
+            <Grid Grid.Column="0" x:Name="RackColumn" RowDefinitions="Auto,*,Auto">
+
+                <!-- ============================ ZONE: PRESETS ============================ -->
+                <!-- 7.4.1: the zone wears the Studio pink on its frame, title, rule and chip names
+                     (RowHue.Hue is inherited by the emblem), and leads with the scope line, so
+                     "what a preset is" is read before the chips. -->
+                <Border Grid.Row="0" x:Name="PresetsZone" Theme="{StaticResource SectionPanel}" Margin="5,8,5,0" Padding="14,12"
+                        BorderBrush="{DynamicResource SectionHueStudioBorderBrush}"
+                        rows:RowHue.Hue="{DynamicResource SectionHueStudio}">
+                    <StackPanel>
+                        <Grid x:Name="PresetsHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
+                            <rows:OptionEmblem Grid.Column="0" Kind="Layers" Theme="{StaticResource SdZoneEmblem}"/>
+                            <TextBlock Grid.Column="1" Theme="{StaticResource SdZoneTitle}" Text="{loc:Str sd_head_presets}"
+                                       Foreground="{DynamicResource SectionHueStudioBrush}"/>
+                            <Border Grid.Column="2" Theme="{StaticResource SdZoneRule}">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                        <GradientStop Color="{DynamicResource SectionHueStudio}" Offset="0"/>
+                                        <GradientStop Color="Transparent" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <TextBlock Grid.Column="3" x:Name="TxtPresetCount" Theme="{StaticResource SdZoneHint}" Text=""/>
+                            <Button Grid.Column="4" x:Name="HelpBtnPresets"
+                                    Theme="{StaticResource HelpButtonStyle}" Tag="Presets"/>
+                            <Button Grid.Column="5" x:Name="BtnFoldPresets" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
+                        </Grid>
+
+                        <!-- ccp-bugs #1427: says what a preset carries and what it leaves alone. -->
+                        <TextBlock x:Name="TxtPresetScope" Text="{loc:Str sd_presets_scope}" Theme="{StaticResource SdZoneWhat}" TextWrapping="Wrap"/>
+
+                        <!-- THE RAIL. A WrapPanel, not a horizontal scroller: preset eleven lands
+                             on a second line instead of off the right edge.
+
+                             THE "+ NEW" CHIP IS A CHILD OF THIS PANEL, deliberately - it has to
+                             wrap with the chips. RefreshPresetsList inserts ahead of it rather
+                             than clearing the panel. Do NOT "simplify" that to Children.Clear().
+
+                             7.4.2 (ccp-bugs #1466, WPF d0cb3d2029): the rail sits in a scroller whose
+                             MaxHeight FitChipRail sets from the room left over, so a long preset list
+                             scrolls here instead of squeezing the session list to one row. -->
+                        <ScrollViewer x:Name="PresetChipsScroller"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <WrapPanel x:Name="PresetCardsPanel" Orientation="Horizontal">
+                            <Border x:Name="BtnNewPreset" Theme="{StaticResource SdPresetChipNew}"
+                                    ToolTip.Tip="{loc:Str tooltip_create_a_new_preset_from_current_settings}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="+" FontSize="17" FontWeight="Bold"
+                                               VerticalAlignment="Center" Margin="0,0,6,0"
+                                               Foreground="{DynamicResource SectionHueStudioBrush}"/>
+                                    <TextBlock Text="{loc:Str label_new}" FontSize="15" FontWeight="Bold"
+                                               FontFamily="{x:Static rows:RowFonts.Nunito}" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource SectionHueStudioBrush}"/>
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============================ ZONE: SESSIONS ============================
+                     One toolbar and ONE StackPanel. Every row - built-in, custom, imported - is
+                     built by RepaintSessionRack from the session registry and told apart by a
+                     colour code, never by which panel it sits in. Rows carry the session id in
+                     Tag, and that is contractual. The source, difficulty, sort and search controls
+                     query this same registry (locked sessions included, as WPF). -->
+                <!-- 7.4.1: its own hue (SectionHueNotifications blue) so it never reads as the preset
+                     zone above; the session doors (Recent, New session) sit on its header line, and one
+                     line under the title says what a session does to the effects that are on (the
+                     #1743 mix-up: a session switches off what it does not use). -->
+                <Border Grid.Row="1" x:Name="SessionsZone" Theme="{StaticResource SectionPanel}" Margin="5,8,5,0" Padding="14,12"
+                        BorderBrush="{DynamicResource SectionHueNotificationsBorderBrush}"
+                        rows:RowHue.Hue="{DynamicResource SectionHueNotifications}">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+                        <Grid Grid.Row="0" x:Name="SessionsHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
+                            <rows:OptionEmblem Grid.Column="0" Kind="Often" Value="0.3" Theme="{StaticResource SdZoneEmblem}"/>
+                            <TextBlock Grid.Column="1" Theme="{StaticResource SdZoneTitle}" Text="{loc:Str sd_head_sessions}"
+                                       Foreground="{DynamicResource SectionHueNotificationsBrush}"/>
+                            <Border Grid.Column="2" Theme="{StaticResource SdZoneRule}">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                        <GradientStop Color="{DynamicResource SectionHueNotifications}" Offset="0"/>
+                                        <GradientStop Color="Transparent" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <TextBlock Grid.Column="3" x:Name="TxtRackCount"
+                                       Theme="{StaticResource SdZoneHint}" Text=""/>
+                            <!-- Recent sessions, back on this line since the 7.4.1 lift: it is a session door. -->
+                            <Button Grid.Column="4" x:Name="BtnSessionHistory"
+                                    ToolTip.Tip="{loc:Str tooltip_recent_sessions}"
+                                    Theme="{StaticResource OutlineButton}"
+                                    Padding="11,5" FontSize="12" VerticalAlignment="Center" Cursor="Hand">
+                                <fx:IconLabel Key="btn_recent_sessions" TextElement.FontWeight="SemiBold"/>
+                            </Button>
+                            <!-- Was a page-wide "+ Create New" in the header band; it names its object now. -->
+                            <Button Grid.Column="5" x:Name="BtnCreateSession"
+                                    Theme="{StaticResource PinkButton}"
+                                    Padding="13,5" Margin="7,0,10,0" FontSize="12" FontWeight="SemiBold"
+                                    VerticalAlignment="Center" Cursor="Hand">
+                                <TextBlock Text="{loc:Str sd_btn_new_session}"/>
+                            </Button>
+                            <Button Grid.Column="6" x:Name="HelpBtnSessions"
+                                    Theme="{StaticResource HelpButtonStyle}" Tag="Sessions"/>
+                            <Button Grid.Column="7" x:Name="BtnFoldSessions" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
+                        </Grid>
+
+                        <!-- THE RACK TOOLBAR. WPF is one 28px Grid row: chips left, an empty *
+                             column, sort and search pushed right (PresetsTabView.xaml:805-809).
+                             SplitRowPanel keeps exactly that while both groups fit; when the shell
+                             is narrow or a translation widens a chip, sort and search drop to a
+                             second line, right-aligned, instead of running past the rack's edge. Every control
+                             here is a VIEW over the same list - none of them mutate a session. Source
+                             is single-select, difficulty is four independent toggles, and sort and
+                             search query the mounted registry. The chips are built in
+                             code because each carries a live count; sort and search remain declared
+                             here so their localized faces stay in XAML. -->
+                        <TextBlock Grid.Row="1" x:Name="TxtSessionsWhat" Text="{loc:Str sd_sessions_what}" Theme="{StaticResource SdZoneWhat}" TextWrapping="Wrap"/>
+
+                        <fx:SplitRowPanel Grid.Row="2" x:Name="RackToolbar" Gap="0" MinHeight="28"
+                                          HorizontalAlignment="Stretch" Margin="0,0,0,9">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel x:Name="RackSourceChips"
+                                        Orientation="Horizontal" VerticalAlignment="Center"/>
+
+                            <StackPanel x:Name="RackDifficultyChips"
+                                        Orientation="Horizontal" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                          </StackPanel>
+
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+
+                            <ComboBox x:Name="CmbRackSort" SelectedIndex="0"
+                                      Width="128" Height="26" VerticalAlignment="Center" FontSize="11"
+                                      Margin="8,0,7,0"
+                                      ToolTip.Tip="{loc:Str tooltip_rack_sort}">
+                                <!-- Tag is the persisted token; the face text is localized. Never
+                                     key the sort off SelectedIndex - reordering this list would
+                                     silently repoint every saved preference. -->
+                                <ComboBoxItem Tag="recent"><TextBlock Text="{loc:Str rack_sort_recent}"/></ComboBoxItem>
+                                <ComboBoxItem Tag="name"><TextBlock Text="{loc:Str rack_sort_name}"/></ComboBoxItem>
+                                <ComboBoxItem Tag="easiest"><TextBlock Text="{loc:Str rack_sort_easiest}"/></ComboBoxItem>
+                                <ComboBoxItem Tag="hardest"><TextBlock Text="{loc:Str rack_sort_hardest}"/></ComboBoxItem>
+                                <ComboBoxItem Tag="shortest"><TextBlock Text="{loc:Str rack_sort_shortest}"/></ComboBoxItem>
+                                <ComboBoxItem Tag="xp"><TextBlock Text="{loc:Str rack_sort_xp}"/></ComboBoxItem>
+                            </ComboBox>
+
+                            <!-- Avalonia's TextBox has a native PlaceholderText, so the WPF sibling
+                                 TextBlock (TxtRackSearchHint) and the code that collapses it are
+                                 both gone. The live search handler trims the transient query and
+                                 repaints the same registry immediately. -->
+                            <TextBox x:Name="TxtRackSearch"
+                                     Width="150" Height="26" MinHeight="0" FontSize="11" Padding="7,0"
+                                     VerticalContentAlignment="Center"
+                                     VerticalAlignment="Center" Theme="{StaticResource FocusGlowTextBox}"
+                                     PlaceholderText="{loc:Str rack_search_watermark}"
+                                     PlaceholderForeground="{DynamicResource TextDimBrush}" fx:PlaceholderLook.Left="10"/>
+                          </StackPanel>
+                        </fx:SplitRowPanel>
+
+                        <ScrollViewer Grid.Row="3" x:Name="SessionRackScroller" VerticalScrollBarVisibility="Auto">
+                            <!-- ONE panel. RepaintSessionRack clears and refills it; nothing else
+                                 may add a child, or the FX sweep picks up a stranger. -->
+                            <StackPanel x:Name="SessionRackPanel"/>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- ====================== ZONE: TAKEAWAY ======================
+                     The Just Drop order drawer, rendered - not owned. Every chip is an order the
+                     ACCOUNT already has; the desktop cannot create, price or delete one. Clicking
+                     replays it, and the 🔗 element copies the public taste link and nothing else.
+                     The full doctrine is at the head of MainWindow.Takeaway.cs and it is
+                     load-bearing, not decoration.
+
+                     ONE LINE: the three newest drops, a "+n more" toggle, the shop door, then -
+                     hard right - the page's two remaining links. The strip never wraps and never
+                     scrolls sideways; the tray is what makes the rest reachable.
+
+                     THE ZONE NO LONGER HIDES ITSELF: it carries the Community Catalogue chip and
+                     the session Export button, both live on a fresh install; only the order half
+                     hides - see PaintTakeawayShelf. -->
+                <Border Grid.Row="2" x:Name="TakeawayZone"
+                        Theme="{StaticResource SectionPanel}" Margin="5,8,5,5" Padding="14,12">
+                    <StackPanel>
+                        <Grid x:Name="TakeawayHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
+                            <TextBlock Grid.Column="0" Theme="{StaticResource SdZoneTag}" Text="{loc:Str sd_zone_takeaway}"/>
+                            <Border Grid.Column="1" Theme="{StaticResource SdZoneRule}">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                        <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                                        <GradientStop Color="Transparent" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <!-- Import ticker. Hidden until ShowDropZoneStatus has something; it is the drag-drop
+                                 system's only feedback surface, so it stands on the header, which never folds. -->
+                            <TextBlock Grid.Column="2" x:Name="DropZoneStatus" Text=""
+                                       FontSize="11" FontFamily="Consolas, Courier New" VerticalAlignment="Center"
+                                       MaxWidth="320" Margin="10,0,10,0" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource PinkBrush}" IsVisible="False"/>
+                            <TextBlock Grid.Column="3" x:Name="TxtTakeawayCount"
+                                       Theme="{StaticResource SdZoneHint}" Text=""/>
+                            <Button Grid.Column="4" x:Name="BtnFoldTakeaway" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
+                        </Grid>
+
+                        <!-- THE STRIP. A DockPanel because the line needs a flexible middle: the
+                             right-hand doors are docked and get their width FIRST, the order chips
+                             take what is left. Docked children claim their edge in declaration
+                             order, so the Catalogue chip is declared first to sit furthest right. -->
+                        <StackPanel x:Name="TakeawayBody">
+                        <DockPanel LastChildFill="True">
+                            <Border DockPanel.Dock="Right"
+                                    x:Name="SessionDropZone"
+                                    Theme="{StaticResource SdCatalogueChip}"
+                                    Focusable="True" IsTabStop="True"
+                                    ToolTip.Tip="{loc:Str label_catalogue_card_sub}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <fx:IconGlyph x:Name="DropZoneIcon"
+                                               Kind="Globe" Size="14" VerticalAlignment="Center"
+                                               Margin="0,0,7,0"
+                                               Foreground="{DynamicResource SessionSrcImportedBrush}"/>
+                                    <TextBlock Text="{loc:Str label_catalogue_card_title}"
+                                               FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource SessionSrcImportedBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Export session used to sit here (#961). It moved to the session floor
+                                 under Start in the 7.4.1 lift: on this strip it sat closer to the
+                                 takeaways than to the session it exports. -->
+
+                            <!-- The fill. Clipped rather than wrapped or scrolled: on a narrow
+                                 window the last pinned chip is cut, and everything is still one
+                                 click away in the tray. -->
+                            <Grid ClipToBounds="True">
+                                <fx:TakeawayShelfPanel x:Name="TakeawayShelf" Orientation="Horizontal" HorizontalAlignment="Left"/>
+                            </Grid>
+                        </DockPanel>
+
+                        <!-- THE TRAY. Collapsed on every repaint - an expander that remembered
+                             being open would push the rack down on every tab visit. MaxHeight so
+                             five orders do not reserve the room for thirty. -->
+                        <Border x:Name="TakeawayTrayHost"
+                                IsVisible="False" Margin="0,9,0,0" MaxHeight="150">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="TakeawayTray"/>
+                            </ScrollViewer>
+                        </Border>
+
+                        <!-- Only ever seen when there are no orders AND the Just Drop door is
+                             withheld: a fresh install, or someone signed out. -->
+                        <TextBlock x:Name="TxtTakeawayEmpty"
+                                   Text="{loc:Str sd_takeaway_empty}" IsVisible="False"
+                                   Foreground="{DynamicResource TextDimBrush}" FontSize="11.5"
+                                   Margin="2,4,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- ============================ SPLITTER ============================ -->
+            <GridSplitter Grid.Column="1" Width="5" ResizeDirection="Columns"
+                          HorizontalAlignment="Stretch"
+                          Background="{DynamicResource PanelAccentBrush}" Cursor="SizeWestEast"/>
+
+            <!-- ============================ RIGHT: detail ============================ -->
+            <Border Grid.Column="2" Theme="{StaticResource SectionPanel}" Margin="5,8,5,5" Padding="0,0,0,14">
+                <Grid RowDefinitions="Auto,*,Auto">
+
+                    <!-- HERO PLATE. The session glyph rides inside TxtDetailTitle's own string
+                         ("{icon} {name}", set in SelectSession), so the plate needs no new element
+                         to carry art. Radius matches SectionPanel's 12 on the top two corners. -->
+                    <Border Grid.Row="0" CornerRadius="12,12,0,0" Padding="16,15,16,14"
+                            Background="{DynamicResource PanelBgBrush}"
+                            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource PanelAccentBrush}">
+                        <Grid>
+                            <!-- Accent wash on its own layer, same reason as the header band's:
+                                 an opaque theme colour cannot be a soft gradient stop. -->
+                            <Border ZIndex="-1" CornerRadius="12,12,0,0" Opacity="0.20"
+                                    Margin="-16,-15,-16,-14">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="90%,100%">
+                                        <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                                        <GradientStop Color="Transparent" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <StackPanel>
+                                <Grid>
+                                    <TextBlock x:Name="TxtDetailTitle"
+                                               Text=""
+                                               Foreground="{DynamicResource TextLightBrush}"
+                                               FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
+                                               Margin="0,0,26,0"/>
+                                    <Button x:Name="HelpBtnSessionDetails"
+                                            Theme="{StaticResource HelpButtonStyle}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Tag="SessionDetails"/>
+                                </Grid>
+                                <TextBlock x:Name="TxtDetailSubtitle"
+                                           Text=""
+                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5"
+                                           TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                <!-- Catalogue share status badge (preset view) -->
+                                <StackPanel x:Name="PresetShareStatusHost"
+                                            Orientation="Horizontal" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- ================== DETAIL: preset view ================== -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="16,14,16,0"
+                                  x:Name="PresetDetailScroller"
+                                  rows:RowHue.Hue="{DynamicResource SectionHueStudio}">
+                        <StackPanel x:Name="DetailContentPanel">
+                            <rows:RowLabel x:Name="TxtDetailFlashLabel" Emblem="Many" Subject="Image" Value="3" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_flash_images}"/>
+                            <TextBlock x:Name="TxtDetailFlash"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                            <rows:RowLabel x:Name="TxtDetailVideoLabel" Emblem="Many" Subject="Video" Value="2" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_mandatory_videos}"/>
+                            <TextBlock x:Name="TxtDetailVideo"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                            <rows:RowLabel x:Name="TxtDetailSubLabel" Emblem="Words" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_subliminals_2}"/>
+                            <TextBlock x:Name="TxtDetailSubliminal"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                            <rows:RowLabel Emblem="Loud" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_audio}"/>
+                            <TextBlock x:Name="TxtDetailAudio"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                            <rows:RowLabel Emblem="Spiral" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_overlays}"/>
+                            <TextBlock x:Name="TxtDetailOverlays"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                            <rows:RowLabel Emblem="Layers" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_advanced}"/>
+                            <TextBlock x:Name="TxtDetailAdvanced"
+                                       Theme="{StaticResource SdDetailValue}" Text="—"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ================== DETAIL: session view (spoiler-free) ================== -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="16,14,16,0"
+                                  x:Name="SessionDetailScroller" IsVisible="False"
+                                  rows:RowHue.Hue="{DynamicResource SectionHueNotifications}">
+                        <StackPanel x:Name="SessionDetailPanel">
+
+                            <!-- The medallion row: duration / reward / grade read as one stat line.
+                                 All three value elements keep their old names - SessionIO writes
+                                 to them without knowing they moved. -->
+                            <Grid ColumnDefinitions="*,8,*,8,*" Margin="0,0,0,14">
+
+                                <Border Grid.Column="0" Theme="{StaticResource SdMedallion}">
+                                    <StackPanel>
+                                        <fx:IconLabel Theme="{StaticResource SdMedIconLabel}" Key="label_duration"/>
+                                        <TextBlock x:Name="TxtSessionDuration"
+                                                   Theme="{StaticResource SdMedValue}" Text=""/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2" Theme="{StaticResource SdMedallion}">
+                                    <StackPanel>
+                                        <fx:IconLabel Theme="{StaticResource SdMedIconLabel}" Key="label_reward"/>
+                                        <TextBlock x:Name="TxtSessionXP"
+                                                   Theme="{StaticResource SdMedValue}" Text=""
+                                                   Foreground="#90EE90"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- DifficultyBadge keeps its name: it is the element whose
+                                     Background SessionIO retints per difficulty. -->
+                                <Border Grid.Column="4" x:Name="DifficultyBadge" Theme="{StaticResource SdMedallion}">
+                                    <StackPanel>
+                                        <TextBlock Theme="{StaticResource SdMedLabel}" Text="{loc:Str sd_med_grade}"/>
+                                        <TextBlock x:Name="TxtSessionDifficulty"
+                                                   Theme="{StaticResource SdMedValue}" Text=""
+                                                   FontSize="12.5" Foreground="#FFD700"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock x:Name="TxtSessionDescription" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                                       LineHeight="20" Margin="0,0,0,16"
+                                       Text=""/>
+
+                            <!-- Corner GIF option (Gamer Girl) -->
+                            <Border x:Name="CornerGifOptionPanel"
+                                    Background="{DynamicResource SurfaceBgBrush}"
+                                    BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1"
+                                    CornerRadius="10" Padding="12" Margin="0,0,0,13" IsVisible="False">
+                                <StackPanel>
+                                    <Grid>
+                                        <fx:IconLabel Key="label_corner_gif" x:Name="TxtFeatureCornerGif" TextElement.Foreground="{DynamicResource PinkBrush}" TextElement.FontWeight="Bold" TextElement.FontSize="11.5"/>
+                                        <CheckBox x:Name="ChkCornerGifEnabled"
+                                                  Theme="{StaticResource ToggleStyle}"
+                                                  HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <!-- Filled per session (SelectSession), so no loc binding to clobber. -->
+                                    <TextBlock x:Name="TxtCornerGifDesc"
+                                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                               Margin="0,5,0,0" TextWrapping="Wrap"/>
+
+                                    <StackPanel x:Name="CornerGifSettings"
+                                                IsVisible="False" Margin="0,10,0,0">
+                                        <Button x:Name="BtnSelectCornerGif"
+                                                Theme="{StaticResource OutlineButton}" Padding="10,6" FontSize="10.5"
+                                                Margin="0,0,0,10">
+                                            <fx:IconLabel Key="btn_select_gif"/>
+                                        </Button>
+                                        <TextBlock Text="{loc:Str label_position}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   FontSize="11" Margin="0,0,0,5"/>
+                                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                                            <RadioButton x:Name="RbCornerTL"
+                                                         Foreground="{DynamicResource TextLightBrush}"
+                                                         GroupName="CornerPos" Margin="0,2" FontSize="10.5">
+                                                <fx:IconLabel Key="btn_top_left"/>
+                                            </RadioButton>
+                                            <RadioButton x:Name="RbCornerTR" Grid.Column="1"
+                                                         Foreground="{DynamicResource TextLightBrush}"
+                                                         GroupName="CornerPos" Margin="0,2" FontSize="10.5">
+                                                <fx:IconLabel Key="btn_top_right" Kind="ArrowUpRight"/>
+                                            </RadioButton>
+                                            <RadioButton x:Name="RbCornerBL" Grid.Row="1"
+                                                         Foreground="{DynamicResource TextLightBrush}"
+                                                         GroupName="CornerPos" Margin="0,2" FontSize="10.5" IsChecked="True">
+                                                <fx:IconLabel Key="btn_bottom_left"/>
+                                            </RadioButton>
+                                            <RadioButton x:Name="RbCornerBR" Grid.Row="1" Grid.Column="1"
+                                                         Foreground="{DynamicResource TextLightBrush}"
+                                                         GroupName="CornerPos" Margin="0,2" FontSize="10.5">
+                                                <fx:IconLabel Key="btn_bottom_right"/>
+                                            </RadioButton>
+                                        </Grid>
+
+                                        <TextBlock Text="{loc:Str label_size}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   FontSize="11" Margin="0,10,0,4"/>
+                                        <Grid ColumnDefinitions="*,50">
+                                            <Slider x:Name="SliderCornerGifSize" Minimum="100" Maximum="600" Value="300"
+                                                    VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TxtCornerGifSize" Grid.Column="1" Text="300px"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="10" VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"/>
+                                        </Grid>
+
+                                        <TextBlock Text="{loc:Str label_opacity}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   FontSize="11" Margin="0,10,0,4"/>
+                                        <Grid ColumnDefinitions="*,50">
+                                            <Slider x:Name="SliderCornerGifOpacity" Minimum="5" Maximum="100" Value="20"
+                                                    VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TxtCornerGifOpacity" Grid.Column="1" Text="20%"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="10" VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- The veil. SPOILERS STAY OPT-IN: the mystery panel and its explicit
+                                 Reveal button are a product decision, not an oversight. Do not
+                                 auto-expand SessionSpoilerPanel. -->
+                            <Border CornerRadius="10" Padding="13" Margin="0,0,0,13"
+                                    Background="{DynamicResource SurfaceBgBrush}"
+                                    BorderThickness="1" BorderBrush="{DynamicResource NeonPurpleTransparent20Brush}">
+                                <Grid>
+                                    <!-- Purple-to-pink wash on its own layer; both stops are mod
+                                         theme colours, so the veil re-tints with the active mod. -->
+                                    <Border ZIndex="-1" CornerRadius="10" Opacity="0.22" Margin="-13">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                                <GradientStop Color="{DynamicResource NeonPurpleColor}" Offset="0"/>
+                                                <GradientStop Color="Transparent" Offset="0.55"/>
+                                                <GradientStop Color="{DynamicResource PinkColor}" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <StackPanel>
+                                        <fx:IconLabel Key="label_mystery_experience" TextElement.Foreground="{DynamicResource TextLightBrush}" TextElement.FontWeight="Bold" TextElement.FontSize="12.5" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="{loc:Str label_the_magic_works_best_when_you_don_t_know_what}"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextAlignment="Center"
+                                                   TextWrapping="Wrap" Margin="0,6,0,0" FontStyle="Italic"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Button x:Name="BtnRevealSpoilers"
+                                    Theme="{StaticResource OutlineButton}" Padding="12,8" FontSize="12"
+                                    Margin="0,0,0,13"
+                                    ToolTip.Tip="{loc:StrBare tooltip_this_will_show_all_session_settings_spoils_th}">
+                                <TextBlock x:Name="TxtRevealSpoilers" Text="{loc:Str btn_reveal_details}"/>
+                            </Button>
+
+                            <!-- Spoiler content, hidden by default. -->
+                            <StackPanel x:Name="SessionSpoilerPanel" IsVisible="False">
+                                <Border CornerRadius="8" Padding="10" Margin="0,0,0,13"
+                                        Background="{DynamicResource SurfaceBgBrush}"
+                                        BorderThickness="1" BorderBrush="{DynamicResource DangerBrush}">
+                                    <fx:IconLabel Key="label_spoilers_below" TextElement.Foreground="{DynamicResource DangerBrush}" TextElement.FontFamily="Consolas, Courier New" TextElement.FontSize="11.5" TextElement.FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </Border>
+
+                                <rows:RowLabel x:Name="TxtSessionFlashLabel" Emblem="Many" Subject="Image" Value="3" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_flash_images}"/>
+                                <TextBlock x:Name="TxtSessionFlash"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                                <rows:RowLabel x:Name="TxtSessionSubLabel" Emblem="Words" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_subliminals_2}"/>
+                                <TextBlock x:Name="TxtSessionSubliminal"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                                <rows:RowLabel Emblem="Loud" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare section_audio}"/>
+                                <TextBlock x:Name="TxtSessionAudio"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                                <rows:RowLabel Emblem="Spiral" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_overlays}"/>
+                                <TextBlock x:Name="TxtSessionOverlays"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                                <rows:RowLabel Emblem="Layers" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_extras}"/>
+                                <TextBlock x:Name="TxtSessionExtras"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+
+                                <rows:RowLabel Emblem="When" Theme="{StaticResource SdDetailRow}" Text="{loc:StrBare label_timeline}"/>
+                                <TextBlock x:Name="TxtSessionTimeline"
+                                           Theme="{StaticResource SdDetailValue}" Text="—"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ================== ACTION FLOOR ==================
+                         Both action stacks live in the same row so the primary button sits at the
+                         same height whichever mode the panel is in. -->
+                    <StackPanel Grid.Row="2" x:Name="PresetButtonsPanel" Margin="16,12,16,0">
+                        <Button x:Name="BtnLoadPreset"
+                                Theme="{StaticResource PinkButton}"
+                                Margin="0,0,0,7" Padding="12,11" FontSize="13" IsEnabled="False"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                            <fx:IconLabel Key="btn_load_preset"/>
+                        </Button>
+                        <Grid ColumnDefinitions="*,*">
+                            <Button x:Name="BtnSaveOverPreset" Grid.Column="0"
+                                    Theme="{StaticResource OutlineButton}" Margin="0,0,3,0" Padding="10,8"
+                                    IsEnabled="False" FontSize="12"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <fx:IconLabel Key="btn_save_2"/>
+                            </Button>
+                            <Button x:Name="BtnDeletePreset" Grid.Column="1"
+                                    Theme="{StaticResource OutlineButton}" Margin="3,0,0,0" Padding="10,8"
+                                    IsEnabled="False" FontSize="12"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <fx:IconLabel Key="btn_delete_2"/>
+                            </Button>
+                        </Grid>
+                        <!-- Import (ccp-bugs #1743) beside Export: the same picker-then-HandlePresetDrop
+                             path as a file dropped on the window, so the two can never disagree. Never
+                             gated on a selection: it adds a preset, it does not act on one. -->
+                        <Grid ColumnDefinitions="*,*,*" Margin="0,6,0,0">
+                            <Button x:Name="BtnImportPreset" Grid.Column="0"
+                                    Theme="{StaticResource OutlineButton}" Margin="0,0,3,0" Padding="4,8"
+                                    FontSize="12" ToolTip.Tip="{loc:Str sd_import_tip}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <TextBlock Text="{loc:Str sd_import}"/>
+                            </Button>
+                            <Button x:Name="BtnExportPreset" Grid.Column="1"
+                                    Theme="{StaticResource OutlineButton}" Margin="3,0,3,0" Padding="4,8"
+                                    IsEnabled="False" FontSize="12"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <TextBlock Text="{loc:Str btn_export_preset}"/>
+                            </Button>
+                            <Button x:Name="BtnSharePreset" Grid.Column="2"
+                                    Theme="{StaticResource OutlineButton}" Margin="3,0,0,0" Padding="4,8"
+                                    IsEnabled="False" FontSize="12"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <TextBlock Text="{loc:Str btn_share_to_catalogue}"/>
+                            </Button>
+                        </Grid>
+                        <TextBlock Text="{loc:Str sd_preset_drop_hint}" TextWrapping="Wrap" TextAlignment="Center"
+                                   Foreground="{DynamicResource TextDimBrush}" FontSize="11" Margin="0,7,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" x:Name="SessionButtonsPanel"
+                                Margin="16,12,16,0" IsVisible="False">
+                        <Button x:Name="BtnStartSession"
+                                Theme="{StaticResource PinkButton}"
+                                Padding="12,13" FontSize="14" IsEnabled="False"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                            <TextBlock Text="{loc:Str btn_start_session}"/>
+                        </Button>
+                        <!-- Export of the SELECTED session, enabled by SelectSession as in WPF. It sits
+                             with the session it exports since the 7.4.1 lift. #961: it still says
+                             "Export session", never a bare "Export". -->
+                        <Button x:Name="BtnExportSession"
+                                IsEnabled="False" Theme="{StaticResource OutlineButton}"
+                                Padding="10,8" FontSize="12" Margin="0,7,0,0"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                ToolTip.Tip="{loc:Str tooltip_export_session}">
+                            <TextBlock Text="{loc:Str btn_export_session}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

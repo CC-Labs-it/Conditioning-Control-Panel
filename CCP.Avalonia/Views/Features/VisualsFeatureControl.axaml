@@ -1,0 +1,115 @@
+<!-- PORTED from ConditioningControlPanel/Features/VisualsFeatureControl.xaml (7.4.5, Readable Rows).
+     Order, every x:Name and every loc key are preserved; the layout is the roomy page of 2026-12-24, as
+     FlashFeatureControl.axaml. Deviations, all forced by real WPF/Avalonia differences:
+
+       Style="{StaticResource X}"        -> Theme="{StaticResource X}"
+       Style="{StaticResource OptionRow}" -> MinHeight="46" (the WPF style's only setter)
+       ToolTip="..."                     -> ToolTip.Tip="..."
+       helpers:EmojiTextBlock            -> TextBlock (Avalonia renders colour emoji natively)
+       {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
+       feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
+       ValueChanged= / Checked= / ...    -> wired in the constructor -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.VisualsFeatureControl"
+             rows:RowHue.TintSliders="True">
+
+    <!-- Roomy page (owner 2026-12-24), the same look as Flash Images: Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml.
+         The root stays a Panel: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
+
+        <!-- No on and off here: Visuals is the one module with no master toggle at all. Always lit, never a button. -->
+        <feat:FeatureTitle rows:RoomyPage.Place="Title" Feature="visuals" Text="{loc:StrBare section_visuals}"/>
+
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+            <StackPanel>
+                <!-- ONE dense card -->
+                <Border Theme="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                Background="{StaticResource SectionHueStudioBrush}"/>
+                        <StackPanel Margin="14,6,12,8">
+
+                            <feat:OptionSection Key="visuals.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_scale_of_flash_images_100_original_size_200_d}">
+                                <rows:RowLabel Text="{loc:Str setting_size}" Emblem="Big"/>
+                                <Slider x:Name="SliderSize" feat:OptionSection.Setting="ImageScale" sessionLock:SessionLock.Owned="True" Minimum="50" Maximum="250" Value="100"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtSize" Text="100%"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_transparency_of_flash_images_lower_more_see_t}">
+                                <rows:RowLabel Text="{loc:Str setting_opacity}" Emblem="Clear"/>
+                                <Slider x:Name="SliderOpacity" feat:OptionSection.Setting="FlashOpacity" sessionLock:SessionLock.Owned="True" Minimum="10" Maximum="100" Value="100"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtOpacity" Text="100%"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_fade_in_out_animation_speed_0_instant_appear}">
+                                <rows:RowLabel Text="{loc:Str setting_fade}" Emblem="Long"/>
+                                <Slider x:Name="SliderFade" feat:OptionSection.Setting="FadeDuration" Minimum="0" Maximum="100" Value="50"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtFade" Text="50%"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_how_long_images_stay_on_screen_only_used_when}">
+                                <rows:RowLabel Text="{loc:Str setting_duration}" Emblem="Long"/>
+                                <Slider x:Name="SliderDuration" feat:OptionSection.Setting="FlashDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="5"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtDuration" Text="5s"/>
+                            </rows:RowCell>
+
+                            <!-- #1194 (WPF VisualsFeatureControl.xaml:103-117): animated flashes only. 1.0x is the
+                                 file's own timing; the row simply disappears into the same dial stack. -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_playback_speed_for_animated_flash_images_gif}">
+                                <rows:RowLabel Text="{loc:Str setting_gif_speed}" Emblem="Fast"/>
+                                <Slider x:Name="SliderGifSpeed" feat:OptionSection.Setting="FlashGifSpeedMultiplier" Minimum="0.25" Maximum="4" Value="1"
+                                        SmallChange="0.25" LargeChange="0.25" TickFrequency="0.25" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtGifSpeed" Text="1.0x"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+
+                            <feat:OptionSection Key="visuals.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
+                            <rows:RowColumns>
+                            <!-- Link to Audio. Deliberately NOT SessionLock.Owned: killing sound is the one
+                                 change a user most often needs to make RIGHT NOW. -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_flash_duration_matches_audio_len}">
+                                <rows:RowLabel Text="{loc:StrBare label_link_to_audio_trigger}" Emblem="Loud"
+                                               IsOn="{Binding #ChkAudio.IsChecked}"/>
+                                <CheckBox x:Name="ChkAudio"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
+
+        <!-- LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): a small whole desktop where the effect plays with fake content.
+             It stands still while the options scroll. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="flash" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
+
+    </rows:RoomyPage>
+</UserControl>

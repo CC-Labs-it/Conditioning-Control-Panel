@@ -1,0 +1,255 @@
+<!-- PORTED from ConditioningControlPanel/Windows/ModCreatorWindow.xaml.
+     Structure, ordering, spacing and every resource key preserved so the two diff cleanly.
+     Deviations, all forced:
+
+       Style="{StaticResource X}"      -> Theme="{StaticResource X}"   (keyed styles are ControlThemes)
+       WindowStyle="None"              -> SystemDecorations="None"
+       AllowsTransparency="True"       -> TransparencyLevelHint="Transparent"
+       MouseLeftButtonDown             -> PointerPressed, wired in the constructor
+       ToolTip="..."                   -> ToolTip.Tip="..."
+       Click="X_Click"                 -> x:Name + a handler wired in the constructor, per the
+                                          convention the other ported windows follow
+       <WindowChrome.WindowChrome>     -> resize hit-testing is wired in code-behind.
+
+     ActionButton / SecondaryButton / DangerButton are WPF's three local <Style x:Key> blocks, carried
+     as local ControlThemes: the app-wide keys of the same names have other numbers.
+
+     Buttons carry a TextBlock child rather than Content: Avalonia parses "_" in Content as an
+     access key. See the porting notes in CLAUDE.md.
+
+     Everything between the title bar and the bottom bar is built in code-behind, exactly as in
+     the WPF original - SidebarPanel and ContentPanel start empty in both files. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.ModCreatorWindow"
+        Title="{loc:Str dialog_mod_creator}"
+        Height="750" Width="1100"
+        MinHeight="600" MinWidth="900"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        CanResize="True"
+        Background="Transparent">
+
+    <Window.Resources>
+        <!-- WPF's three local button styles (ModCreatorWindow.xaml:19-98), setters and triggers verbatim. They
+             differ from the app-wide keys of the same names (radius 5, 13 SemiBold / 12, no press scale), and a
+             window resource wins the lookup, so the call sites keep their keys. -->
+        <ControlTheme x:Key="ActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#FF1493"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#353550"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#454570"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="DangerButton" TargetType="Button">
+            <Setter Property="Background" Value="#353550"/>
+            <Setter Property="Foreground" Value="#FF6B6B"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#553030"/>
+            </Style>
+        </ControlTheme>
+        <!-- ponytail: local copy of Windows/ModCreatorWindow.xaml:DarkTextBox, hoist when a second
+             view needs it. Setters only, BasedOn the Fluent default: the WPF template hangs a
+             ScrollViewer named PART_ContentHost inside a Border and Avalonia's TextBox has no such
+             part, so copying the template would leave a box that never draws its text (CLAUDE.md
+             trap 4). -->
+        <ControlTheme x:Key="DarkTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Background" Value="#252542"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#505070"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="CaretBrush" Value="White"/>
+            <!-- WPF's template has no MinHeight: a box is as tall as its text. Its Border takes the Padding AND
+                 the TextBox hands the same Padding to the text view inside PART_ContentHost, so the text sits
+                 inside the padding twice (measured headless on WPF: 8,5 at 13 px = 39.3, the 6,4 rows at 12 px =
+                 34.0, the 4,2 slot names at 11 px = 24.6). Fluent pads once (PART_InnerDockPanel) and floors the
+                 box at 32; the second pad goes on the scroll viewer and the floor is dropped. -->
+            <Setter Property="MinHeight" Value="0"/>
+            <Style Selector="^ /template/ ScrollViewer#PART_ScrollViewer">
+                <Setter Property="Margin" Value="{Binding Padding, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+            <!-- WPF's own template (ModCreatorWindow.xaml:111-121) has no hover or focus trigger: the border keeps its colour. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+        </ControlTheme>
+    </Window.Resources>
+
+    <Window.Styles>
+        <!-- WPF ModCreatorWindow.xaml.cs:484-512: a field's hint is its own text in #606080 at full strength
+             while the field is empty and unfocused, and clears the moment the field takes focus. The text
+             browser's search keeps its #9A9AB8 hint while focused (ModCreatorWindow.TextList.cs:145-148, 194),
+             so it opts out with the hintStays class. Full strength itself is Controls.PlaceholderLook. -->
+        <Style Selector="TextBox">
+            <Setter Property="PlaceholderForeground" Value="#606080"/>
+        </Style>
+        <Style Selector="TextBox:not(.hintStays)">
+            <Setter Property="ctl:PlaceholderLook.HideWhileFocused" Value="True"/>
+        </Style>
+    </Window.Styles>
+
+    <Border Background="#1A1A2E" CornerRadius="12" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title Bar -->
+            <Border x:Name="TitleBar" Grid.Row="0" Background="#252542" CornerRadius="12,12,0,0" Padding="20,10">
+                <Grid>
+                    <TextBlock Text="{loc:Str dialog_mod_creator}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnHelp"
+                                Background="Transparent" Foreground="{DynamicResource PinkBrush}" FontSize="16" FontWeight="Bold"
+                                BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30"
+                                ToolTip.Tip="{loc:Str tooltip_mod_creator_tutorial}"
+                                AutomationProperties.Name="{loc:Str tooltip_mod_creator_tutorial}">
+                            <TextBlock Text="?"/>
+                        </Button>
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnMinimize"
+                                Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
+                                BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
+                            <TextBlock Text="{loc:Str btn_text}"/>
+                        </Button>
+                        <Button Theme="{StaticResource Aero2Button}" x:Name="BtnClose"
+                                Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
+                                BorderThickness="0" Cursor="Hand" Padding="8,2" Width="30" Height="30">
+                            <TextBlock Text="X"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Main Content -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="200"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Sidebar -->
+                <Border Grid.Column="0" Background="#1E1E36" CornerRadius="0,0,0,12" Padding="0,8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="SidebarPanel"/>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Content Area -->
+                <DockPanel Grid.Column="1">
+                    <!-- Restore draft strip (ccp-bugs #1667): shown on open when a draft is newer than the last export -->
+                    <Border x:Name="DraftStrip" DockPanel.Dock="Top" IsVisible="False"
+                            Background="#2E2A4A" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
+                            CornerRadius="8" Margin="20,10,20,0" Padding="14,8">
+                        <Border.RenderTransform>
+                            <TranslateTransform/>
+                        </Border.RenderTransform>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TxtDraftStrip" Foreground="White" FontSize="13"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnDraftRestore" Theme="{StaticResource ActionButton}" Margin="0,0,8,0">
+                                    <TextBlock Text="{loc:Str btn_mod_draft_restore}"/>
+                                </Button>
+                                <Button x:Name="BtnDraftDiscard" Theme="{StaticResource SecondaryButton}">
+                                    <TextBlock Text="{loc:Str btn_mod_draft_discard}"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ScrollViewer x:Name="ContentScroll"
+                                  VerticalScrollBarVisibility="Auto" Padding="20,10,20,10">
+                        <StackPanel x:Name="ContentPanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Grid>
+
+            <!-- Bottom Bar -->
+            <Border Grid.Row="2" Background="#252542" CornerRadius="0,0,12,12" Padding="15,10">
+                <Grid>
+                    <TextBlock x:Name="TxtStatus" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                               VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="BtnLoad" Theme="{StaticResource SecondaryButton}" Margin="0,0,8,0">
+                            <TextBlock Text="{loc:Str btn_load_ccpmod}"/>
+                        </Button>
+                        <Button x:Name="BtnReset" Theme="{StaticResource DangerButton}" Margin="0,0,8,0">
+                            <TextBlock Text="{loc:Str btn_reset_all}"/>
+                        </Button>
+                        <Button x:Name="BtnExport" Theme="{StaticResource ActionButton}">
+                            <TextBlock Text="{loc:Str btn_export_as_ccpmod}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

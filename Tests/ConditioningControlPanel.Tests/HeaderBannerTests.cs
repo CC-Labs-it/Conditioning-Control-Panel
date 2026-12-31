@@ -20,17 +20,7 @@ namespace ConditioningControlPanel.Tests;
 /// </summary>
 public class HeaderBannerTests
 {
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
-    }
-
-    private static string ReadSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "ConditioningControlPanel" }.Concat(parts).ToArray()));
+    private static string ReadSource(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     private static string MainWindowXaml() => ReadSource("MainWindow", "MainWindow.xaml");
 
@@ -62,16 +52,11 @@ public class HeaderBannerTests
         // Three partials used to reach for TxtBannerTertiary by name (mod accent, lockdown
         // crimson, the rotation itself). The loc key is deliberately left in the nine language
         // files - it is inert once nothing binds it - so only the code is asserted here.
-        // .claude/worktrees/* holds OTHER BRANCHES' checkouts of this same repo. Scanning them
-        // means asserting against whatever anyone happened to leave lying around, so this test
-        // failed on a clean tree for anyone with an agent worktree still on disk. The same
-        // exclusion is already in PlayDoorRenderTests, YouLibraryDoorTests, AwarenessConsentTests
-        // and Phase8RedirectContractTests - this one was the straggler.
-        var stragglers = Directory
-            .EnumerateFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                        && !f.Contains($"{Path.DirectorySeparatorChar}.claude{Path.DirectorySeparatorChar}"))
+        // This asserts ZERO offenders, which is the shape that passes for free when the walk is
+        // pointed at too few roots. SourceRoots covers every product project (and skips build
+        // output and the .claude/worktrees/* checkouts of other branches) so a re-added reference
+        // is caught wherever it lands, not only in the WPF head.
+        var stragglers = SourceRoots.EnumerateProductSources("*.cs")
             .Where(f => File.ReadAllText(f).Contains("TxtBannerTertiary", StringComparison.Ordinal))
             .ToArray();
 

@@ -271,99 +271,12 @@ namespace ConditioningControlPanel
             return Models.Session.GetAllSessions();
         }
 
-        private bool RackAccepts(Models.Session session)
-        {
-            switch (_rackSourceFilter)
-            {
-                case RackSourceBuiltIn:
-                    if (session.Source != Models.SessionSource.BuiltIn) return false;
-                    break;
-                case RackSourceYours:
-                    if (session.Source != Models.SessionSource.Custom) return false;
-                    break;
-                case RackSourceCatalogue:
-                    if (session.Source != Models.SessionSource.Imported) return false;
-                    break;
-            }
+        private bool RackAccepts(Models.Session session) =>
+            Services.SessionRackQuery.RackAccepts(session, _rackSourceFilter, _rackDifficulties, _rackSearch);
 
-            if (!_rackDifficulties.Contains(session.Difficulty)) return false;
-
-            if (_rackSearch.Length > 0)
-            {
-                // Mode-aware text, because that is what is ON the row: searching "bambi" on a
-                // drone build should find nothing rather than find rows that do not say it.
-                var name = session.GetModeAwareName() ?? "";
-                var desc = session.GetModeAwareDescription() ?? "";
-                if (name.IndexOf(_rackSearch, StringComparison.OrdinalIgnoreCase) < 0 &&
-                    desc.IndexOf(_rackSearch, StringComparison.OrdinalIgnoreCase) < 0)
-                    return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Order the visible rows. <paramref name="registryOrder"/> is the unfiltered list and is
-        /// the tie-breaker for every mode - without it a sort on a field half the sessions share
-        /// (three 45-minute Easy runs) would shuffle on each repaint.
-        /// </summary>
-        private List<Models.Session> SortRackSessions(List<Models.Session> rows, List<Models.Session> registryOrder)
-        {
-            var index = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < registryOrder.Count; i++)
-                index[registryOrder[i].Id ?? ""] = i;
-
-            int Idx(Models.Session s) => index.TryGetValue(s.Id ?? "", out var i) ? i : int.MaxValue;
-
-            switch (_rackSort)
-            {
-                case "name":
-                    return rows.OrderBy(s => s.GetModeAwareName() ?? "", StringComparer.OrdinalIgnoreCase)
-                               .ThenBy(Idx).ToList();
-                case "easiest":
-                    return rows.OrderBy(s => (int)s.Difficulty)
-                               .ThenBy(s => s.DurationMinutes)
-                               .ThenBy(Idx).ToList();
-                case "hardest":
-                    return rows.OrderByDescending(s => (int)s.Difficulty)
-                               .ThenByDescending(s => s.DurationMinutes)
-                               .ThenBy(Idx).ToList();
-                case "shortest":
-                    return rows.OrderBy(s => s.DurationMinutes).ThenBy(Idx).ToList();
-                case "xp":
-                    return rows.OrderByDescending(s => s.BonusXP).ThenBy(Idx).ToList();
-                default:
-                {
-                    // RECENT. Newest file first; anything without a real file on disk (the
-                    // hard-coded built-ins, which only exist when assets/sessions is missing)
-                    // sinks to the bottom in registry order rather than pretending to a date.
-                    // The stamps are read ONCE - a Comparer that hits the filesystem per
-                    // comparison would stat the same file O(n log n) times.
-                    var stamps = new Dictionary<string, DateTime?>(StringComparer.Ordinal);
-                    foreach (var s in rows) stamps[s.Id ?? ""] = RackFileStamp(s);
-
-                    DateTime? Stamp(Models.Session s) => stamps.TryGetValue(s.Id ?? "", out var t) ? t : null;
-
-                    return rows.OrderByDescending(s => Stamp(s).HasValue)
-                               .ThenByDescending(s => Stamp(s) ?? DateTime.MinValue)
-                               .ThenBy(Idx).ToList();
-                }
-            }
-        }
-
-        /// <summary>Last-write time of a session's backing file, or null when it has none (or the
-        /// path is stale/unreadable). Never throws: a locked or vanished file must degrade to
-        /// "undated", not break the sort.</summary>
-        private static DateTime? RackFileStamp(Models.Session session)
-        {
-            try
-            {
-                var path = session.SourceFilePath;
-                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
-                return File.GetLastWriteTime(path);
-            }
-            catch { return null; }
-        }
+        /// <summary>Order the visible rows through the shared Core rack contract.</summary>
+        private List<Models.Session> SortRackSessions(List<Models.Session> rows, List<Models.Session> registryOrder) =>
+            Services.SessionRackQuery.SortRackSessions(rows, registryOrder, _rackSort);
 
         // ------------------------------ one row ------------------------------
 
@@ -1618,105 +1531,15 @@ namespace ConditioningControlPanel
             }
         }
 
-        private enum DropType { None, Session, Preset, Assets, Zip, Folder, Enhancement, Mod, Unrecognised }
-
-        private static readonly HashSet<string> AssetVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp"
-        };
-
-        private static readonly HashSet<string> AssetImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif"
-        };
-
-        // Deeper-playable subsets — narrower than AssetVideoExtensions because the
-        // player's WebView2 + NAudio backends only handle these. Used by the
-        // "Open with CCP" file association and the single-file drop prompt.
-        private static readonly HashSet<string> DeeperVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"
-        };
-
-        private static readonly HashSet<string> DeeperAudioExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"
-        };
+        // DropType, the extension sets, IsDeeperPlayableMedia and DetectDropType live in Core
+        // (CCP.Core/Services/Content/DropRules.cs) so the Avalonia head classifies a drop the same way.
+        private static IReadOnlySet<string> AssetVideoExtensions => DropRules.AssetVideoExtensions;
 
         private enum MediaDropChoice { Cancel, Play, Edit, Library }
 
-        private static bool IsDeeperPlayableMedia(string path)
-        {
-            if (string.IsNullOrWhiteSpace(path)) return false;
-            var ext = Path.GetExtension(path);
-            return DeeperVideoExtensions.Contains(ext) || DeeperAudioExtensions.Contains(ext);
-        }
+        private static bool IsDeeperPlayableMedia(string path) => DropRules.IsDeeperPlayableMedia(path);
 
-        private static DropType DetectDropType(string[] files)
-        {
-            if (files.Length == 0) return DropType.None;
-
-            // Single session file
-            if (files.Length == 1 && files[0].EndsWith(".session.json", StringComparison.OrdinalIgnoreCase))
-                return DropType.Session;
-
-            // Single preset file: the name is the fast path, any other .json is sniffed,
-            // so a browser rename ("x.preset (1).json") or a plain "x.json" still imports.
-            if (files.Length == 1 && File.Exists(files[0]) && PresetDropRules.FileIsPreset(files[0]))
-                return DropType.Preset;
-
-            // Single mod package. Must be detected before the generic zip/asset
-            // branches — a .ccpmod IS a zip, but it installs, not extracts.
-            if (files.Length == 1 && files[0].EndsWith(".ccpmod", StringComparison.OrdinalIgnoreCase))
-                return DropType.Mod;
-
-            // Deeper enhancement project file(s). Accept the canonical *.ccpenh.json
-            // double-suffix or a plain *.json (the serializer rejects non-enhancement
-            // JSON on import), but never a *.session.json / *.preset.json — those are
-            // handled above and would otherwise be swallowed by the plain-*.json rule.
-            if (files.All(IsImportableEnhancementPath)
-                && !files.Any(f => f.EndsWith(".session.json", StringComparison.OrdinalIgnoreCase))
-                && !files.Any(f => f.EndsWith(".preset.json", StringComparison.OrdinalIgnoreCase)))
-            {
-                // A lone plain .json that is neither a preset (checked above) nor an
-                // enhancement gets the generic "not recognised" toast, not the Deeper one.
-                if (files.Length == 1
-                    && !files[0].EndsWith(".ccpenh.json", StringComparison.OrdinalIgnoreCase)
-                    && !Services.Deeper.EnhancementImportRules.FileLooksLikeEnhancement(files[0]))
-                    return DropType.Unrecognised;
-                return DropType.Enhancement;
-            }
-
-            // Single folder
-            if (files.Length == 1 && Directory.Exists(files[0]))
-                return DropType.Folder;
-
-            // Check for ZIP files or asset files
-            var hasZip = false;
-            var hasAssets = false;
-
-            foreach (var file in files)
-            {
-                if (Directory.Exists(file))
-                {
-                    hasAssets = true;
-                    continue;
-                }
-
-                var ext = Path.GetExtension(file);
-                if (ext.Equals(".zip", StringComparison.OrdinalIgnoreCase))
-                    hasZip = true;
-                else if (AssetVideoExtensions.Contains(ext) || AssetImageExtensions.Contains(ext))
-                    hasAssets = true;
-            }
-
-            if (hasZip) return DropType.Zip;
-            if (hasAssets) return DropType.Assets;
-
-            // Files that none of the rules claim: accepted so the drop says so in a
-            // toast instead of doing nothing.
-            return DropType.Unrecognised;
-        }
+        private static DropType DetectDropType(string[] files) => DropRules.Detect(files);
 
         private void UpdateDropOverlay(DropType dropType, string[] files)
         {

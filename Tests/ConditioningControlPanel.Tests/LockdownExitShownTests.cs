@@ -67,7 +67,7 @@ public class LockdownExitShownTests
     {
         // The box compares against the English words in every language (LockdownExitRule), so the
         // line must carry them untranslated or it would teach a phrase that never opens anything.
-        var dir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
         foreach (var f in files)
@@ -92,7 +92,7 @@ public class LockdownExitShownTests
             Assert.DoesNotContain("dares_offer_consent_panic", src, StringComparison.Ordinal);
             Assert.DoesNotContain("dares_ld_length_panic", src, StringComparison.Ordinal);
         }
-        var en = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json");
+        var en = Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(en));
         Assert.False(doc.RootElement.TryGetProperty("dares_offer_consent_panic", out _));
         Assert.False(doc.RootElement.TryGetProperty("dares_ld_length_panic", out _));

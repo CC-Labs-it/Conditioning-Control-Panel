@@ -173,7 +173,6 @@ ConditioningControlPanel/tools/*
 !ConditioningControlPanel/tools/bark/
 !ConditioningControlPanel/tools/GenerateAwarenessSounds/
 !ConditioningControlPanel/tools/racechart/
-ConditioningControlPanel/tools/racechart/__pycache__/
 
 # Redistributables (re-downloadable from Microsoft; do not bloat the repo).
 # VC_redist.x64.exe is 25 MB and build-installer.bat fetches it on demand.
@@ -201,3 +200,9 @@ marketing/
 
 # Release-notes drafts (the text lives in the GitHub release body; keep the file local)
 notes-v*.txt
+__pycache__/
+
+# The bought 3D companion: her private source folders and her encrypted pack (tools/avatar3d-pack). Never in git (store terms).
+/Assets/avatar3d_emotes/
+/Assets/avatar3d_tube/
+/Assets/avatar3d_pack/

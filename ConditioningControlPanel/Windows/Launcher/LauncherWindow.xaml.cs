@@ -536,7 +536,7 @@ public partial class LauncherWindow : Window, ConditioningControlPanel.Services.
     private void ShortcutLink_Click(object sender, RoutedEventArgs e)
     {
         LauncherSfx.Click();
-        ShowShortcutResult(LauncherShortcuts.TryCreateDesktopShortcut(null));
+        ShowShortcutResult(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
     }
 
     private void ShowShortcutResult(bool ok)

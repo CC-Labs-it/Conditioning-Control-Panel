@@ -244,7 +244,7 @@ namespace ConditioningControlPanel.Views.Tabs
         }
 
         /// <summary>The video's title as the page names it: the catalogue's, or its HypnoTube number.</summary>
-        public static string TitleOf(VrIndexEntry v) => string.IsNullOrWhiteSpace(v.Title) ? "HypnoTube " + v.Ht : v.Title!;
+        public static string TitleOf(VrIndexEntry v) => VrPanelRules.TitleOf(v);
 
         private void VideoPick_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowChosen();
 

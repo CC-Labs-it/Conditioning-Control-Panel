@@ -1,0 +1,157 @@
+<!-- PORTED from ConditioningControlPanel/Views/Controls/AppSettings/EmiDeskSettingsSection.xaml.
+     Structure, order, spacing, every x:Name and every resource key are preserved so the two diff
+     directly. Deviations, all forced by real WPF/Avalonia differences:
+
+       Style="{StaticResource X}"    ->  Theme="{StaticResource X}"
+       ToolTip="..."                 ->  ToolTip.Tip="..."
+       Content="{loc:Str x}"         ->  a <TextBlock> child (access-key underscore trap)
+       TxtRingHint's {loc:Str}       ->  seeded from code. RefreshRingRow overwrites this line with
+                                         the picker's live count, and a binding under a local value
+                                         would restore the static hint on the next language change. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.EmiDeskSettingsSection"
+             rows:RowHue.TintSliders="True">
+
+    <StackPanel>
+
+        <TextBlock Text="{loc:Str set2_section_emidesk}" Theme="{StaticResource SectionHeader}"/>
+
+        <Border Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,12"
+                BorderBrush="{StaticResource SectionHueEmiDeskBorderBrush}" rows:RowHue.Hue="#FFFF69B4">
+            <Grid>
+                <Border CornerRadius="11" Background="{StaticResource SectionHueEmiDeskWashBrush}"/>
+                <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                        Background="{StaticResource SectionHueEmiDeskBrush}"/>
+                <StackPanel Margin="15,12,15,12">
+
+                    <!-- 1. master switch -->
+                    <Grid MinHeight="34" ToolTip.Tip="{loc:Str tooltip_emi_desk_enabled}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                                   Foreground="{StaticResource SectionHueEmiDeskBrush}"
+                                   Text="{loc:Str label_emi_desk_enabled}"
+                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkEnabled"
+                                  Theme="{StaticResource ToggleStyle}" IsChecked="True"
+                                  VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="{loc:Str set2_emi_desk_enabled_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 2. the summon chord -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_hotkey}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_hotkey}" Emblem="Click" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" x:Name="BtnHotkey"
+                                Content="Ctrl+Alt+E" Theme="{StaticResource OutlineButton}"
+                                Padding="12,6" VerticalAlignment="Center" MinWidth="130"
+                                Click="BtnHotkey_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="TxtHotkeyHint"
+                               Text="{loc:Str set2_emi_desk_hotkey_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 3. the mute offer -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_mute}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_mute}" Emblem="Loud" IsOn="{Binding #ChkMuteAvatar.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkMuteAvatar"
+                                  Theme="{StaticResource ToggleStyle}" IsChecked="True"
+                                  VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="{loc:Str set2_emi_desk_mute_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 4. spice -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_spice}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_spice}" Emblem="Much" Margin="0,0,12,0"/>
+                        <ComboBox Grid.Column="1" x:Name="CmbSpice" Width="170"
+                                  Theme="{StaticResource RowComboBoxStyle}"
+                                  VerticalAlignment="Center"
+                                  SelectionChanged="CmbSpice_SelectionChanged"/>
+                    </Grid>
+                    <TextBlock Text="{loc:Str set2_emi_desk_spice_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 5. offers -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_offers}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_offers}" Emblem="Persona" IsOn="{Binding #ChkOffers.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkOffers"
+                                  Theme="{StaticResource ToggleStyle}" IsChecked="True"
+                                  VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="{loc:Str set2_emi_desk_offers_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 6. the glass -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_glass}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_glass}" Emblem="Persona" IsOn="{Binding #ChkGlass.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkGlass"
+                                  Theme="{StaticResource ToggleStyle}" IsChecked="True"
+                                  VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="{loc:Str set2_emi_desk_glass_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <!-- 7. her ring -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,14,0,0" ToolTip.Tip="{loc:Str tooltip_emi_desk_ring}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_emi_desk_ring}" Emblem="Persona" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" x:Name="BtnRingReset"
+                                Theme="{StaticResource OutlineButton}"
+                                Padding="12,6" VerticalAlignment="Center"
+                                Click="BtnRingReset_Click">
+                            <TextBlock Text="{loc:Str emi_desk_ring_reset}"/>
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="TxtRingHint"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,2,0,6"/>
+                    <!-- The wall itself, shared verbatim with her options panel. This section draws
+                         its own count line and reset button in the row above, so the picker's are
+                         off. -->
+                    <ctl:EmiRingPicker x:Name="RingPicker" ShowHeader="False" Margin="0,0,0,2"/>
+
+                    <TextBlock Text="{loc:Str set2_emi_desk_gestures_hint}"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

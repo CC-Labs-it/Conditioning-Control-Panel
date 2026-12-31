@@ -64,7 +64,7 @@ Everything below §1 is about **`App.Subliminal`** unless the header says Bounci
 | `Services/Commands/BounceCommand.cs` | AI/remote command for Bouncing Text (`Start(true, words)` / `Stop`). |
 | `App.xaml.cs` | Declares `public static SubliminalService Subliminal` (`:290`) + `BouncingTextService BouncingText` (`:317`); constructs `Subliminal` at `:1397` and `BouncingText` at `:1424` in `OnStartup`. Also owns `App.CompositorEnabled` (the predicate behind render path A) and `GetActiveTextScreenRects` consumption at `:683` (§6). |
 | `Models/AppSettings.cs` | `#region Subliminals` (`:1026`+) and `#region Bouncing Text` (`:2779`+). See §8. |
-| `Services/Compositor/CompositorLayers.cs` | Z-order constants: `Subliminal = 40` (`:14`), between `Flash = 30` and `Bubbles = 45`. |
+| `CCP.Core/Services/Compositor/CompositorLayers.cs` | Z-order constants: `Subliminal = 40` (`:14`), between `Flash = 30` and `Bubbles = 45`. |
 
 **No `BouncingTextLayer.cs` exists.** `CompositorLayers.BouncingText = 50` (`:16`) is a *reserved*
 z-slot; Bouncing Text is still window-only and has **no** compositor render path (§7, §10.9).
@@ -403,7 +403,7 @@ Related (shared, not in-region): `DualMonitorEnabled` (all screens vs primary), 
   auto-memory, the compositor cluster is "default ON PUSHED, play-test pending" — path A is the hot
   path but keep B/C working.
 - **Glyph fallback (#615)** landed in `SubliminalLayer` (Arial for Latin, a system fallback family
-  for CJK/Cyrillic/emoji, resolved once via `GlyphFallback.Resolve` and used for both measure and
+  for CJK/Cyrillic/emoji, resolved once via `GlyphFallback.Split`, now in `CCP.Core/Services/Compositor/GlyphFallback.cs` and used for both measure and
   draw). Color-emoji outline copies read as a slight thickening — left as-is for parity
   (`SubliminalLayer.cs:230`).
 - **Graded Intake reuse:** the web core reads `SubliminalPool` keys but renders its own subliminals

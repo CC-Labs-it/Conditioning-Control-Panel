@@ -17,17 +17,10 @@ namespace ConditioningControlPanel.Tests;
 /// a new window". Every visible pill carries a "what is this" line in every language, the badge
 /// never grows the pill, and a Window pill only opens after "Open it".
 /// </summary>
-[Collection(SectionTabStripCollection.Name)]
+[Collection(CompanionWpfRenderCollection.Name)]
 public class NavPillHelpTests
 {
-    private static string LanguagesDir()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Localization")))
-            dir = dir.Parent;
-        Assert.NotNull(dir);
-        return Path.Combine(dir!.FullName, "ConditioningControlPanel", "Localization", "Languages");
-    }
+    private static string LanguagesDir() => SourceRoots.LanguagesDirectory;
 
     private static IEnumerable<(string Section, NavTab Tab)> VisiblePills() =>
         NavSections.Order.Where(s => NavStripRules.ShowsPills(s.Key))

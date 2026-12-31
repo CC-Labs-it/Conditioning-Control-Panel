@@ -18,7 +18,7 @@ namespace ConditioningControlPanel.Tests;
 /// <summary>The Studio look pickers (owner notes 2026-11-17): the wardrobe seam's rules, the preview round trip with
 /// the shop's own backend, the rows on the four options pages, and offscreen stills of every row
 /// (CCP_LOOK_DUMP=&lt;dir&gt; writes PNGs).</summary>
-[Collection("LookWardrobe")]
+[Collection(CompanionWpfRenderCollection.Name)]
 public class LookWardrobeTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);

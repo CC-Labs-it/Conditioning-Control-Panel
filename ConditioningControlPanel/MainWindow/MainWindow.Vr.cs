@@ -101,12 +101,8 @@ namespace ConditioningControlPanel
 
         /// <summary>Pure: the status line's key and whether it reports a problem. Lockdown first, then a bridge that
         /// could not open on this PC (Prime and paired only), then the headset off or ready.</summary>
-        internal static (string Key, bool Problem) VrStatusLine(VrHeadset h, bool lockdown, bool prime, string? bridgeFailureKey)
-        {
-            if (lockdown) return ("vr_err_lockdown", true);
-            if (prime && h.Paired && bridgeFailureKey != null) return (bridgeFailureKey, true);
-            return (h.State == VrHeadsetState.None ? "vr_ready_off" : "vr_ready", false);
-        }
+        internal static (string Key, bool Problem) VrStatusLine(VrHeadset h, bool lockdown, bool prime, string? bridgeFailureKey) =>
+            VrPanelRules.StatusLine(h, lockdown, prime, bridgeFailureKey);   // Core since lane zvr (both heads)
 
         /// <summary>The one send path: Play and Watch on the page, the catalogue toast and the picker all come here.</summary>
         internal Task SendToHeadsetAsync(VrIntent intent) => PressVrSendAsync(intent);
@@ -143,23 +139,8 @@ namespace ConditioningControlPanel
             else _vrView.ShowResult(RefusalLine(result.Outcome), ok: false);
         }
 
-        internal static string? BridgeFailureKey(VrBridgeHost? bridge) => bridge?.LastFailure switch
-        {
-            VrBridgeFailure.NoLanAddress => "vr_bridge_no_lan",
-            VrBridgeFailure.Other => "vr_bridge_failed",
-            _ => null,
-        };
+        internal static string? BridgeFailureKey(VrBridgeHost? bridge) => VrPanelRules.BridgeFailureKey(bridge);
 
-        private static string RefusalLine(VrOutcome outcome) => Loc.Get(outcome switch
-        {
-            VrOutcome.SignedOut => "vr_err_signed_out",
-            VrOutcome.NotPrime => "vr_err_not_prime",
-            VrOutcome.Closed => "vr_err_closed",
-            VrOutcome.RateLimited => "vr_err_rate",
-            VrOutcome.NoVr => "vr_err_no_vr",
-            VrOutcome.Lockdown => "vr_err_lockdown",
-            VrOutcome.WrongCode => "vr_pair_wrong",
-            _ => "vr_err_network",
-        });
+        private static string RefusalLine(VrOutcome outcome) => Loc.Get(VrPanelRules.RefusalKey(outcome));
     }
 }

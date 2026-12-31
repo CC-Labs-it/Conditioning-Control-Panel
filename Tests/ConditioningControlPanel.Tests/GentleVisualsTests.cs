@@ -28,7 +28,7 @@ public class GentleVisualsTests
     public void Fade_ClampsAnOutOfRangeChoice()
     {
         Assert.Equal(GentleVisuals.MaxFadeSeconds, GentleVisuals.Fade(0, true, 99), 6);
-        Assert.Equal(GentleVisuals.MinFadeSeconds, GentleVisuals.Fade(0, true, 0.01), 6);
+        Assert.Equal(GentleVisuals.RiseFloorMs / 1000.0, GentleVisuals.Fade(0, true, 0.01), 6);
         Assert.Equal(0.0, GentleVisuals.Fade(double.NaN, false, 1), 6);
     }
 

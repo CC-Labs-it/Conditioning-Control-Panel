@@ -24,7 +24,7 @@ import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, '..', 'Resources', 'sounds', 'bubbles');
+const OUT = join(HERE, '..', '..', 'Assets', 'sounds', 'bubbles');   // port: shared Assets tree
 
 const SR = 44100;
 const LEN = Math.ceil(2.4 * SR);           // render room; each clip is trimmed to its own tail

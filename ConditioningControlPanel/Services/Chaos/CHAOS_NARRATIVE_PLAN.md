@@ -108,8 +108,8 @@ pause; gate narrative announce on not-paused/not-spawning (mirror lesson-card pa
 
 ## Minimal new surface
 
-- `Services/Chaos/ChaosNarrativeHooks.cs` — static dispatch parallel to `ChaosLessonHooks`.
-- `Services/Chaos/ChaosNarrativeDirector.cs` — priority queue + cooldown + register/gate eval + line catalog.
+- `CCP.Core/Services/Chaos/ChaosNarrativeHooks.cs` — static dispatch parallel to `ChaosLessonHooks`.
+- `CCP.Core/Services/Chaos/ChaosNarrativeDirector.cs` — priority queue + cooldown + register/gate eval + line catalog.
 - Narrator cue model + line catalog (rank/depth/first-time/item/run-stat gates, registers).
 - Narrator audio (reuse Bark resolver + device-pool play) + ducking/`IsPlaying` gate (net-new).
 - Narrator text overlay (new, or `ChaosAnnouncerOverlay` FIFO→priority).

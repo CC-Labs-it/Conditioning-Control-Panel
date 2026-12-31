@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, '..', 'Resources', 'sounds', 'sparkles');
+const OUT = join(HERE, '..', '..', 'Assets', 'sounds', 'sparkles');   // port: shared Assets tree
 const SR = 32000;
 const NOTES = [880, 987.77, 1108.73, 1318.51, 1479.98, 1760, 1975.53, 2217.46];   // keep in step with SparkleFlightPlan.Bells
 const TAIL = 0.5;

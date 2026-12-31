@@ -34,7 +34,7 @@ public class FypDeadFeedEscapeTests
     }
 
     private static string Read(string file) => File.ReadAllText(
-        Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "fyp", file));
+        Path.Combine(RepoRoot(), "Assets", "web", "fyp", file));
 
     /// <summary>The z-index of the first rule whose selector list contains <paramref name="selector"/>.</summary>
     private static int ZIndexOf(string css, string selector)

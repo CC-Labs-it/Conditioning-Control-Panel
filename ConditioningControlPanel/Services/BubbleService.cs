@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,6 +12,7 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using NAudio.Wave;
+using ConditioningControlPanel.Controls;   // BookedFlashColour.Wpf: Core 0xAARRGGBB -> WPF Color
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Chaos;
@@ -688,8 +689,8 @@ public partial class BubbleService : IDisposable
     {
         switch (Chaster.NatashasFavourite.RowFor(bubble.IsNatasha, bubble.NatashaCause))
         {
-            case Chaster.NatashasFavourite.EventId: App.Chaster?.NoteAt("natasha", bubble.CenterPx); break;
-            case Chaster.NatashasFavourite.HeldEventId: App.Chaster?.NoteAt("natasha_held", bubble.CenterPx); break;
+            case Chaster.NatashasFavourite.EventId: App.Chaster?.NoteAt("natasha", new Chaster.ScreenPoint(bubble.CenterPx.X, bubble.CenterPx.Y)); break;
+            case Chaster.NatashasFavourite.HeldEventId: App.Chaster?.NoteAt("natasha_held", new Chaster.ScreenPoint(bubble.CenterPx.X, bubble.CenterPx.Y)); break;
         }
     }
 
@@ -1144,64 +1145,21 @@ public partial class BubbleService : IDisposable
         _ = App.Haptics?.BubblePopAsync();
     }
 
-    /// <summary>Daily ceiling on ambient-pop XP. Lucky rolls draw from the same bucket.</summary>
-    public const int AmbientBubbleDailyXpCap = 300;
+    /// <summary>Daily ceiling on ambient-pop XP. Lucky rolls draw from the same bucket.
+    /// The bucket itself is Core <see cref="AmbientBubbleXp"/>, shared with every head.</summary>
+    public const int AmbientBubbleDailyXpCap = AmbientBubbleXp.DailyXpCap;
 
     /// <summary>Raised (UI thread, from the pop path) whenever the ambient-bubble XP bucket moves,
     /// so surfaces showing "N/300 today" can refresh. #1019/#1026.</summary>
     public static event Action? AmbientXpBudgetChanged;
 
-    /// <summary>
-    /// XP already paid out of today's ambient-bubble bucket, 0..<see cref="AmbientBubbleDailyXpCap"/>.
-    /// READ-ONLY: applies the same lazy day rollover as the pop path in reasoning only — a stale day
-    /// key reads as 0 without mutating settings, so merely opening a tooltip never spends or resets
-    /// anything. #1019/#1026.
-    /// </summary>
-    public static int AmbientBubbleXpPaidToday()
-    {
-        try
-        {
-            var settings = App.Settings?.Current;
-            if (settings == null) return 0;
-            var today = DateTime.Now.ToString("yyyy-MM-dd");
-            if (!string.Equals(settings.AmbientBubbleXpDayKey, today, StringComparison.Ordinal)) return 0;
-            return Math.Clamp(settings.AmbientBubbleXpPaidToday, 0, AmbientBubbleDailyXpCap);
-        }
-        catch { return 0; }
-    }
+    /// <summary>XP already paid out of today's bucket (read-only; a stale day reads as 0). #1019/#1026.</summary>
+    public static int AmbientBubbleXpPaidToday() => AmbientBubbleXp.PaidToday(App.Settings?.Current);
 
     /// <summary>XP still payable from today's ambient-bubble bucket.</summary>
-    public static int AmbientBubbleXpRemainingToday()
-        => Math.Max(0, AmbientBubbleDailyXpCap - AmbientBubbleXpPaidToday());
+    public static int AmbientBubbleXpRemainingToday() => AmbientBubbleXp.RemainingToday(App.Settings?.Current);
 
-    /// <summary>
-    /// Draw <paramref name="earnedXp"/> from today's ambient-bubble bucket and return what the
-    /// bucket can actually pay (a lucky roll near the ceiling pays the remainder, not nothing).
-    /// The {dayKey, xpPaid} pair persists in AppSettings with LAZY rollover: nothing runs at
-    /// midnight, the first pop of a new local day resets the pair. Deliberately no Save() here —
-    /// a per-pop disk write would be the expensive half of a 5 XP grant; the counter rides out
-    /// with the next regular settings save, same as the XP it meters.
-    /// </summary>
-    private static int TakeFromAmbientBubbleBucket(int earnedXp)
-    {
-        var settings = App.Settings?.Current;
-        if (settings == null) return earnedXp;
-
-        var today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (!string.Equals(settings.AmbientBubbleXpDayKey, today, StringComparison.Ordinal))
-        {
-            settings.AmbientBubbleXpDayKey = today;
-            settings.AmbientBubbleXpPaidToday = 0;
-        }
-
-        var paidSoFar = Math.Max(0, settings.AmbientBubbleXpPaidToday);   // hand-edited negatives read as 0
-        var remaining = AmbientBubbleDailyXpCap - paidSoFar;
-        if (remaining <= 0) return 0;
-
-        var pay = Math.Min(earnedXp, remaining);
-        settings.AmbientBubbleXpPaidToday = paidSoFar + pay;
-        return pay;
-    }
+    private static int TakeFromAmbientBubbleBucket(int earnedXp) => AmbientBubbleXp.Take(App.Settings?.Current, earnedXp);
 
     // ======================= Trigger Bubbles =======================
     // Opt-in: a configurable share of ambient bubbles spawn as Chaos effect bubbles that fire
@@ -1254,7 +1212,7 @@ public partial class BubbleService : IDisposable
                     // (#476). 1.2x (~4s) still reads as a lingering wash on the calm dashboard.
                     Payload = new OverlayPayload("braindrain", braindrainOpacity: 0.30) { Strength = 60, DurationMult = 1.2 },
                     SizePx = 200,
-                    Tint = System.Windows.Media.Color.FromRgb(0x9A, 0x40, 0xFF),
+                    Tint = 0xFF9A40FFu,
                     Label = "GLITCH",
                     IsLive = false,
                     FuseMs = 0,
@@ -1269,8 +1227,7 @@ public partial class BubbleService : IDisposable
                     VariantId = BrainDrainBubble.VariantId,   // ships braindrain_melt.png
                     Payload = new BrainDrainMeltPayload(),
                     SizePx = 220,
-                    Tint = System.Windows.Media.Color.FromRgb(
-                        BrainDrainBubble.TintR, BrainDrainBubble.TintG, BrainDrainBubble.TintB),
+                    Tint = 0xFF000000u | ((uint)BrainDrainBubble.TintR << 16) | ((uint)BrainDrainBubble.TintG << 8) | BrainDrainBubble.TintB,
                     Label = "◍",
                     IsLive = false,
                     FuseMs = 0,
@@ -2743,7 +2700,7 @@ internal partial class Bubble
     // Bubbles v2 Spiral In (ambient only): ring around the screen centre, radius shrinking to a core.
     private readonly bool _spiralIn;
     private double _spiralCx, _spiralCy, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir;
-    private SpiralInPath.State _spiral;
+    private BubbleSpiralPath.State _spiral;
     private double _spiralFade = 1.0;                          // opacity multiplier over the last stretch of the spiral
     private double _screenBottom, _screenLeft, _screenRight;   // motion bounds (DIPs)
 
@@ -3238,7 +3195,7 @@ internal partial class Bubble
     {
         bool hasTint = _spec != null && !_hasVariantSprite;
         var tint = _spec != null
-            ? new SkiaSharp.SKColor(_spec.Tint.R, _spec.Tint.G, _spec.Tint.B)
+            ? new SkiaSharp.SKColor(_spec.Tint.Wpf().R, _spec.Tint.Wpf().G, _spec.Tint.Wpf().B)
             : new SkiaSharp.SKColor(0xE8, 0xE8, 0xF0);
 
         // Glow: the DropShadow that wins on the sprite (or the spotlight halo), resolved from flags.
@@ -3291,7 +3248,7 @@ internal partial class Bubble
             LabelFontDip = (float)Math.Max(14, _size * 0.30),
             HasShine = ChaosSkiaFxOverlay.Enabled && !_hasVariantSprite && _spec != null,
             IsEcho = _spec?.IsEcho == true,
-            EchoColor = _spec != null ? new SkiaSharp.SKColor(_spec.Tint.R, _spec.Tint.G, _spec.Tint.B, 110) : default,
+            EchoColor = _spec != null ? new SkiaSharp.SKColor(_spec.Tint.Wpf().R, _spec.Tint.Wpf().G, _spec.Tint.Wpf().B, 110) : default,
             HasFace = _bubbleFaceImg?.Source != null,
             TeaseInnerDip = (float)FaceDiameter,
             HasGlow = hasGlow,
@@ -3580,11 +3537,11 @@ internal partial class Bubble
             _spiralIn = true;
             _spiralCx = (area.X + area.Width / 2.0) / dpiScale;
             _spiralCy = (area.Y + area.Height / 2.0) / dpiScale;
-            _spiralR0 = SpiralInPath.StartRadius(Math.Min(area.Width, area.Height) / dpiScale);
-            _spiralRadial = _speed * SpiralInPath.RadialPerSpeed;
-            _spiralTurns = SpiralInPath.Turns(MotionFx.Level);
+            _spiralR0 = BubbleSpiralPath.StartRadius(Math.Min(area.Width, area.Height) / dpiScale);
+            _spiralRadial = _speed * BubbleSpiralPath.RadialPerSpeed;
+            _spiralTurns = BubbleSpiralPath.Turns(MotionFx.Level);
             _spiralDir = random.Next(2) == 0 ? 1 : -1;
-            _spiral = SpiralInPath.Start(_spiralR0, random.NextDouble() * Math.PI * 2);
+            _spiral = BubbleSpiralPath.Start(_spiralR0, random.NextDouble() * Math.PI * 2);
             _posX = _startX = _spiralCx + Math.Cos(_spiral.Angle) * _spiral.Radius - _size / 2.0;
             _posY = _spiralCy + Math.Sin(_spiral.Angle) * _spiral.Radius - _size / 2.0;
         }
@@ -4296,7 +4253,7 @@ internal partial class Bubble
                 // Reaching the core is an EXIT like floating off the top (miss, quiet Destroy):
                 // never a pop, so no sound, XP, achievement, haptic or lucky roll. A click
                 // before then pops it normally.
-                _spiral = SpiralInPath.Step(_spiral, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir, ts);
+                _spiral = BubbleSpiralPath.Step(_spiral, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir, ts);
                 _posX = _spiralCx + Math.Cos(_spiral.Angle) * _spiral.Radius - _size / 2.0;
                 _posY = _spiralCy + Math.Sin(_spiral.Angle) * _spiral.Radius - _size / 2.0;
                 _spiralFade = _spiral.Fade;
@@ -4906,7 +4863,7 @@ internal partial class Bubble
                 // Additive pop burst on the Skia FX layer, in this bubble's payload colour.
                 // A live snap reads as a bigger "release"; teases/brittles burst on their own paths.
                 if (ChaosSkiaFxOverlay.Enabled)
-                    ChaosSkiaFxOverlay.Burst(popPx, _spec.IsLive ? SnapColor : _spec.Tint, _spec.IsLive ? 1.3 : 1.0);
+                    ChaosSkiaFxOverlay.Burst(popPx, _spec.IsLive ? SnapColor : _spec.Tint.Wpf(), _spec.IsLive ? 1.3 : 1.0);
             }
             catch (Exception ex) { Diag.Swallowed(ex); }
             // Mimic prism: the shadow pop — the copied bubble ghosts out underneath the burst.
@@ -4925,7 +4882,7 @@ internal partial class Bubble
             if (_isDarter)
             {
                 _wasQuickCatch = _telegraphRemainingMs <= 0 && _darterActiveMs <= _spec.QuickWindowMs;
-                ShowChaosLabel("TIME SLOW", _spec.Tint);                                      // catch → fires the slow-mo power-up
+                ShowChaosLabel("TIME SLOW", _spec.Tint.Wpf());                                      // catch → fires the slow-mo power-up
                 _onDarterCaught?.Invoke(this);
             }
             else if (_isFreeze) { ShowChaosEffectLabel(); _onFreezeCaught?.Invoke(this); }   // good pickup → fires the freeze power-up
@@ -5125,7 +5082,7 @@ internal partial class Bubble
     private void ShowChaosEffectLabel()
     {
         if (_spec == null) return;
-        ShowChaosLabel(ChaosBubbleVariants.PopWordFor(_spec.VariantId), _spec.Tint);
+        ShowChaosLabel(ChaosBubbleVariants.PopWordFor(_spec.VariantId), _spec.Tint.Wpf());
     }
 
     /// <summary>Flash an explicit word + colour at this bubble's centre.</summary>
@@ -5163,7 +5120,7 @@ internal partial class Bubble
         // per-variant sprite is supplying its own art.
         if (!_hasVariantSprite)
         {
-            var t = _spec.Tint;
+            var t = _spec.Tint.Wpf();
             var tintBrush = new RadialGradientBrush(
                 Color.FromArgb(150, t.R, t.G, t.B),
                 Color.FromArgb(90, t.R, t.G, t.B))
@@ -5220,7 +5177,7 @@ internal partial class Bubble
         // The Echo: a doubled, ghosted outline — the second one is already in there.
         if (_spec.IsEcho)
         {
-            var gc = _spec.Tint;
+            var gc = _spec.Tint.Wpf();
             _grid.Children.Add(new System.Windows.Shapes.Ellipse
             {
                 Width = _size, Height = _size,
@@ -5326,7 +5283,7 @@ internal partial class Bubble
         // ring (animated down to lock-on in AnimateFrame). Kept within the window bounds.
         if (_spec.IsDarter)
         {
-            var tc = Color.FromRgb(_spec.Tint.R, _spec.Tint.G, _spec.Tint.B);
+            var tc = Color.FromRgb(_spec.Tint.Wpf().R, _spec.Tint.Wpf().G, _spec.Tint.Wpf().B);
             _bubbleImage.Effect = new DropShadowEffect { Color = tc, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.9 };
             _telegraphRing = new System.Windows.Shapes.Ellipse
             {
@@ -5425,7 +5382,7 @@ internal partial class Bubble
     {
         if (_spec?.Payload is not FlashPayload flash || _bubbleFaceImg?.Source == null) return;
         flash.ImagePath = _flashFacePath;
-        flash.OriginPx = CenterPx;
+        flash.OriginPx = (CenterPx.X, CenterPx.Y);
         flash.FaceDiameterPx = FaceDiameter * _dpiScale * _frothShown;
     }
 

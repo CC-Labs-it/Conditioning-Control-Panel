@@ -61,7 +61,12 @@ public class PresetCarryTests
             Assert.True(p != null && p.CanRead && p.CanWrite, name);
             var t = p!.PropertyType;
             Assert.True(t == typeof(bool) || t == typeof(int) || t == typeof(double) || t == typeof(string) || t.IsEnum, name + " " + t.Name);
-            // Not already in the fixed field list (two writers would fight).
+            // Only the legacy monitor field can overlap. Carried takes precedence.
+            if (name == nameof(AppSettings.DualMonitorEnabled))
+            {
+                Assert.Equal(typeof(bool?), typeof(Preset).GetProperty(name)?.PropertyType);
+                continue;
+            }
             Assert.Null(typeof(Preset).GetProperty(name));
         }
     }
@@ -127,6 +132,22 @@ public class PresetCarryTests
         AssertSame(new AppSettings(), live, PresetCarry.Looks);
         AssertSame(Changed(), live, PresetCarry.Screens);
         AssertSame(Changed(), live, PresetCarry.Modes);
+    }
+
+    [Fact]
+    public void Built_in_and_fieldless_presets_preserve_primary_only_and_saved_presets_restore_their_choice()
+    {
+        var live = new AppSettings { DualMonitorEnabled = false };
+        Preset.GetDefaultPresets().First(x => x.Id == "default-deep").ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
+        new Preset().ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
+        var saved = Preset.FromSettings(live, "primary");
+        new Preset { DualMonitorEnabled = true }.ApplyTo(live);
+        Assert.True(live.DualMonitorEnabled);
+        saved.DualMonitorEnabled = true;
+        saved.ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
     }
 
     [Fact]

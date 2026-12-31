@@ -102,8 +102,10 @@ public class HandBackSettingsTests
     [InlineData("PinkCommand.cs", "PinkFilterOpacity")]
     public void Ai_overlay_commands_go_through_the_rule(string file, string field)
     {
-        var src = CodeOnly(Source("Services", "Commands", file));
-        Assert.Contains("AiOverlayOpacity.ToWrite(", src);
+        // The port: the commands live in CCP.Core and the WPF head's surface does the write.
+        var core = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Services", "Commands", file));
+        Assert.Contains("AiOverlayOpacity.ToWrite(", CodeOnly(core));
+        var src = CodeOnly(Source("App.AiEffects.cs"));
         Assert.Contains($"if (opacity is int o) settings.{field} = o;", src);
         Assert.Equal(1, CountOf(src, $"settings.{field} ="));
     }

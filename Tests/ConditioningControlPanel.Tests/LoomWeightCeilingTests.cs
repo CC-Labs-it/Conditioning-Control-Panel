@@ -43,7 +43,7 @@ public class LoomWeightCeilingTests
     }
 
     private static string ReadLoomSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "ConditioningControlPanel", "Resources", "web", "dtrh" }
+        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "Assets", "web", "dtrh" }
             .Concat(parts).ToArray()));
 
     /// <summary>Pattern name -> weave size in bytes, as the shipped worker produces it.</summary>

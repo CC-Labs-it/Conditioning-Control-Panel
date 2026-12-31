@@ -211,17 +211,8 @@ public class BackRoomHypnoBridgeTests
         Assert.Equal("T:br_room_title", lex["br_room_title"]);
     }
 
-    private static string FindEnJson()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            foreach (var rel in new[] { Path.Combine("Localization", "Languages", "en.json"),
-                         Path.Combine("ConditioningControlPanel", "Localization", "Languages", "en.json") })
-            {
-                var p = Path.Combine(dir.FullName, rel);
-                if (File.Exists(p)) return p;
-            }
-        }
-        throw new FileNotFoundException("en.json");
-    }
+    // The catalogue moved to CCP.Core, which is a SIBLING of ConditioningControlPanel, so the
+    // parent walk above could never find it. SourceRoots probes every product root instead.
+    private static string FindEnJson() =>
+        Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
 }

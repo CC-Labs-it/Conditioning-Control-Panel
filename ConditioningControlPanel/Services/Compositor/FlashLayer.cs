@@ -222,7 +222,7 @@ public sealed class FlashLayer : BaseLayer
     // Shop looks worn by the Deck (frames, the spiral back, the turn shade): rules in CCP.Core DeckLooks / DeckSpiralBack.
     private readonly Super.Draw.DeckLookDraw _deckLook = new();
 
-    public FlashLayer(CompositorEngine engine) : base(engine) { }
+    public FlashLayer(CompositorEngine engine) : base(engine.Wake) { }
 
     public override int ZIndex => CompositorLayers.Flash;
 

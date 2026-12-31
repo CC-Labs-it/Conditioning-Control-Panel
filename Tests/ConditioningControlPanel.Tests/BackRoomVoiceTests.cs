@@ -103,7 +103,8 @@ public class BackRoomVoiceTests
     {
         // Every shipped voice entry must resolve to a bundled clip.
         var repo = FindRepoRoot();
-        var shipped = Path.Combine(repo, "ConditioningControlPanel", "Resources", "Audio", "backroom", "words", "words.json");
+        // Shared bytes live in the repo-root /Assets tree; the head links them back under Resources\.
+        var shipped = Path.Combine(repo, "Assets", "Audio", "backroom", "words", "words.json");
         Assert.True(File.Exists(shipped), "words.json is missing from " + shipped);
         var doc = JObject.Parse(File.ReadAllText(shipped));
         Assert.Equal(1, (int)doc["version"]!);

@@ -10,6 +10,7 @@ using Xunit;
 
 namespace ConditioningControlPanel.Tests;
 
+[Collection(CompanionWpfRenderCollection.Name)]
 public sealed class SparkleFlightTests
 {
     [Theory]
@@ -64,7 +65,7 @@ public sealed class SparkleFlightTests
     [Fact]
     public void TheBellsAreRenderedQuietClips()
     {
-        var dir = Path.Combine(AppDir(), "Resources", "sounds", "sparkles");
+        var dir = Path.Combine(AppDir(), "..", "Assets", "sounds", "sparkles");
         double Peak(string name)
         {
             var bytes = File.ReadAllBytes(Path.Combine(dir, name + ".wav"));
@@ -89,7 +90,7 @@ public sealed class SparkleFlightTests
     public void A_still_of_the_flight_renders()
     {
         var dump = Environment.GetEnvironmentVariable("CCP_FLY_DUMP");
-        var starFile = Path.Combine(AppDir(), "Resources", "features", "sparkle_star.png");
+        var starFile = Path.Combine(AppDir(), "..", "Assets", "features", "sparkle_star.png");
         WpfRenderHarness.OnStaThread(() =>
         {
             var star = new BitmapImage(new Uri(starFile));

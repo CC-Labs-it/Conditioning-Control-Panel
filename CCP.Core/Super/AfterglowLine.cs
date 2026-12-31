@@ -21,6 +21,11 @@ public sealed class AfterglowLine
     public const double FinaleRise = 0.5, FinaleHold = 1.2, FinaleSink = 1.1;
     /// <summary>A line nobody adds to for this long fades away instead of waiting forever.</summary>
     public const double StaleSeconds = 180;
+    /// <summary>A part line, fewer ghosts than <see cref="Words"/>, that nobody adds to for this long fades away, so a
+    /// few words never sit on the screen waiting for the rest (preview bug 26, owner 2026-12-13 "Fade a part line").</summary>
+    public const double PartLineSeconds = 20;
+    /// <summary>How long a waiting line takes to fade out before it clears, as built (<see cref="FadeOut"/>).</summary>
+    public const double FadeOutSeconds = 1.5;
     /// <summary>Longest text one ghost keeps.</summary>
     public const int MaxChars = 28;
 
@@ -35,6 +40,9 @@ public sealed class AfterglowLine
     public double HoldSeconds { get => _hold; set => _hold = double.IsNaN(value) ? FinaleHold : Math.Clamp(value, 0, 60); }
     /// <summary>How visible a resting ghost is, 0..1.</summary>
     public double Ghost { get => _ghost; set => _ghost = double.IsNaN(value) ? GhostAlpha : Math.Clamp(value, 0, 1); }
+    private double _fadeOut = FadeOutSeconds;
+    /// <summary>The fade a waiting line leaves with, seconds; <see cref="AfterglowLineRules.Apply"/> asks Gentle visuals for it.</summary>
+    public double FadeOut { get => _fadeOut; set => _fadeOut = double.IsNaN(value) ? FadeOutSeconds : Math.Clamp(value, 0.25, 10); }
 
     public int Count => _ghosts.Count;
     public string TextAt(int i) => _ghosts[i].Text;
@@ -46,9 +54,13 @@ public sealed class AfterglowLine
         {
             if (InFinale) return true;
             foreach (var g in _ghosts) if (g.Age < RiseSeconds + TravelSeconds) return true;
-            return _idle > StaleSeconds - 2 && _ghosts.Count > 0;
+            return _idle > Expiry - _fadeOut && _ghosts.Count > 0;
         }
     }
+
+    /// <summary>Seconds without a new word before a waiting line has faded and clears: a part line goes after
+    /// <see cref="PartLineSeconds"/>, anything else keeps the <see cref="StaleSeconds"/> rule.</summary>
+    private double Expiry => _ghosts.Count < _words ? PartLineSeconds : StaleSeconds;
 
     /// <summary>A subliminal was shown. False when the line cannot take it (full, in its finale, or empty text).</summary>
     public bool Add(string? text)
@@ -74,7 +86,7 @@ public sealed class AfterglowLine
             return null;
         }
         _idle += dt;
-        if (_idle >= StaleSeconds) { Clear(); return null; }
+        if (_idle >= Expiry) { Clear(); return null; }
         if (_ghosts.Count >= _words && _ghosts[^1].Age >= RiseSeconds + TravelSeconds)
         {
             _finale = 0;
@@ -124,7 +136,8 @@ public sealed class AfterglowLine
         if (InFinale) return (_ghost + (1 - _ghost) * FinaleGlowIn) * (1 - FinaleSinkOut);
         if (age < RiseSeconds) return 0.9 * age / RiseSeconds;
         double a = 0.9 + (_ghost - 0.9) * Travel(i);
-        if (_idle > StaleSeconds - 2) a *= Math.Clamp((StaleSeconds - _idle) / 2, 0, 1);
+        double left = Expiry - _idle;
+        if (left < _fadeOut) a *= Math.Clamp(left / _fadeOut, 0, 1);
         return a;
     }
 

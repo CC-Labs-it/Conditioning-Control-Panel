@@ -36,7 +36,7 @@ public class ChasterTabRenderTests
     [Fact]
     public void Every_row_maps_to_a_scene_the_trailers_page_defines_and_the_page_can_mount_one()
     {
-        var page = System.IO.Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "chaster", "trailers.html");
+        var page = System.IO.Path.Combine(RepoRoot(), "Assets", "web", "chaster", "trailers.html");
         Assert.True(File.Exists(page), "trailers.html is missing");
         var html = File.ReadAllText(page);
         Assert.Contains("window.__mount", html);
@@ -202,7 +202,7 @@ public class ChasterTabRenderTests
     [Fact]
     public void Every_row_with_a_picture_points_at_a_png_that_ships()
     {
-        var resources = System.IO.Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources");
+        var resources = System.IO.Path.Combine(RepoRoot(), "Assets");
         foreach (var id in TabMenuCopy.ArtIds)
         {
             var art = TabMenuCopy.ArtFor(id)!;
@@ -459,7 +459,7 @@ public class ChasterTabRenderTests
     {
         var langs = new[] { "en", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "zh-CN" }
             .Select(lang => Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(System.IO.Path.Combine(
-                RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", lang + ".json"))))
+                SourceRoots.LanguagesDirectory, lang + ".json"))))
             .ToList();
         var words = langs.SelectMany(json => new[] { "chaster_tag_unpaid", "chaster_tag_clear", "chaster_tag_credit" }
             .Select(k => (string)json[k]!)).ToList();
@@ -677,7 +677,7 @@ public class ChasterTabRenderTests
         // time ON, tells the player the opposite of its stamp. Tester ticket 2026-09-30:
         // "Resisted the red" (-1:00) played the pop scene and flashed a red +figure; idle_day and
         // dailies_left (costs) played the session and quest scenes, which end in mint.
-        var html = File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "chaster", "trailers.html"));
+        var html = File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "Assets", "web", "chaster", "trailers.html"));
         foreach (var price in TabPrices.All)
         {
             if (!TabMenuCopy.HasFixedFigure(price.Id) || price.Seconds == 0) continue;

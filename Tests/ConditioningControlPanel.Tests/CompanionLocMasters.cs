@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -80,20 +80,9 @@ internal static class CompanionLocMasters
             English.Where(kv => kv.Key.StartsWith("companion_", StringComparison.Ordinal))
                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal));
 
-    private static string FindLanguagesDirectory()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "ConditioningControlPanel",
-                                         "Localization", "Languages");
-            if (File.Exists(Path.Combine(candidate, "en.json"))) return candidate;
-            dir = dir.Parent;
-        }
-        throw new DirectoryNotFoundException(
-            "Could not locate ConditioningControlPanel/Localization/Languages walking up from " +
-            AppContext.BaseDirectory);
-    }
+    // Was a hand-rolled walk-up pinned to ConditioningControlPanel/. SourceRoots probes every
+    // product root, so the catalogue's move to CCP.Core needs no edit here.
+    private static string FindLanguagesDirectory() => SourceRoots.LanguagesDirectory;
 }
 
 /// <summary>
@@ -112,9 +101,24 @@ internal static class CompanionLocMasters
 /// </summary>
 internal static class TestLocalizationBootstrap
 {
+    /// <summary>This process's own fresh profile. Always set, never inherited from the environment,
+    /// so a test that deletes under it can never reach a developer's exported CCP_USERDATA_DIR.</summary>
+    internal static string? SandboxDir { get; private set; }
+
     [ModuleInitializer]
     internal static void UseEnglish()
     {
+        // Sandbox the profile first: CorePaths.UserData is cached on first read, and the
+        // localization call below is the first reader.
+        var sandbox = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-wpf-tests-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", sandbox);
+        SandboxDir = sandbox;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { if (System.IO.Directory.Exists(sandbox)) System.IO.Directory.Delete(sandbox, recursive: true); }
+            catch { /* best effort: a locked file must not fail the host */ }
+        };
+
         try
         {
             LocalizationManager.Instance.Initialize("en");

@@ -69,7 +69,7 @@ inside the `.ccpmod` (all art and audio sit under `resources/`).
 | **Achievement art** | Achievements | One badge per achievement in the Trophy Case | `resources/achievements/<file>.png` | Square PNG, 128x128 recommended |
 | **Feature art** | Features | Icons for the feature tiles (Flash, Videos, Subliminals, Bubbles...) | `resources/features/<name>.png` | Square PNG, transparent background |
 | **Skill art** | Skills | One icon per skill tree node | `resources/skills/<name>.png` | Square PNG |
-| UI assets | UI Assets | Floating bubble, avatar tube (and alt), spiral overlay, logo | `resources/bubble.png`, `tube.png`, `tube2.png`, `spiral.gif`, `logo.png` | PNG (the spiral is a GIF) |
+| UI assets | UI Assets | Floating bubble, avatar tube (and alt), spiral overlay, logo | `resources/bubble.png`, `tube.png`, `tube2.png` (optional `tube_front.png`, `tube2_front.png`: the part drawn in front of the companion), `spiral.gif`, `logo.png` | PNG (the spiral is a GIF) |
 | Bubble size | Advanced | Size multiplier for your `bubble.png` | `bubbleScale` | 0.5 to 1.5 (e.g. 0.85) |
 | UI Art | UI Art | Nav rail doors, Play wall heroes, vault and dashboard tiles, session and intake cards, with a Frame tool per slot | `resources/nav/...`, `resources/features/...`, `artFraming` | See [section 7](#7-art-overrides) |
 | Sounds | Audio | 8 giggles, 3 bubble pops, 3 lucky chimes | `resources/sounds/giggle1.wav`...`giggle8.wav`, `sounds/bubbles/Pop.wav`, `Pop2.wav`, `Pop3.wav`, `sounds/chime1.mp3`...`chime3.mp3` | Same format as the slot's file name |

@@ -101,11 +101,11 @@ public sealed class SparklesLedgerTests
         Pins("Services/Progression/AchievementService.cs", "SparkleSource.BubbleMilestone");
         Pins("Services/Sparkles/SparklesClaimService.cs", "SparkleSource.Place");
         Pins("Services/BackRoom/BackRoomHostService.cs", "SparkleSource.BackRoom");
-        Pins("Services/Stakes/StakeSettlement.cs", "SparkleSource.Stake");
+        Pins("Services/Stakes/StakeAppHooks.cs", "SparkleSource.Stake");   // port: the settlement is Core, its books are the head's
         Pins("Services/PrizeCounter/PrizeCounterHostService.cs", "SparkleSource.CounterBuy");
         Pins("App.xaml.cs", "SparkleSource.CounterBuy");
         Pins("Services/Settings/ProfileSyncService.cs", "SparkleSource.Synced", "SparkleSource.SkillTree");
-        Pins("MainWindow/MainWindow.Login.cs", "SparkleSource.Reset");
+        Pins("../CCP.Core/Services/Account/ProgressionClear.cs", "SparkleSource.Reset");   // port: MainWindow.Login calls ProgressionClear
     }
 
     private static string RepoRoot()

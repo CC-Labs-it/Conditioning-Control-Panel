@@ -1,7 +1,7 @@
 // One-shot utility that synthesizes the four bundled Awareness Engine preset
 // sound effects using NAudio. Run once during implementation; the resulting
 // .wav files are committed under
-//   ConditioningControlPanel/Resources/AwarenessPresets/audio/
+//   Assets/AwarenessPresets/audio/
 // and loaded at runtime via KeywordTriggerService.ResolveAudioPath.
 //
 // Usage:
@@ -24,8 +24,11 @@ internal static class Program
     // pick it up without any project file changes.
     private static readonly string OutputDir = Path.Combine(
         AppContext.BaseDirectory,
+        // Six levels: bin/<cfg>/<tfm> then GenerateAwarenessSounds/tools/ConditioningControlPanel,
+        // which is the repo root. main's sixth level came from the tool moving under
+        // ConditioningControlPanel/tools; the tail is the shared /Assets root this port uses.
         "..", "..", "..", "..", "..", "..",
-        "ConditioningControlPanel", "Resources", "AwarenessPresets", "audio");
+        "Assets", "AwarenessPresets", "audio");
 
     public static int Main()
     {

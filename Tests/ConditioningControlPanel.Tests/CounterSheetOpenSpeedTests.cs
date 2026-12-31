@@ -57,7 +57,7 @@ public class CounterSheetOpenSpeedTests
         Assert.Contains("{\\\"type\\\":\\\"reset\\\"}", view);
         Assert.Contains("IsReputationCheckingRequired = false", view);
         Assert.Contains("warm: false", game);
-        var html = Read("ConditioningControlPanel", "Resources", "web", "prizecounter", "sheet.html");
+        var html = Read("Assets", "web", "prizecounter", "sheet.html");
         Assert.Contains("runSheet(", html);
     }
 

@@ -158,7 +158,7 @@ internal sealed class LookCacheFile
 /// <c>unavailable</c>) leaves everything as it is, logs one line and stays quiet for <see cref="OffBackoff"/>.</para>
 /// <para>Signed out = free only: nothing is read, worn or sent.</para>
 /// </summary>
-public sealed class AccountLookStore : ILookStore
+public sealed class AccountLookStore : ILookStore, PrizeCounter.IShopLookSink
 {
     public const string FileName = "looks-equip.json";
     public const string EquipPath = "/v2/equip";
@@ -392,7 +392,7 @@ public sealed class AccountLookStore : ILookStore
     /// taken from the answer, the rest stays as picked here, the body's <c>equip</c> is rewritten to match (so the sheet
     /// shows what the Studio shows) and the push goes up. Never throws.
     /// </summary>
-    internal void FromCounter(string account, JObject body, string? wroteSlot)
+    public void FromCounter(string account, JObject body, string? wroteSlot)
     {
         try
         {
@@ -404,7 +404,7 @@ public sealed class AccountLookStore : ILookStore
     }
 
     /// <summary>A counter refusal: <c>unavailable</c> from the equip route means the server does not sell looks yet.</summary>
-    internal void CounterRefused(string op, string? reason)
+    public void CounterRefused(string op, string? reason)
     {
         if (op == PrizeCounter.PrizeCounterRelay.OpEquip && reason == "unavailable") NoteOff("the counter's equip answered unavailable");
     }

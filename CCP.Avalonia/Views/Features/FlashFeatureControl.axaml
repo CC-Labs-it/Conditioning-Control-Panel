@@ -1,0 +1,327 @@
+<!-- PORTED from ConditioningControlPanel/Features/FlashFeatureControl.xaml (7.4.5, Readable Rows).
+     Order, every x:Name and every loc key are preserved; the layout is this head's own since 2026-12-24
+     (the roomy page below). Deviations, all forced by real WPF/Avalonia differences:
+       Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
+       Style="{StaticResource OptionRow}" -> MinHeight="46" (the WPF style's only setter)
+       ToolTip="..."                     ->  ToolTip.Tip="..."
+       helpers:EmojiTextBlock            ->  TextBlock
+       {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
+       LinearGradientBrush "0,0"/"1,0"   ->  "0%,0%"/"100%,0%"
+       ImageBrush HeroArtBrush           ->  named Border painted by ModArt.BindFeaturePlates
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
+       feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
+       all event handlers                ->  wired in code-behind (porting convention)
+     The hero pill holds Enable alone, as WPF (no manual trigger on this card; 2026-12-09, owner 1 to 1). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
+             xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.FlashFeatureControl"
+             rows:RowHue.TintSliders="True">
+
+    <!-- Roomy page (owner 2026-12-24, the sample for the other Studio pages): the options scroll on the left in two
+         columns, a quarter bigger; the title card and a landscape preview stand still on the right. The root stays a
+         Panel: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0, which RoomyPage draws as a
+         strip across the top. All of it is Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
+
+        <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="flash" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:StrBare section_flash_images}" ToolTip.Tip="{loc:Str tooltip_flash_enable}"/>
+
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+            <StackPanel>
+                <!-- ONE dense card: the dials, then the switches. Every description that used to sit
+                     under its control now lives on the row's ToolTip. -->
+                <Border Theme="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                Background="{StaticResource SectionHueStudioBrush}"/>
+                        <StackPanel Margin="14,6,12,8">
+
+                            <feat:OptionSection Key="flash.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}">
+                                <rows:RowLabel Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderFrequency"/>
+                                            <Binding Path="Maximum" ElementName="SliderFrequency"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
+                                <Slider x:Name="SliderFrequency" feat:OptionSection.Setting="FlashFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="10"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtFrequency" Text="10" Unit="{loc:Str row_unit_an_hour}"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}">
+                                <rows:RowLabel Text="{loc:Str setting_images}" Emblem="Many" Subject="Image"
+                                               Value="{Binding #SliderImages.Value}"/>
+                                <Slider x:Name="SliderImages" feat:OptionSection.Setting="SimultaneousImages" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="5"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtImages" Text="5" Unit="{loc:Str row_unit_each_time}"/>
+                            </rows:RowCell>
+
+                            <!-- #658: images per flash as a range. The switch reveals the floor; the
+                                 Images slider above is the ceiling. Same shape as the lock card pair. -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_random_images}">
+                                <rows:RowLabel Text="{loc:Str setting_flash_random_images}" Emblem="Random"
+                                               IsOn="{Binding #ChkRandomImages.IsChecked}"/>
+                                <CheckBox x:Name="ChkRandomImages" sessionLock:SessionLock.Owned="True"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell x:Name="RowImagesMin" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_flash_fewest_images}">
+                                <rows:RowLabel Text="{loc:Str setting_flash_fewest_images}" Emblem="Many" Subject="Image"
+                                               Value="{Binding #SliderImagesMin.Value}"/>
+                                <Slider x:Name="SliderImagesMin" feat:OptionSection.Setting="SimultaneousImagesMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="1"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtImagesMin" Text="1" Unit="{loc:Str row_unit_at_least}"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}">
+                                <rows:RowLabel Text="{loc:Str setting_max_on_screen}" Emblem="Most"
+                                               Value="{Binding #SliderMaxOnScreen.Value}"/>
+                                <Slider x:Name="SliderMaxOnScreen" feat:OptionSection.Setting="HydraLimit" Minimum="2" Maximum="20" Value="20"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtMaxOnScreen" Text="20" Unit="{loc:Str row_unit_at_once}"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+
+                            <feat:OptionSection Key="flash.clicking" Title="{loc:Str studio_section_clicking}" Theme="Interaction">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_clicking_an_image_dismisses_it_w}">
+                                <rows:RowLabel Text="{loc:Str setting_click}" Emblem="Click"
+                                               IsOn="{Binding #ChkClickable.IsChecked}"/>
+                                <CheckBox x:Name="ChkClickable"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <!-- Stay until popped (FlashStayUntilPopped). Needs clicking on, so it greys out with it. -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_stay_until_popped}"
+                                  IsEnabled="{Binding #ChkClickable.IsChecked}">
+                                <rows:RowLabel Text="{loc:Str setting_flash_stay_until_popped}" Emblem="Stay"
+                                               IsOn="{Binding #ChkStayUntilPopped.IsChecked}"/>
+                                <CheckBox x:Name="ChkStayUntilPopped"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <!-- Leave animation (FlashExitStyle): how a clicked flash goes. Rows built in code. -->
+                            <StackPanel>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_exit}"
+                                  IsEnabled="{Binding #ChkClickable.IsChecked}">
+                                <rows:RowLabel Text="{loc:Str setting_flash_exit}" Emblem="After"/>
+                                <ComboBox x:Name="CmbExit" feat:OptionSection.Setting="FlashExitStyle" Width="96"
+                                          VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
+                            </rows:RowCell>
+                            <!-- #1386: while an owned Shatter is on it decides the leave, so the picker greys out. -->
+                            <TextBlock x:Name="TxtExitShatterNote" Text="{loc:Str flash_exit_shatter_note}" IsVisible="False"
+                                       FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"
+                                       Margin="44,-2,0,6"/>
+                            </StackPanel>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_hydra_mode_clicking_an_image_spawns_two_more}">
+                                <rows:RowLabel Text="{loc:StrBare setting_hydra}" Emblem="Splits" Subject="Image"
+                                               IsOn="{Binding #ChkCorruption.IsChecked}"/>
+                                <CheckBox x:Name="ChkCorruption"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_linked_hydra_spawns_share_the_parent_flash_ti}">
+                                <rows:RowLabel Text="{loc:StrBare setting_linked}" Emblem="Link"
+                                               IsOn="{Binding #ChkHydraLinked.IsChecked}"/>
+                                <CheckBox x:Name="ChkHydraLinked"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+
+                            <feat:OptionSection Key="flash.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_toggle_the_pink_sparkle_glow_effect_on_flash}">
+                                <rows:RowLabel Text="{loc:StrBare setting_glow}" Emblem="Glow"
+                                               IsOn="{Binding #ChkGlow.IsChecked}"/>
+                                <CheckBox x:Name="ChkGlow"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <!-- Solid mode: shared-host renderer, mirrors the Bubble Pop toggle -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_flash_solid_mode}">
+                                <rows:RowLabel Text="{loc:Str setting_flash_solid_mode}" Emblem="Solid"
+                                               IsOn="{Binding #ChkSolidMode.IsChecked}"/>
+                                <CheckBox x:Name="ChkSolidMode"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <!-- Avoid Screen Center (#770, re-homed for #859). Range stays 5-60 to match
+                                 AppSettings.FlashCenterExclusionPercent's own clamp. -->
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_keep_flash_images_out_of_a_square_in_the_midd}">
+                                <rows:RowLabel Text="{loc:Str setting_avoid_screen_center}" Emblem="Keepout"
+                                               IsOn="{Binding #ChkFlashAvoidCenter.IsChecked}"/>
+                                <CheckBox x:Name="ChkFlashAvoidCenter"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_center_zone}">
+                                <rows:RowLabel Text="{loc:Str setting_center_zone}" Emblem="Keepout"/>
+                                <Slider x:Name="SliderCenterExclusion" feat:OptionSection.Setting="FlashCenterExclusionPercent" Minimum="5" Maximum="60" Value="25"
+                                        IsEnabled="{Binding #ChkFlashAvoidCenter.IsChecked}"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtCenterExclusion" Text="25%"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+
+                            <!-- Flashes v2 (Back Room prizes). Collapsed while nothing v2 is owned; ownership
+                                 is PrizeOwnership's word, never a setting; the Get it row keeps it open while
+                                 nothing is owned. Owned prizes expose motion, rounded corners, draggable and
+                                 Shatter (WPF order). -->
+                            <Border x:Name="BoxFlashV2" IsVisible="False" Margin="0,10,0,2"
+                                    CornerRadius="10" Padding="9,8,8,6" BorderThickness="1"
+                                    Background="#14FFE08A" BorderBrush="#33FFE08A"
+                                    ToolTip.Tip="{loc:Str tooltip_flash_v2}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <Border Padding="6,2,7,3" CornerRadius="7" Background="#D91A1A2E"
+                                                BorderBrush="#FFE08A" BorderThickness="1"
+                                                VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <TextBlock Text="{loc:Str badge_extra}" FontSize="9" FontWeight="Bold"
+                                                       Foreground="#FFE08A"/>
+                                        </Border>
+                                        <TextBlock Text="{loc:Str section_flash_v2}" Margin="8,0,0,0" FontSize="12"
+                                                   FontWeight="SemiBold" Foreground="#FFE08A" Opacity="0.92"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+
+                                    <rows:RowColumns>
+                                    <!-- WPF RowGetFlashesV2: the standalone way in; hides itself once the prize lands. -->
+                                    <ctl:V2GetItRow x:Name="RowGetFlashesV2" rows:RowColumns.Wide="True"/>
+
+                                    <rows:RowCell x:Name="RowMotion" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_flash_motion}">
+                                        <rows:RowLabel Text="{loc:Str setting_flash_motion}" Emblem="Motion"/>
+                                        <ComboBox x:Name="CmbMotion" feat:OptionSection.Setting="FlashMotionStyle" Width="96"
+                                                  VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
+                                    </rows:RowCell>
+
+                                    <!-- #1265: Drift and Bounce speed. Shown only while Drift and Bounce is
+                                         owned and picked (or Mix); see UpdateDriftSpeedRow. -->
+                                    <rows:RowCell x:Name="RowDriftSpeed" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_flash_drift_speed}">
+                                        <rows:RowLabel Text="{loc:Str setting_flash_drift_speed}" Emblem="Fast"/>
+                                        <Slider x:Name="SliderDriftSpeed" feat:OptionSection.Setting="FlashDriftSpeed" Minimum="0.25" Maximum="3" Value="1"
+                                                TickFrequency="0.25" IsSnapToTickEnabled="True"
+                                                VerticalAlignment="Center"/>
+                                        <rows:RowValue Inline="True" x:Name="TxtDriftSpeed" Text="1x"/>
+                                    </rows:RowCell>
+
+                                    <!-- Rounded corners (wave 2). Rides the motion grants, like the picker above it. -->
+                                    <rows:RowCell x:Name="RowRoundedCorners" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_flash_rounded_corners}">
+                                        <rows:RowLabel Text="{loc:Str setting_flash_rounded_corners}" Emblem="Corners"
+                                                       IsOn="{Binding #ChkFlashRoundedCorners.IsChecked}"/>
+                                        <CheckBox x:Name="ChkFlashRoundedCorners"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </rows:RowCell>
+
+                                    <!-- Draggable GIFs (wave 2). Same motion grants as rounded corners. -->
+                                    <rows:RowCell x:Name="RowDraggable" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_flash_draggable}">
+                                        <rows:RowLabel Text="{loc:Str setting_flash_draggable}" Emblem="Drag"
+                                                       IsOn="{Binding #ChkFlashDraggable.IsChecked}"/>
+                                        <CheckBox x:Name="ChkFlashDraggable"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </rows:RowCell>
+
+                                    <!-- Shatter (wave 2). Same motion grants again; on by default; compositor only. -->
+                                    <rows:RowCell x:Name="RowShatter" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_flash_shatter}">
+                                        <rows:RowLabel Text="{loc:Str setting_flash_shatter}" Emblem="Shatter"
+                                                       IsOn="{Binding #ChkFlashShatter.IsChecked}"/>
+                                        <CheckBox x:Name="ChkFlashShatter"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </rows:RowCell>
+
+                                    <!-- Jackpot Remix (Back Room prize fx.jackpot_remix). Shown only while the prize is owned. -->
+                                    <rows:RowCell x:Name="RowJackpotRemix" Theme="{StaticResource OptionRow}" Background="Transparent" IsVisible="False"
+                                          ToolTip.Tip="{loc:Str tooltip_jackpot_remix}">
+                                        <rows:RowLabel Text="{loc:Str setting_jackpot_remix}" Emblem="Jackpot"
+                                                       IsOn="{Binding #ChkJackpotRemix.IsChecked}"/>
+                                        <CheckBox x:Name="ChkJackpotRemix"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </rows:RowCell>
+                                    </rows:RowColumns>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Gaze interaction (Phase 3). Its own card: a distinct capability with its own
+                     hardware prerequisite. Placeholder copy; voice-pass at ship. -->
+                <Border Theme="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                Background="{StaticResource SectionHueStudioBrush}"/>
+                        <StackPanel Margin="14,6,12,8">
+
+                            <feat:OptionSection Key="flash.gaze" Title="{loc:Str label_gaze_interaction}" Theme="Interaction" DefaultOpen="False">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_pop}">
+                                <rows:RowLabel Text="{loc:Str setting_stare_to_pop}" Emblem="Eye"
+                                               IsOn="{Binding #ChkFlashGazePop.IsChecked}"/>
+                                <CheckBox x:Name="ChkFlashGazePop"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_keep}">
+                                <rows:RowLabel Text="{loc:Str setting_stare_to_keep}" Emblem="Eye"
+                                               IsOn="{Binding #ChkFlashGazeLinger.IsChecked}"/>
+                                <CheckBox x:Name="ChkFlashGazeLinger"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell Theme="{StaticResource OptionRow}">
+                                <rows:RowLabel Text="{loc:Str setting_linger_boost}" Emblem="Long"/>
+                                <Slider x:Name="SliderFlashLingerMs" feat:OptionSection.Setting="FlashGazeLingerExtensionMs" Minimum="500" Maximum="5000" Value="1500"
+                                        TickFrequency="250" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtFlashLingerMs" Text="1500 ms"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                <super:SuperBox x:Name="SuperBoxMain" Kind="FlickerDeck"/>
+            </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
+
+        <!-- LIVE PREVIEW (owner 2026-11-24; landscape and never scrolling since 2026-12-24): a small whole desktop where
+             Flash Images plays with fake pictures. It reaches down to the end of the options, and the windows,
+             icons and pictures keep their proportions (RoomyPreview). The mod art is not painted here. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="flash" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
+
+    </rows:RoomyPage>
+</UserControl>

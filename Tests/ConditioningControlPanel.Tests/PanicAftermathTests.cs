@@ -27,7 +27,10 @@ public class PanicAftermathTests
         Assert.False(PanicAftermath.IsQuiet(Panic + 300_000, until));
         Assert.False(PanicAftermath.IsQuiet(Panic, 0));                 // never armed
 
-        var src = Source("Services", "Safety", "PanicAftermath.cs");
+        // In Core since the 7.2 port: one quiet for both heads.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Services", "Safety", "PanicAftermath.cs"));
+        Assert.False(File.Exists(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services", "Safety", "PanicAftermath.cs")),
+            "a second PanicAftermath in the WPF head would split the quiet in two");
         Assert.Contains("Environment.TickCount64", src);
         Assert.DoesNotContain("UtcNow", src);
     }
@@ -103,13 +106,12 @@ public class PanicAftermathTests
         Assert.Contains("Services.Safety.PanicAftermath.EndQuiet();",
             Body(Source("MainWindow", "MainWindow.Presets.cs"), "private void BtnPauseSession_Click("));
 
-        var root = Path.Combine(RepoRoot(), "ConditioningControlPanel");
+        // Every product root (SourceRoots): PanicAftermath itself lives in CCP.Core since the split.
         var found = new System.Collections.Generic.SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in SourceRoots.EnumerateProductSources("*.cs"))
         {
-            var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (rel.StartsWith("bin/", StringComparison.Ordinal) || rel.StartsWith("obj/", StringComparison.Ordinal)
-                || rel == "Services/Safety/PanicAftermath.cs") continue;
+            var rel = SourceRoots.Relative(file);
+            if (rel == "CCP.Core/Services/Safety/PanicAftermath.cs") continue;
             var text = File.ReadAllText(file);
             for (int at = text.IndexOf("PanicAftermath.EndQuiet()", StringComparison.Ordinal); at >= 0;
                  at = text.IndexOf("PanicAftermath.EndQuiet()", at + 1, StringComparison.Ordinal))
@@ -119,8 +121,11 @@ public class PanicAftermathTests
         }
         Assert.Equal(new System.Collections.Generic.SortedDictionary<string, int>(StringComparer.Ordinal)
         {
-            ["MainWindow/MainWindow.Presets.cs"] = 1,     // the user's Resume with the engine on
-            ["MainWindow/MainWindow.StartStop.cs"] = 1,   // StartEngineFromUser
+            ["CCP.Avalonia/Views/Windows/MainShellWindow.ProgramsTab.cs"] = 1,    // Avalonia "Start today's session" (WPF ProgramsTab.cs:2214)
+            ["CCP.Avalonia/Views/Windows/MainShellWindow.SessionRun.cs"] = 2,     // Avalonia: the user's Resume (WPF BtnPauseSession_Click), and the user's confirmed session start with the engine off and no controller holding START (WPF Presets.cs:1636 -> BtnStart_Click -> StartEngineFromUser)
+            ["CCP.Avalonia/Views/Windows/MainShellWindow.StartStop.cs"] = 1,      // Avalonia StartEngineFromUser
+            ["ConditioningControlPanel/MainWindow/MainWindow.Presets.cs"] = 1,     // the user's Resume with the engine on
+            ["ConditioningControlPanel/MainWindow/MainWindow.StartStop.cs"] = 1,   // StartEngineFromUser
         }, found);
     }
 
@@ -297,14 +302,8 @@ public class PanicAftermathTests
 
     // ---- helpers ----------------------------------------------------------------------------------
 
-    private static string Source(params string[] parts)
-    {
-        var all = new string[parts.Length + 2];
-        all[0] = RepoRoot();
-        all[1] = "ConditioningControlPanel";
-        Array.Copy(parts, 0, all, 2, parts.Length);
-        return File.ReadAllText(Path.Combine(all));
-    }
+    // Every product root: PanicAftermath itself lives in CCP.Core since the split.
+    private static string Source(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     /// <summary>The text of one method: from its signature to the brace that closes it.</summary>
     private static string Body(string source, string signature)

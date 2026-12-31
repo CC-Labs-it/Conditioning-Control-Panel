@@ -20,7 +20,10 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public class SubliminalService : IDisposable
     {
-        private readonly DispatcherTimer _timer;
+        // The Core card layer (ccp-bugs #1493) loads the bundled Fredoka through the head.
+        static SubliminalService() =>
+            Compositor.SubliminalLayer.BundledFaceStream ??= ConditioningControlPanel.Helpers.FontPickerHelper.BundledFaceStream;
+
         private readonly Random _random = new();
 
         // KEEP-ALIVE windows, one per screen: a subliminal "show" swaps the text content and
@@ -68,7 +71,9 @@ namespace ConditioningControlPanel.Services
         // The whisper device itself is owned by AudioService — this is only the stop handle.
         private AudioPlaybackHandle? _audioHandle;
 
-        private bool _isRunning;
+        // One truth for "is the ambient scheduler armed", and it is Core's - SetEnabled can now
+        // start/stop it without passing through this class at all.
+        private bool _isRunning => CoreSubliminal.IsRunning;
         private bool _oneShotActive; // Allow one-shot display when service not running (remote control)
 
         // #1045 - the same generation scheme FlashService uses. A point-fired subliminal carries the
@@ -85,7 +90,7 @@ namespace ConditioningControlPanel.Services
         private bool _disposed;
         private int _subliminalCount;
 
-        public bool IsRunning => _isRunning;
+        public bool IsRunning => CoreSubliminal.IsRunning;
 
         /// <summary>
         /// Fired when a subliminal is displayed
@@ -103,39 +108,50 @@ namespace ConditioningControlPanel.Services
             {
                 App.Logger?.Warning("SubliminalService: could not create {Path} - {Error}", _audioPath, ex.Message);
             }
-
-            _timer = new DispatcherTimer();
-            _timer.Tick += Timer_Tick;
         }
 
         /// <summary>
         /// Start the subliminal service
         /// </summary>
-        public void Start()
-        {
-            if (_isRunning) return;
-            
-            _isRunning = true;
-            ScheduleNext();
-            // Take two (2026-11-15): Afterglow is the ghost line fed from FlashSubliminal. The
-            // October near-cursor words (AfterglowDriver) are no longer started.
-            
-            App.Logger?.Information("SubliminalService started");
-
-            // EMI Desk (MOMENTS 4.B).
-            try { App.EmiDesk?.Fire("subliminalsStarted", null); } catch { }
-        }
+        public void Start() => CoreSubliminal.Start();
 
         /// <summary>
         /// Stop the subliminal service
         /// </summary>
         public void Stop()
         {
-            _isRunning = false;
-            _timer.Stop();
+            // Core disarms the schedule and calls OnRunStateChanged(false) back; the teardown also
+            // runs here directly so a Stop that Core treats as a no-op still clears our surfaces.
+            CoreSubliminal.Stop();
+            TearDownSurfaces();
+        }
+
+        /// <summary>
+        /// Core's run-state hook (seeded in App.xaml.cs). Everything the transition has to do to
+        /// THIS head lives here, because Core's SetEnabled can now flip the schedule without going
+        /// through Start()/Stop() at all - and a toggle that silenced the scheduler while leaving a
+        /// card up and the whisper playing would be a control lying about its own state.
+        /// </summary>
+        internal void OnRunStateChanged(bool running)
+        {
+            if (running)
+            {
+                // EMI Desk (MOMENTS 4.B).
+                try { App.EmiDesk?.Fire("subliminalsStarted", null); } catch { }
+                return;
+            }
+            TearDownSurfaces();
+        }
+
+        /// <summary>Idempotent: take every subliminal surface off screen and stop the whisper.</summary>
+        private void TearDownSurfaces()
+        {
+            _visibleOneShotGen = null;
+
+            // Super Afterglow: panic and the emergency exit stop subliminals through here, and
+            // every ghost goes with the cards.
             _afterglow?.Stop();
             DispatcherHelper.RunOnUI(Compositor.AfterglowLineLayer.StopAll);
-            _visibleOneShotGen = null;
 
             // Blank + hide the keep-alive windows (don't close them — a Stop can land
             // mid-chaos-run, and closing layered windows then is the deadlock trigger).
@@ -231,51 +247,10 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void SetEnabled(bool on)
         {
-            var s = App.Settings?.Current;
-            if (s == null) return;
-
-            if (s.SubliminalEnabled != on)
-                s.SubliminalEnabled = on;
-
-            if (App.IsEngineRunning)
-            {
-                if (on && !_isRunning) Start();
-                else if (!on && _isRunning) Stop();
-            }
-
-            App.Settings?.Save();
-            App.Logger?.Information("Subliminals toggled: {Enabled}", on);
-        }
-
-        private void ScheduleNext()
-        {
-            if (!_isRunning || !App.Settings.Current.SubliminalEnabled) return;
-            
-            // Calculate interval based on frequency (messages per minute)
-            var freq = Math.Max(1, App.Settings.Current.SubliminalFrequency);
-            var baseInterval = 60.0 / freq; // seconds between messages
-            
-            // Add some randomness (±30%)
-            var variance = baseInterval * 0.3;
-            var interval = baseInterval + (_random.NextDouble() * variance * 2 - variance);
-            interval = Math.Max(1, interval); // At least 1 second
-            
-            _timer.Interval = TimeSpan.FromSeconds(interval);
-            _timer.Start();
-        }
-
-        private void Timer_Tick(object? sender, EventArgs e)
-        {
-            _timer.Stop();
-
-            if (!_isRunning || !App.Settings.Current.SubliminalEnabled)
-                return;
-
-            // Super Afterglow picked as "Super only": the ambient cards rest, the near-cursor words carry on.
-            // Asked per tick, so a pick change applies at the next card with no restart.
-            if (!Super.SuperAccess.ReplacesBase(Super.SuperEffect.Afterglow))
-                FlashSubliminal(restCard: AfterglowRestsCard());
-            ScheduleNext();
+            // Settings write, the IsEngineRunning gate, Start/Stop and the Save are all Core's now
+            // (CCP.Core/CoreSubliminal.cs), so the WPF checkbox, the feature popup and the Avalonia
+            // card share one authority instead of three copies of the same four lines.
+            CoreSubliminal.SetEnabled(on);
         }
 
         /// <summary>
@@ -303,19 +278,23 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void FlashSubliminal(bool restCard = false)
         {
+            var text = CoreSubliminal.PickPhrase();
+            if (text == null) return;
+            FlashPhrase(text, restCard);
+        }
+
+        /// <summary>
+        /// Draw and sound ONE already-chosen phrase. This is what Core's scheduler calls back into
+        /// through <see cref="CoreSubliminal.ShowProvider"/>; the phrase pick and the interval are
+        /// its side of the split, everything below here is the head's.
+        /// </summary>
+        internal void FlashAmbient(string text) => FlashPhrase(text, AfterglowRestsCard());
+
+        internal void FlashPhrase(string text, bool restCard = false)
+        {
             if (!_isRunning) _oneShotActive = true; // Allow display from remote control
-            var pool = App.Settings.Current.SubliminalPool;
-            var activeTexts = pool.Where(kvp => kvp.Value).Select(kvp => kvp.Key).ToList();
-            
-            if (activeTexts.Count == 0)
-            {
-                App.Logger?.Debug("No active subliminal texts");
-                return;
-            }
-            
-            var text = activeTexts[_random.Next(activeTexts.Count)];
             Compositor.AfterglowLineLayer.WordShown(text);   // Super Afterglow: this word leaves a ghost
-            
+
             // Check for linked audio
             string? audioPath = FindLinkedAudio(text);
             
@@ -327,17 +306,17 @@ namespace ConditioningControlPanel.Services
                 PlayWhisperAudio(audioPath);
                 
                 // Haptic triggers 250ms before visual appears
-                Task.Delay(50).ContinueWith(_ =>
+                Task.Delay(SubliminalWhisper.HapticLeadMs).ContinueWith(_ =>
                 {
                     _ = App.Haptics?.TriggerSubliminalPatternAsync(text);
-                    Task.Delay(250).ContinueWith(__ =>
+                    Task.Delay(SubliminalWhisper.VisualAfterHapticMs).ContinueWith(__ =>
                     {
                         DispatcherHelper.RunOnUI(() => ShowSubliminalVisuals(text, restCard: restCard));
                     });
                 });
 
                 // If "Bambi Freeze" was played, follow up with "Bambi Reset"
-                if (text.Equals("Bambi Freeze", StringComparison.OrdinalIgnoreCase))
+                if (SubliminalWhisper.IsFreezePhrase(text))
                 {
                     ScheduleBambiReset();
                 }
@@ -402,10 +381,10 @@ namespace ConditioningControlPanel.Services
                 PlayWhisperAudio(audioPath);
 
                 // Haptic triggers 250ms before visual appears
-                Task.Delay(50).ContinueWith(_ =>
+                Task.Delay(SubliminalWhisper.HapticLeadMs).ContinueWith(_ =>
                 {
                     _ = App.Haptics?.TriggerSubliminalPatternAsync(text);
-                    Task.Delay(250).ContinueWith(__ =>
+                    Task.Delay(SubliminalWhisper.VisualAfterHapticMs).ContinueWith(__ =>
                     {
                         DispatcherHelper.RunOnUI(() => ShowSubliminalVisuals(text));
                     });
@@ -444,14 +423,14 @@ namespace ConditioningControlPanel.Services
             }
 
             // 90% chance to trigger reset
-            if (_random.NextDouble() > 0.90)
+            if (!SubliminalWhisper.ResetFollows(_random.NextDouble()))
             {
                 App.Logger?.Debug("Bambi Reset skipped (10% chance roll)");
                 return;
             }
 
             // Trigger reset after a short delay (1-2 seconds after video ends)
-            var delay = _random.Next(1000, 2000);
+            var delay = SubliminalWhisper.DeferredResetDelayMs(_random);
             Task.Delay(delay).ContinueWith(_ =>
             {
                 DispatcherHelper.RunOnUI(() => PlayBambiReset());
@@ -464,14 +443,14 @@ namespace ConditioningControlPanel.Services
         private void ScheduleBambiReset()
         {
             // 90% chance to trigger reset
-            if (_random.NextDouble() > 0.90)
+            if (!SubliminalWhisper.ResetFollows(_random.NextDouble()))
             {
                 App.Logger?.Debug("Bambi Reset skipped (10% chance roll)");
                 return;
             }
 
             // Wait 4-8 seconds then show Bambi Reset (longer delay than before)
-            var delay = _random.Next(4000, 8000);
+            var delay = SubliminalWhisper.ResetDelayMs(_random);
             Task.Delay(delay).ContinueWith(_ =>
             {
                 DispatcherHelper.RunOnUI(() => PlayBambiReset());
@@ -492,10 +471,10 @@ namespace ConditioningControlPanel.Services
                     App.Audio?.Duck(App.Settings.Current.DuckingLevel);
                 PlayWhisperAudio(resetAudio);
                 // Haptic triggers 250ms before visual appears
-                Task.Delay(50).ContinueWith(_ =>
+                Task.Delay(SubliminalWhisper.HapticLeadMs).ContinueWith(_ =>
                 {
                     _ = App.Haptics?.TriggerSubliminalPatternAsync(resetText);
-                    Task.Delay(250).ContinueWith(__ =>
+                    Task.Delay(SubliminalWhisper.VisualAfterHapticMs).ContinueWith(__ =>
                     {
                         DispatcherHelper.RunOnUI(() => ShowSubliminalVisuals(resetText));
                     });
@@ -532,37 +511,11 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        private string? FindLinkedAudio(string text)
-        {
-            var cleanText = text.Trim();
-            var extensions = new[] { ".mp3", ".wav", ".ogg", ".MP3", ".WAV", ".OGG" };
-
-            // Try various case combinations
-            var textVariants = new[]
-            {
-                cleanText,                          // As-is
-                cleanText.ToUpper(),                // UPPERCASE
-                cleanText.ToLower(),                // lowercase
-                cleanText.Replace("\u2019", "'"),    // Normalize curly apostrophe to straight
-                cleanText.Replace("'", "\u2019"),    // Normalize straight apostrophe to curly
-                cleanText.ToUpper().Replace("\u2019", "'"),
-            };
-
-            // Active mod's audio directory first, then the default sub_audio directory - Bambi-voiced,
-            // so never for CCP Default. Those mods get the recorded neutral clips instead
-            // (Resources/Audio/backroom/words). The order lives in SpokenClipRule.
-            return SpokenClipRule.Resolve(
-                App.Mods?.ActiveModId,
-                modClip: () =>
-                {
-                    var modAudioPath = GetModAudioPath();
-                    return modAudioPath == null
-                        ? null
-                        : SearchAudioDirectory(modAudioPath, cleanText, textVariants, extensions, isModCache: true);
-                },
-                sharedClip: () => SearchAudioDirectory(_audioPath, cleanText, textVariants, extensions, isModCache: false),
-                neutralClip: () => BackRoom.BackRoomVoice.FindNeutralClip(text));
-        }
+        // Lookup order, name variants and the neutral fallback are Core's (SubliminalWhisper);
+        // this head keeps only its 60 s directory-listing cache for the case-insensitive pass.
+        private string? FindLinkedAudio(string text) =>
+            SubliminalWhisper.FindLinkedAudio(text, SubliminalWhisper.ModAudioDir(App.Mods?.ActiveMod?.InstalledPath),
+                _audioPath, App.Mods?.ActiveModId, ListAudioFiles);
 
         /// <summary>True when the phrase has a recorded clip on the active mod: the same lookup the
         /// player runs before it speaks, so the editors can mark the lines that will stay silent.</summary>
@@ -573,72 +526,27 @@ namespace ConditioningControlPanel.Services
             catch { return false; }
         }
 
-        private string? GetModAudioPath()
+        private string[]? ListAudioFiles(string directory, bool isModCache)
         {
-            var modPath = App.Mods?.ActiveMod?.InstalledPath;
-            if (modPath == null) return null;
-
-            var modAudioDir = Path.Combine(modPath, "resources", "sounds", "flashes_audio");
-            return Directory.Exists(modAudioDir) ? modAudioDir : null;
-        }
-
-        private string? SearchAudioDirectory(string directory, string cleanText, string[] textVariants, string[] extensions, bool isModCache)
-        {
-            // Try exact filename match with case variants
-            foreach (var textVar in textVariants)
+            if (!Directory.Exists(directory)) return null;
+            if (isModCache)
             {
-                foreach (var ext in extensions)
+                var currentModId = App.Mods?.ActiveMod?.Id;
+                if (_modAudioFilesCache == null || _modAudioCacheModId != currentModId ||
+                    (DateTime.UtcNow - _modAudioFilesCacheTime).TotalSeconds > 60)
                 {
-                    var path = Path.Combine(directory, textVar + ext);
-                    if (File.Exists(path)) return path;
+                    _modAudioFilesCache = Directory.GetFiles(directory);
+                    _modAudioFilesCacheTime = DateTime.UtcNow;
+                    _modAudioCacheModId = currentModId;
                 }
+                return _modAudioFilesCache;
             }
-
-            // Fallback: case-insensitive directory search (cached to avoid per-subliminal disk scan)
-            try
+            if (_audioFilesCache == null || (DateTime.UtcNow - _audioFilesCacheTime).TotalSeconds > 60)
             {
-                if (Directory.Exists(directory))
-                {
-                    string[]? files;
-                    if (isModCache)
-                    {
-                        var currentModId = App.Mods?.ActiveMod?.Id;
-                        if (_modAudioFilesCache == null || _modAudioCacheModId != currentModId ||
-                            (DateTime.UtcNow - _modAudioFilesCacheTime).TotalSeconds > 60)
-                        {
-                            _modAudioFilesCache = Directory.GetFiles(directory);
-                            _modAudioFilesCacheTime = DateTime.UtcNow;
-                            _modAudioCacheModId = currentModId;
-                        }
-                        files = _modAudioFilesCache;
-                    }
-                    else
-                    {
-                        if (_audioFilesCache == null || (DateTime.UtcNow - _audioFilesCacheTime).TotalSeconds > 60)
-                        {
-                            _audioFilesCache = Directory.GetFiles(directory);
-                            _audioFilesCacheTime = DateTime.UtcNow;
-                        }
-                        files = _audioFilesCache;
-                    }
-
-                    var normalizedText = cleanText.ToUpperInvariant().Replace("\u2019", "'");
-                    foreach (var file in files)
-                    {
-                        var fileName = Path.GetFileNameWithoutExtension(file).ToUpperInvariant().Replace("\u2019", "'");
-                        if (fileName == normalizedText)
-                        {
-                            return file;
-                        }
-                    }
-                }
+                _audioFilesCache = Directory.GetFiles(directory);
+                _audioFilesCacheTime = DateTime.UtcNow;
             }
-            catch (Exception ex)
-            {
-                App.Logger?.Debug("Error searching audio directory {Dir}: {Error}", directory, ex.Message);
-            }
-
-            return null;
+            return _audioFilesCache;
         }
 
         private void PlayWhisperAudio(string path)
@@ -648,9 +556,7 @@ namespace ConditioningControlPanel.Services
                 StopAudio();
 
                 // Apply volume with curve, including master volume
-                var masterVol = App.Settings.Current.MasterVolume / 100.0f;
-                var subVol = App.Settings.Current.SubAudioVolume / 100.0f;
-                var curvedVol = (float)Math.Pow(subVol * masterVol, 1.5);
+                var curvedVol = SubliminalWhisper.Volume(App.Settings.Current.MasterVolume, App.Settings.Current.SubAudioVolume);
 
                 // Capture duck generation so stale callbacks after ForceUnduck are ignored
                 var duckGen = App.Audio?.DuckGeneration ?? -1;
@@ -669,7 +575,7 @@ namespace ConditioningControlPanel.Services
                     onFinished: () =>
                     {
                         // Unduck after playback + small delay
-                        Task.Delay(500).ContinueWith(_ =>
+                        Task.Delay(SubliminalWhisper.UnduckDelayMs).ContinueWith(_ =>
                         {
                             try { App.Audio?.Unduck(duckGen); }
                             catch (Exception ex) { App.Logger?.Debug("Unduck failed after whisper: {Error}", ex.Message); }
@@ -728,9 +634,6 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        /// <summary>The app's own card envelope: 50 ms each side of the hold.</summary>
-        private const int DefaultFadeMs = 50;
-
         private void ShowSubliminalVisuals(string text, int? opacity = null, int? overrideDurationMs = null, int? oneShotGen = null,
             int? fadeInMs = null, int? fadeOutMs = null, bool restCard = false)
         {
@@ -758,13 +661,10 @@ namespace ConditioningControlPanel.Services
             // Afterglow runs alone: the word is on screen as its ghost, so the card rests.
             if (restCard) return;
 
-            // Duration in frames * ~16.6ms per frame, minimum 100ms.
-            // Caller may override (Deeper engine passes the timeline segment width).
-            var durationMs = overrideDurationMs.HasValue
-                ? Math.Max(100, overrideDurationMs.Value)
-                : Math.Max(100, App.Settings.Current.SubliminalDuration * 17);
-            var targetOpacity = (opacity ?? App.Settings.Current.SubliminalOpacity) / 100.0;
-            int fadeIn = Math.Max(1, fadeInMs ?? DefaultFadeMs), fadeOut = Math.Max(1, fadeOutMs ?? DefaultFadeMs);
+            // Hold, alpha and fades are Core's (SubliminalCard), shared with the Avalonia overlay.
+            var durationMs = SubliminalCard.HoldMs(App.Settings.Current.SubliminalDuration, overrideDurationMs);
+            var targetOpacity = SubliminalCard.Alpha(opacity ?? App.Settings.Current.SubliminalOpacity);
+            int fadeIn = SubliminalCard.FadeMs(fadeInMs), fadeOut = SubliminalCard.FadeMs(fadeOutMs);
             // Gentle visuals: the card fades in and out over the gentle fade (hold time unchanged).
             var gentle = Safety.GentleVisuals.On;
             if (gentle) { fadeIn = Safety.GentleVisuals.FadeMs(fadeIn); fadeOut = Safety.GentleVisuals.FadeMs(fadeOut); }
@@ -857,7 +757,7 @@ namespace ConditioningControlPanel.Services
 
                 if (_layer == null)
                 {
-                    _layer = new Compositor.SubliminalLayer(App.Compositor!);
+                    _layer = new Compositor.SubliminalLayer(App.Compositor!.Wake);
                     App.Compositor!.RegisterLayer(_layer);
                 }
                 _layer.Flash(placements, text,
@@ -921,15 +821,10 @@ namespace ConditioningControlPanel.Services
                 // Same outlined-text construction as BuildSubliminalContent, but positioned now:
                 // the card's size is known up front, no ActualWidth round-trip needed.
                 var textCanvas = new Canvas { IsHitTestVisible = false };
-                var fontSize = 120;
-                var offsets = new (double x, double y)[]
-                {
-                    (-3, -3), (3, -3), (-3, 3), (3, 3),
-                    (0, -4), (0, 4), (-4, 0), (4, 0)
-                };
+                var fontSize = SubliminalCard.FontDip;
                 var centerX = dipW / 2.0;
                 var centerY = dipH / 2.0;
-                foreach (var (ox, oy) in offsets)
+                foreach (var (ox, oy) in SubliminalCard.OutlineOffsets)
                 {
                     var borderText = CreateTextBlock(text, fontSize, borderColor);
                     borderText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -1144,17 +1039,10 @@ namespace ConditioningControlPanel.Services
                 VerticalAlignment = System.Windows.VerticalAlignment.Stretch
             };
 
-            var fontSize = 120;
-
-            // Border/outline offsets
-            var offsets = new (double x, double y)[]
-            {
-                (-3, -3), (3, -3), (-3, 3), (3, 3),
-                (0, -4), (0, 4), (-4, 0), (4, 0)
-            };
+            var fontSize = SubliminalCard.FontDip;
 
             // Draw border text (positioned by PositionSubliminalText once sizes are known)
-            foreach (var (ox, oy) in offsets)
+            foreach (var (ox, oy) in SubliminalCard.OutlineOffsets)
             {
                 var borderText = CreateTextBlock(text, fontSize, borderColor);
                 borderText.Tag = (ox, oy, true); // Store offset and isBorder flag
@@ -1492,7 +1380,7 @@ namespace ConditioningControlPanel.Services
             };
         }
 
-        private void AnimateSubliminal(Window win, double targetOpacity, int holdMs, int fadeInMs = DefaultFadeMs, int fadeOutMs = DefaultFadeMs)
+        private void AnimateSubliminal(Window win, double targetOpacity, int holdMs, int fadeInMs = SubliminalCard.DefaultFadeMs, int fadeOutMs = SubliminalCard.DefaultFadeMs)
         {
             var fadeInDuration = TimeSpan.FromMilliseconds(fadeInMs);
             var holdDuration = TimeSpan.FromMilliseconds(holdMs);

@@ -1,0 +1,142 @@
+using System;
+using System.Text.RegularExpressions;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml;
+using Avalonia.Input.Platform;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Dialogs
+{
+    /// <summary>
+    /// PORTED from ConditioningControlPanel/Dialogs/UpdateNotificationDialog.xaml.cs. Deviations:
+    ///  - <c>DialogResult</c> becomes <c>Close(bool)</c>; Avalonia carries the result through
+    ///    <c>ShowDialog&lt;bool?&gt;</c>.
+    ///  - <c>UpdateService.GetCurrentVersion()</c> becomes <c>CoreReleaseContent.AppVersion</c>,
+    ///    which answers "0.0.0" on a head that seeded no provider - the same string the stub used
+    ///    to hardcode, so nothing regresses when the seam is unseeded.
+    ///  - <c>UpdateService.ReleasesPageUrl</c> is <c>ReleaseLinks.ReleasesPageUrl</c> in Core, and
+    ///    <c>BrowserLauncher</c>'s two steps (open, else copy) are the platform Launcher plus the
+    ///    clipboard - the same pair <see cref="UpdateFailedDialog"/> uses. Neither needed the WPF
+    ///    head after all.
+    ///  - The version/size/notes strings are English literals in the WPF original too - there are
+    ///    no loc keys for them - so they are copied verbatim rather than invented.
+    ///
+    /// <para>Caller: <c>Platform.AppUpdater.ManualCheckAsync</c> (the WPF CheckForUpdatesManuallyAsync twin).</para>
+    /// </summary>
+    public partial class UpdateNotificationDialog : Window
+    {
+        // Same address, same Core constant UpdateFailedDialog reads.
+        // Off Windows: the offered Linux release's page, never /releases/latest (the Windows build, ccp-bugs #1627).
+        private static string ReleasesPageUrl => OperatingSystem.IsWindows()
+            ? ConditioningControlPanel.Services.ReleaseLinks.ReleasesPageUrl
+            : Platform.AppUpdater.LinuxPage ?? ConditioningControlPanel.Services.ReleaseLinks.ReleasesListUrl;
+
+        /// <summary>
+        /// Whether the user chose to install the update
+        /// </summary>
+        public bool InstallRequested { get; private set; }
+
+        /// <summary>Render/design constructor: sample data so --render-view can draw the dialog.</summary>
+        internal UpdateNotificationDialog() : this(new UpdateInfo
+        {
+            Version = "7.0.0",
+            FileSizeBytes = 320_050_000,
+            ReleaseNotes = "## The Spiral\n\n- **Avalonia head** now renders every ported view headless.\n- Fixed a [crash](https://example.invalid) on startup when no audio device was present.\n\n---\n\n### Known issues\n- Chaos overlays are still Windows-only.",
+        })
+        { }
+
+        public UpdateNotificationDialog(UpdateInfo updateInfo)
+        {
+            AvaloniaXamlLoader.Load(this);
+
+            var currentVersion = CoreReleaseContent.AppVersion;
+
+            // WPF UpdateNotificationDialog.xaml.cs:19-25: localized, not interpolated - this dialog is
+            // every user's first sentence about a release.
+            this.FindControl<TextBlock>("TxtVersionInfo")!.Text =
+                Loc.GetF("msg_update_version_line", updateInfo.Version, currentVersion);
+
+            this.FindControl<TextBlock>("TxtFileSize")!.Text = Loc.GetF("msg_update_download_size", updateInfo.FormattedFileSize);
+
+            // Use release notes from GitHub (fetched during update check)
+            // Don't fallback to CurrentPatchNotes as those are for the CURRENT version, not the new one
+            var notes = this.FindControl<TextBlock>("TxtReleaseNotes")!;
+            notes.Text = !string.IsNullOrWhiteSpace(updateInfo.ReleaseNotes)
+                ? ConvertMarkdownToPlainText(updateInfo.ReleaseNotes)
+                : Loc.GetF("msg_update_no_notes_for_version", updateInfo.Version);
+
+            this.FindControl<HyperlinkButton>("LinkManualDownload")!.Click += (_, _) => LinkManualDownload_Click();
+            this.FindControl<Button>("BtnLater")!.Click += (_, _) => BtnLater_Click();
+            var install = this.FindControl<Button>("BtnInstall")!;
+            install.Click += (_, _) => BtnInstall_Click();
+            // Off Windows the updater only notifies: the button opens the releases page.
+            if (!OperatingSystem.IsWindows() && install.Content is TextBlock label)
+                label.Bind(TextBlock.TextProperty,
+                    (global::Avalonia.Data.Binding)new Localization.StrExtension("btn_download_installer_manually").ProvideValue(null!));
+        }
+
+        /// <summary>
+        /// Convert GitHub markdown release notes to readable plain text for the TextBlock.
+        /// </summary>
+        private static string ConvertMarkdownToPlainText(string markdown)
+        {
+            var text = markdown;
+
+            // Remove horizontal rules
+            text = Regex.Replace(text, @"^---+\s*$", "", RegexOptions.Multiline);
+
+            // Convert ### headers to uppercase with newline
+            text = Regex.Replace(text, @"^###\s*(.+)$", "\n$1", RegexOptions.Multiline);
+
+            // Convert ## headers to uppercase with newline
+            text = Regex.Replace(text, @"^##\s*(.+)$", "\n$1", RegexOptions.Multiline);
+
+            // Remove bold markers **text** -> text
+            text = Regex.Replace(text, @"\*\*(.+?)\*\*", "$1");
+
+            // Convert markdown list items to bullet points
+            text = Regex.Replace(text, @"^- ", "• ", RegexOptions.Multiline);
+
+            // Remove markdown links [text](url) -> text
+            text = Regex.Replace(text, @"\[([^\]]+)\]\([^\)]+\)", "$1");
+
+            // Collapse excessive newlines
+            text = Regex.Replace(text, @"\n{3,}", "\n\n");
+
+            return text.Trim();
+        }
+
+        /// <summary>
+        /// Opens the GitHub releases page so the user can install the update by hand. The dialog
+        /// stays open - they may still want the automatic install if the browser route falls over.
+        /// </summary>
+        private async void LinkManualDownload_Click()
+        {
+            // WPF UpdateNotificationDialog.xaml.cs:76 BrowserLauncher.OpenUrlOrPrompt(..., "open the download page"):
+            // Launcher REPORTS failure rather than throwing when nothing handles the URI (no xdg-open,
+            // no default browser), so the link then reaches the clipboard and a box says so.
+            try
+            {
+                await MessageDialog.OpenUrlOrPromptAsync(this, ReleasesPageUrl, "open the download page");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to open the releases page");
+            }
+        }
+
+        private void BtnLater_Click()
+        {
+            InstallRequested = false;
+            Close(false);
+        }
+
+        private void BtnInstall_Click()
+        {
+            InstallRequested = true;
+            Close(true);
+        }
+    }
+}

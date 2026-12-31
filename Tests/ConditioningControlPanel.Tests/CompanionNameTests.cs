@@ -23,6 +23,7 @@ public class CompanionNameTests
     [Theory]
     [InlineData(BuiltInMods.BambiSleepId, "Bambi")]
     [InlineData(BuiltInMods.SissyHypnoId, "Bimbo")]
+    [InlineData(BuiltInMods.InfectionControlId, "Amber")]
     [InlineData(BuiltInMods.CCPDefaultId, "Emi")]
     [InlineData(BuiltInMods.LockedId, "Emi")]
     [InlineData(BuiltInMods.DronificationId, "Emi")]
@@ -69,12 +70,5 @@ public class CompanionNameTests
         }
     }
 
-    private static string LangPath(string lang)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return Path.Combine(dir!.FullName, "ConditioningControlPanel", "Localization", "Languages", lang + ".json");
-    }
+    private static string LangPath(string lang) => Path.Combine(SourceRoots.LanguagesDirectory, lang + ".json");
 }

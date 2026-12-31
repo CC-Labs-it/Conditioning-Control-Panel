@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Services
         /// Same number the boot defaults-guard in <see cref="SyncProfileAsync"/> uses, so "looks
         /// like defaults" means one thing everywhere.
         /// </summary>
-        public const double MeaningfulProgressXp = 100;
+        public const double MeaningfulProgressXp = ProfileAdopt.MeaningfulProgressXp;
 
         /// <summary>
         /// Does a profile the SERVER handed us look like an empty/uninitialized record rather than
@@ -128,21 +128,7 @@ namespace ConditioningControlPanel.Services
         /// rollover, and is SHARED by every legacy account on the machine. See
         /// <see cref="RecordAgreedServerXp"/> for why arming them was dropped rather than fixed.
         /// </summary>
-        public static double ActiveXpWatermark(Models.AppSettings settings)
-        {
-            if (settings.LastConfirmedServerXp <= 0) return 0;
-
-            var account = settings.UnifiedId ?? string.Empty;
-            if (account.Length == 0) return 0;   // legacy/V1 identity - out of scope entirely
-            if (!string.Equals(settings.LastConfirmedServerXpAccount ?? string.Empty, account, StringComparison.Ordinal))
-                return 0;
-
-            var season = settings.CurrentSeason ?? string.Empty;
-            if (!string.Equals(settings.LastConfirmedServerXpSeason ?? string.Empty, season, StringComparison.Ordinal))
-                return 0;
-
-            return settings.LastConfirmedServerXp;
-        }
+        public static double ActiveXpWatermark(Models.AppSettings settings) => ProfileAdopt.ActiveXpWatermark(settings);
 
         /// <summary>
         /// Record the total this client and the server now AGREE on, for this (account, season).
@@ -169,59 +155,15 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         /// <param name="serverTotalXp">Cumulative XP as the server just reported it.</param>
         /// <param name="clientTotalXp">Cumulative XP this client holds AFTER reconciling.</param>
-        public static void RecordAgreedServerXp(Models.AppSettings settings, double serverTotalXp, double clientTotalXp, string site)
-        {
-            if (serverTotalXp < MeaningfulProgressXp) return;   // nothing worth defending
-
-            // V1/legacy users get no watermark at all - see ActiveXpWatermark. Arming one for them
-            // would create an ("", "") scope with no rollover escape: their seasonal reset has no
-            // season key to notice, so the send-guard would block their pushes with nothing but a
-            // manual logout to clear it.
-            if (string.IsNullOrEmpty(settings.UnifiedId))
-            {
-                App.Logger?.Debug("[XP watermark] {Site}: not arming — legacy identity has no account/season scope", site);
-                return;
-            }
-
-            if (clientTotalXp > serverTotalXp + 0.01)
-            {
-                App.Logger?.Debug("[XP watermark] {Site}: not recording {Sx} — this client kept a higher local total ({Cx}), so there is no agreement to record",
-                    site, (int)serverTotalXp, (int)clientTotalXp);
-                return;
-            }
-
-            var account = settings.UnifiedId!;
-            var season = settings.CurrentSeason ?? string.Empty;
-            var previous = ActiveXpWatermark(settings);
-
-            settings.LastConfirmedServerXpAccount = account;
-            settings.LastConfirmedServerXpSeason = season;
-            settings.LastConfirmedServerXp = serverTotalXp;
-
-            if (previous > 0 && serverTotalXp < previous)
-                App.Logger?.Information("[XP watermark] {Site}: LOWERED {Old} -> {New} — this client adopted the server's figure, so that is what both sides now agree on. The send-guard follows it down.",
-                    site, (int)previous, (int)serverTotalXp);
-            else
-                App.Logger?.Debug("[XP watermark] {Site}: set to {Xp} for account {Account} season {Season}",
-                    site, (int)serverTotalXp, account, season);
-        }
+        public static void RecordAgreedServerXp(Models.AppSettings settings, double serverTotalXp, double clientTotalXp, string site) =>
+            ProfileAdopt.RecordAgreedServerXp(settings, serverTotalXp, clientTotalXp, site);
 
         /// <summary>
         /// Void the watermark. Called when the account's XP is legitimately allowed to fall: a
         /// season rollover or an explicit logout/account switch (MainWindow.ClearProgressionData).
         /// Without this the guard would block the very resets it is supposed to let through.
         /// </summary>
-        public static void ClearXpWatermark(Models.AppSettings? settings, string reason)
-        {
-            if (settings == null) return;
-            if (settings.LastConfirmedServerXp <= 0 && settings.LastConfirmedServerXpAccount == null) return;
-
-            App.Logger?.Information("[XP watermark] cleared ({Reason}) - was {Xp} for season {Season}",
-                reason, (int)settings.LastConfirmedServerXp, settings.LastConfirmedServerXpSeason ?? "(none)");
-            settings.LastConfirmedServerXp = 0;
-            settings.LastConfirmedServerXpAccount = null;
-            settings.LastConfirmedServerXpSeason = null;
-        }
+        public static void ClearXpWatermark(Models.AppSettings? settings, string reason) => ProfileAdopt.ClearXpWatermark(settings, reason);
 
         #endregion
 
@@ -230,16 +172,6 @@ namespace ConditioningControlPanel.Services
         private bool _disposed;
         private bool _syncEnabled = true;
         private bool _pendingQuestResetClear;
-        // Per-strategy recovery cooldowns. restore-session is a single cheap proxy call, so it may
-        // retry often; a provider re-validate walks the Patreon/Discord API and is rate-limited
-        // upstream, so it gets a longer leash. One shared 5-minute cooldown used to cover both,
-        // which meant a diverged token kept 401ing for five minutes before the only strategy that
-        // can actually fix it was even tried.
-        private static readonly TimeSpan RestoreSessionCooldown = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan ProviderRevalidateCooldown = TimeSpan.FromMinutes(2);
-        private DateTime _lastRestoreSessionAttempt = DateTime.MinValue;
-        private DateTime _lastProviderRevalidateAttempt = DateTime.MinValue;
-        private readonly SemaphoreSlim _authRecoveryGate = new(1, 1);
         private bool _hasLoadedProfile; // true after first successful LoadProfileAsync/SyncProfileAsync round-trip
 
         /// <summary>The server's profile has landed this session (the display-name ask waits for it).</summary>
@@ -448,12 +380,7 @@ namespace ConditioningControlPanel.Services
         /// <c>user.curve_epoch</c> off a profile or sync response: 0 (curve v1) or 1 (curve v2).
         /// Anything else, including absent (an older server), is null and means "no signal". Pure.
         /// </summary>
-        internal static int? ParseCurveEpoch(JToken? token)
-        {
-            if (token is null || token.Type != JTokenType.Integer) return null;
-            var v = token.Value<long>();
-            return v == ProgressionService.CurveEpochLegacy || v == ProgressionService.CurveEpochDescent ? (int)v : null;
-        }
+        internal static int? ParseCurveEpoch(JToken? token) => ProfileAdopt.ParseCurveEpoch(token);
 
         /// <summary>
         /// The ledger this install should hold once it follows the server's curve, or null when
@@ -462,13 +389,8 @@ namespace ConditioningControlPanel.Services
         /// so the total the watermark and every take-higher compare is unchanged. Pure.
         /// </summary>
         internal static (int Level, double XpIntoLevel)? CurveEpochReprice(
-            int localEpoch, int? serverEpoch, bool ceremonyPending, int level, double xpIntoLevel)
-        {
-            if (serverEpoch is null || ceremonyPending) return null;
-            if (serverEpoch.Value != ProgressionService.CurveEpochLegacy && serverEpoch.Value != ProgressionService.CurveEpochDescent) return null;
-            if (serverEpoch.Value == localEpoch) return null;
-            return ProgressionService.RepriceLedger(level, xpIntoLevel, localEpoch, serverEpoch.Value);
-        }
+            int localEpoch, int? serverEpoch, bool ceremonyPending, int level, double xpIntoLevel) =>
+            ProfileAdopt.CurveEpochReprice(localEpoch, serverEpoch, ceremonyPending, level, xpIntoLevel);
 
         /// <summary>
         /// Follow the server's curve epoch (CCP-Server #210, ccp-bugs #1270 / #1274). A desktop on
@@ -486,18 +408,9 @@ namespace ConditioningControlPanel.Services
                 if (settings == null || serverEpoch is null) return;
 
                 var localEpoch = ProgressionService.ActiveCurveEpoch;
-                var repriced = CurveEpochReprice(localEpoch, serverEpoch,
-                    DescentMigrationChoices.IsValid(settings.PendingDescentMigrationChoice),
-                    settings.PlayerLevel, settings.PlayerXP);
-                if (repriced is null) return;
-
                 var preLevel = settings.PlayerLevel;
                 var preLevelXp = settings.PlayerXP;
-                settings.DescentEpoch = serverEpoch.Value;
-                settings.PlayerLevel = repriced.Value.Level;
-                settings.PlayerXP = repriced.Value.XpIntoLevel;
-                if (settings.PlayerLevel > settings.HighestLevelEver)
-                    settings.HighestLevelEver = settings.PlayerLevel;
+                if (!ProfileAdopt.ApplyCurveEpoch(settings, serverEpoch)) return;
                 App.Settings?.Save();
 
                 App.Logger?.Information("{Source}: server prices this account on curve epoch {Server} (local was {Local}) - re-priced by total XP, Level {OldLevel} ({OldXp} into level) -> Level {NewLevel} ({NewXp} into level)",
@@ -658,7 +571,7 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>The one prize feed for this process, bound to <c>App.Ownership</c>.</summary>
-        private static readonly PrizesFeed PrizeFeed = new(() => App.Ownership, () => App.UnifiedUserId, PostPrizeWork);
+        private static readonly ConditioningControlPanel.Services.Prizes.PrizesFeed PrizeFeed = new(() => App.Ownership, () => App.UnifiedUserId, PostPrizeWork);
 
         /// <summary>
         /// Apply the <c>prizes</c> block of a provider validate response (Patreon, Discord,
@@ -702,95 +615,6 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
-        /// Back Room prize ownership feed 1 (backroom CONTRACT 10.17.E): hands the server's
-        /// <c>prizes</c> block to <see cref="OwnershipService"/> for the account the request
-        /// was made for, and clears it on logout or when the account in play changes. Grants are
-        /// never persisted and never uploaded; the service itself drops stale revisions and any
-        /// snapshot for an account other than the one signed in. Every change goes through one
-        /// ordered queue, and a late call for an account that is no longer signed in is dropped
-        /// there, so it can neither apply nor clear the current account's grants.
-        /// </summary>
-        internal sealed class PrizesFeed
-        {
-            private readonly Func<OwnershipService?> _ownership;
-            private readonly Func<string?> _currentAccount;
-            private readonly Action<Action> _post;
-            private readonly object _gate = new();
-            private string? _accountId;
-
-            internal PrizesFeed(Func<OwnershipService?> ownership, Func<string?> currentAccount, Action<Action> post)
-            {
-                _ownership = ownership ?? throw new ArgumentNullException(nameof(ownership));
-                _currentAccount = currentAccount ?? throw new ArgumentNullException(nameof(currentAccount));
-                _post = post ?? throw new ArgumentNullException(nameof(post));
-            }
-
-            /// <summary>Record the account a request is about to be made for; a different account than last time clears what is held.</summary>
-            internal void NoteAccount(string? accountId)
-            {
-                if (string.IsNullOrEmpty(accountId)) return;
-                _post(() => NoteAccountNow(accountId));
-            }
-
-            // Runs from the queue. False when accountId is no longer the signed-in account.
-            private bool NoteAccountNow(string accountId)
-            {
-                if (!string.Equals(_currentAccount(), accountId, StringComparison.Ordinal))
-                {
-                    App.Logger?.Debug("[Prizes] late call for an account no longer signed in, ignored");
-                    return false;
-                }
-                bool switched;
-                lock (_gate)
-                {
-                    switched = _accountId != null && !string.Equals(_accountId, accountId, StringComparison.Ordinal);
-                    _accountId = accountId;
-                }
-                if (switched)
-                {
-                    App.Logger?.Information("[Prizes] account changed, clearing held ownership");
-                    _ownership()?.Clear();
-                }
-                return true;
-            }
-
-            /// <summary>
-            /// Apply one response's block. Returns true when a snapshot was queued for the account.
-            /// A missing block leaves the held state alone; a block answered for another record is
-            /// ignored.
-            /// </summary>
-            internal bool Apply(string? requestedFor, string? answeredFor, PrizesBlock? prizes, string source)
-            {
-                if (string.IsNullOrEmpty(requestedFor)) return false;
-                string[]? grants = null;
-                if (prizes?.Grants != null)
-                {
-                    if (string.Equals(requestedFor, answeredFor, StringComparison.Ordinal))
-                        grants = prizes.Grants.ToArray();
-                    else
-                        App.Logger?.Debug("[Prizes] {Source} answered for another account, block ignored", source);
-                }
-                var revision = prizes?.Revision ?? 0;
-                _post(() =>
-                {
-                    if (!NoteAccountNow(requestedFor) || grants == null) return;
-                    var ownership = _ownership();
-                    if (ownership == null) return;
-                    ownership.ApplySnapshot(requestedFor, revision, grants);
-                    App.Logger?.Debug("[Prizes] {Source} snapshot rev {Revision}, {Count} grants", source, revision, grants.Length);
-                });
-                return grants != null;
-            }
-
-            /// <summary>Logout: forget the account and drop every held grant.</summary>
-            internal void Clear() => _post(() =>
-            {
-                lock (_gate) _accountId = null;
-                _ownership()?.Clear();
-            });
-        }
-
-        /// <summary>
         /// Send a lightweight heartbeat to keep user showing as online.
         /// Only updates last_seen timestamp, doesn't sync full profile.
         /// </summary>
@@ -812,13 +636,7 @@ namespace ConditioningControlPanel.Services
                     var v2Request = new HttpRequestMessage(HttpMethod.Post, $"{ProxyBaseUrl}/v2/user/heartbeat");
                     AddAuthHeader(v2Request);
                     v2Request.Content = new StringContent(
-                        JsonConvert.SerializeObject(new
-                        {
-                            unified_id = unifiedId,
-                            is_active = App.ActivityTracker?.IsIdle != true,
-                            in_session = App.IsSessionRunning,
-                            app_version = UpdateService.AppVersion
-                        }),
+                        SyncBody.Heartbeat(unifiedId, App.ActivityTracker?.IsIdle != true, App.IsSessionRunning, UpdateService.AppVersion),
                         Encoding.UTF8, "application/json");
 
                     var v2Response = await _httpClient.SendAsync(v2Request);
@@ -1206,47 +1024,9 @@ namespace ConditioningControlPanel.Services
                 var preLevelXp = settings.PlayerXP;
                 var localTotalXp = App.Progression?.GetTotalXP(preLevel, preLevelXp) ?? preLevelXp;
 
-                // The season key is the one non-progression field this path DOES touch, and only
-                // forward: a server answering with a stale key would otherwise walk the season
-                // backwards and re-arm the recap every launch.
-                var keepSeason = settings.CurrentSeason;
-                var seasonAdvances = Services.SeasonRecapService.ShouldAdoptServerSeason(user.CurrentSeason, keepSeason);
-
-                // Take-higher on level/XP, and nothing else — see the summary above for why this
-                // no longer routes through V2AuthService.ApplyUserDataToSettings.
-                var serverTotalXp = (double)user.Xp;
-                if (user.Level > 0 && serverTotalXp >= localTotalXp)
-                {
-                    settings.PlayerLevel = user.Level;
-                    settings.PlayerXP = App.Progression?.GetCurrentLevelXP(user.Level, serverTotalXp) ?? 0;
-                }
-
-                if (seasonAdvances)
-                {
-                    App.Logger?.Information("Read-before-write: season key advanced {Old} -> {New}",
-                        string.IsNullOrEmpty(keepSeason) ? "(none)" : keepSeason, user.CurrentSeason);
-                    settings.CurrentSeason = user.CurrentSeason;
-                    ClearXpWatermark(settings, "season rollover (read-before-write)");
-                    NudgeSeasonRecap();
-                }
-
-                // B-7: only record the watermark when the server's season is the one it will later
-                // be CHECKED under. When the server answers with an OLDER key we keep ours (above),
-                // so filing the server's total against our key would scope a foreign season's total
-                // to this one — and the send-guard would then measure this season's XP against last
-                // season's total.
-                var scopedSeason = settings.CurrentSeason ?? string.Empty;
-                if (string.Equals(user.CurrentSeason ?? string.Empty, scopedSeason, StringComparison.Ordinal))
-                {
-                    var clientTotalXp = App.Progression?.GetTotalXP(settings.PlayerLevel, settings.PlayerXP) ?? settings.PlayerXP;
-                    RecordAgreedServerXp(settings, serverTotalXp, clientTotalXp, "read-before-write");
-                }
-                else
-                {
-                    App.Logger?.Debug("Read-before-write: server season {SS} is not the scope we sync under ({LS}) — not recording a watermark",
-                        string.IsNullOrEmpty(user.CurrentSeason) ? "(none)" : user.CurrentSeason,
-                        string.IsNullOrEmpty(scopedSeason) ? "(none)" : scopedSeason);
-                }
+                // Take-higher on level/XP, the season key forward only, and the watermark only under
+                // the season it will be checked under (B-7) — Core ProfileAdopt, shared with Avalonia.
+                if (ProfileAdopt.AdoptReadBeforeWrite(settings, user)) NudgeSeasonRecap();
 
                 App.Settings?.Save();
 
@@ -1780,13 +1560,14 @@ namespace ConditioningControlPanel.Services
                     PrizeFeed.NoteAccount(unifiedId);
                     raiseSource = "V2 sync";
                     var questProgress = App.Quests?.Progress;
-                    var v2SyncData = new
+                    var v2SyncData = new SyncBody
                     {
-                        unified_id = unifiedId,
-                        xp = (int)totalXp,
-                        level = settings.PlayerLevel,
-                        achievements = achievementProgress?.UnlockedAchievements?.ToList() ?? new List<string>(),
-                        stats = new Dictionary<string, object>
+                        Known = SyncBody.Field.All,
+                        UnifiedId = unifiedId,
+                        Xp = (int)totalXp,
+                        Level = settings.PlayerLevel,
+                        Achievements = achievementProgress?.UnlockedAchievements?.ToList() ?? new List<string>(),
+                        Stats = new Dictionary<string, object>
                         {
                             ["completed_sessions"] = achievementProgress?.CompletedSessions?.Count ?? 0,
                             ["longest_session_minutes"] = achievementProgress?.LongestSessionMinutes ?? 0,
@@ -1826,44 +1607,44 @@ namespace ConditioningControlPanel.Services
                             ["daily_quests_completed_today"] = questProgress?.GetDailyQuestsCompletedToday() ?? 0,
                             ["daily_completion_reset_date"] = questProgress?.DailyCompletionResetDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? ""
                         },
-                        unlocked_skills = settings.UnlockedSkills?.ToList() ?? new List<string>(),
-                        skill_points = settings.SkillPoints,
-                        total_conditioning_minutes = settings.TotalConditioningMinutes,
-                        companion_progress = settings.CompanionProgressData,
-                        allow_discord_dm = settings.AllowDiscordDm,
-                        show_online_status = settings.ShowOnlineStatus,
-                        share_profile_picture = settings.ShareProfilePicture,
+                        UnlockedSkills = settings.UnlockedSkills?.ToList() ?? new List<string>(),
+                        SkillPoints = settings.SkillPoints,
+                        TotalConditioningMinutes = settings.TotalConditioningMinutes,
+                        CompanionProgress = settings.CompanionProgressData,
+                        AllowDiscordDm = settings.AllowDiscordDm,
+                        ShowOnlineStatus = settings.ShowOnlineStatus,
+                        ShareProfilePicture = settings.ShareProfilePicture,
                         // PUBLIC web profile card (app.cclabs.app/u/<slug>) avatar consent. A
                         // separate, explicit opt-in: share_profile_picture above governs only
                         // signed-in surfaces, and neither it nor the goon flags below imply
                         // "anyone with the link". Default false, so an old client that never
                         // sends this reads as no-consent server side.
-                        public_share_avatar = settings.PublicShareRealAvatar,
+                        PublicShareAvatar = settings.PublicShareRealAvatar,
                         // Goon Game consent flags (GOON_DISCORD_CONTRACT §2). Sharer-only;
                         // the server snapshots these into the room card at invite/join and
                         // drops the cached avatar bytes when a flag is revoked.
                         // GoonRichPresence is deliberately NOT sent — local-only.
-                        goon_share_avatar = settings.GoonShareAvatar,
-                        goon_share_dm = settings.GoonShareDiscordDm,
+                        GoonShareAvatar = settings.GoonShareAvatar,
+                        GoonShareDm = settings.GoonShareDiscordDm,
                         // Trainer Card customization (Profile redesign Phase 2). Sanitized on the
                         // way out so a hand-edited settings.json cannot push ids nothing renders,
                         // and so the server's own validation has less to reject. NULL while the
                         // local loadout is empty and unconfirmed - see BuildCosmeticsPayload, an
                         // all-empty object means "unequip everything" to the server.
-                        cosmetics = BuildCosmeticsPayload(settings),
+                        Cosmetics = BuildCosmeticsPayload(settings),
                         // Web XP claim ack: the id of the claim this client last APPLIED. Sent on
                         // every sync, not just the one after a claim - the server settles the pending
                         // bucket when it sees its own id come back, and ignores stale/unknown ones.
                         // Null until the first claim ever lands, which is a perfectly good "nothing
                         // applied yet" to the server.
-                        web_xp_claim_ack = settings.LastWebXpClaimId,
+                        WebXpClaimAck = settings.LastWebXpClaimId,
                         // One Descent (PLAN.md Phase A): best on-disk evidence of this install's
                         // age, stamped once at startup (App.EnsureInstallDateRecorded). The server
                         // stores it once as legacy_install_date and silently drops anything it
                         // cannot parse, so a null here — every sync before the field was ever
                         // recorded — is a no-op, not an error. Fallback data for the Year One
                         // anchor only; nothing reads it back.
-                        install_date = string.IsNullOrWhiteSpace(settings.InstallDate) ? null : settings.InstallDate,
+                        InstallDate = string.IsNullOrWhiteSpace(settings.InstallDate) ? null : settings.InstallDate,
                         // THE EPOCH ECHO (CONTRACTS-0812 §1). Unconditional, on every body, from
                         // every build that carries this line — it identifies the CLIENT, not the
                         // account, so it does not wait for a flag and it does not read settings.
@@ -1874,22 +1655,22 @@ namespace ConditioningControlPanel.Services
                         // account and an unsynced old-curve phone pushing a pre-migration level
                         // back up through the take-higher merge. Legacy clients see no error and
                         // no wire change; their level writes just stop landing.
-                        descent_epoch = DescentEpochs.ClientEpoch,
+                        DescentEpoch = DescentEpochs.ClientEpoch,
                         // THE AUTO FLAG (2026-10-06). This build takes a migration offer silently
                         // (restore, no window), so the server may offer it. A build without this
                         // field is never offered, which is what keeps the old fullscreen ceremony
                         // off every install that still carries it. Unconditional, like the epoch.
-                        descent_auto = true,
+                        DescentAuto = true,
                         // Send false to clear server-side reset flags only when acknowledging
-                        reset_weekly_quest = false,
-                        reset_daily_quest = false,
-                        force_streak_override = false,
-                        force_skills_reset = settings.PendingSkillsResetAck ? (bool?)false : null
+                        ResetWeeklyQuest = false,
+                        ResetDailyQuest = false,
+                        ForceStreakOverride = false,
+                        ForceSkillsReset = settings.PendingSkillsResetAck ? (bool?)false : null
                     };
 
                     // The balance this request carries, captured with its level and bubble count:
                     // the reply handler compares it with the wallet then (V2WalletNet sentSp).
-                    int sentSkillPoints = v2SyncData.skill_points;
+                    int sentSkillPoints = v2SyncData.SkillPoints;
 
                     var v2Request = new HttpRequestMessage(HttpMethod.Post, $"{ProxyBaseUrl}/v2/user/sync");
                     AddAuthHeader(v2Request);
@@ -2524,9 +2305,7 @@ namespace ConditioningControlPanel.Services
                             // phone's smaller gains vanish until the next restart. So: any positive
                             // server lead is adopted on a clean ledger; the band stands only when
                             // local has unsynced progress of its own.
-                            var adoptWatermark = ActiveXpWatermark(settings);
-                            var ledgerClean = adoptWatermark > 0 && localTotalXp <= adoptWatermark + 0.01;
-                            var adoptBand = ledgerClean ? 0 : 5000;
+                            var adoptBand = ProfileAdopt.ServerAheadBand(settings, localTotalXp);
 
                             if (serverTotalXp > localTotalXp + adoptBand)
                             {
@@ -4513,200 +4292,12 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
-        /// Handles a 401 Unauthorized response. Attempts token recovery (see
-        /// <see cref="TryRecoverAuthTokenAsync"/>) under per-strategy cooldowns. The token is
-        /// preserved on failure.
-        ///
-        /// Returns TRUE only when the session was actually recovered and it is safe to carry on
-        /// with the request that 401'd. It used to return true for any 401 - including "recovery
-        /// failed" and "still inside the cooldown, so recovery was never even attempted" - while
-        /// every caller reads the result as "recovered, proceed": the skill purchase retried the
-        /// POST with the same dead token, and the heartbeat's stop-on-failure branch keyed off the
-        /// same true. Failure and success have to be distinguishable (#879).
-        ///
-        /// Note the asymmetry: a non-401 response also returns false, because "there was nothing
-        /// to recover from" is likewise not "a session was recovered". Callers that need to know
-        /// whether the response WAS a 401 must check <c>response.StatusCode</c> themselves.
+        /// Handles a 401: Core <see cref="AuthRecovery"/> (restore-session, then a provider re-validate, each on
+        /// its cooldown; the token is kept on failure). TRUE only when the session was actually recovered (#879);
+        /// a non-401 is false too. App.xaml.cs seeds the heartbeat restart and the provider re-validate.
         /// </summary>
-        private async Task<bool> HandleUnauthorizedAsync(HttpResponseMessage response)
-        {
-            if (response.StatusCode != HttpStatusCode.Unauthorized)
-                return false;
-
-            // One recovery at a time: a burst of concurrent 401s must not fire a burst of
-            // re-validates. Waiters re-enter TryRecoverAuthTokenAsync and fall straight out on the
-            // per-strategy cooldowns the winner just claimed, so they cost nothing.
-            await _authRecoveryGate.WaitAsync();
-            try
-            {
-                App.Logger?.Information("[Auth] 401 received — attempting token recovery");
-                if (await TryRecoverAuthTokenAsync())
-                {
-                    App.Logger?.Information("[Auth] Token recovered successfully");
-                    StartHeartbeat();
-                    return true;
-                }
-            }
-            finally
-            {
-                _authRecoveryGate.Release();
-            }
-
-            // Don't clear the auth token — it may still be valid for other endpoints or after
-            // a transient server issue. The per-strategy cooldowns prevent recovery spam.
-            App.Logger?.Warning("[Auth] 401 — recovery failed or on cooldown, token kept for retry");
-            return false;
-        }
-
-        /// <summary>
-        /// Attempts to recover the auth token, cheapest strategy first.
-        ///
-        /// 1. /v2/auth/restore-session — confirms the stored token is still the server's. It can
-        ///    only ever clear a TRANSIENT 401, because the endpoint authenticates with the very
-        ///    token we are trying to replace: if the client and server copies have diverged it
-        ///    answers 401 forever, which is why recovery alone never healed a divergence.
-        /// 2. Provider re-validate — /patreon/validate and /discord/validate both re-issue the
-        ///    auth token when the one we present doesn't match (BUG-7DCJHDP3JZ), and the provider
-        ///    OAuth token (not the CCP one) authenticates the call. This is the ONLY client path
-        ///    that can mint a fresh token, so a divergence has to fall through to it.
-        ///
-        /// Returns true if the token was successfully recovered.
-        /// Must NOT call HandleUnauthorizedAsync on any response here (would recurse).
-        /// </summary>
-        private async Task<bool> TryRecoverAuthTokenAsync()
-        {
-            if (string.IsNullOrEmpty(App.Settings?.Current?.UnifiedId))
-                return false;
-
-            if (TryClaimCooldown(ref _lastRestoreSessionAttempt, RestoreSessionCooldown)
-                && await TryRestoreSessionAsync())
-                return true;
-
-            if (TryClaimCooldown(ref _lastProviderRevalidateAttempt, ProviderRevalidateCooldown)
-                && await TryProviderRevalidateAsync())
-                return true;
-
-            return false;
-        }
-
-        /// <summary>
-        /// Marks a recovery strategy as attempted now, or returns false if it is still cooling down.
-        /// </summary>
-        private static bool TryClaimCooldown(ref DateTime lastAttempt, TimeSpan cooldown)
-        {
-            if (DateTime.Now - lastAttempt <= cooldown)
-                return false;
-            lastAttempt = DateTime.Now;
-            return true;
-        }
-
-        /// <summary>
-        /// Recovery strategy 1: ask the server to confirm the stored token.
-        /// </summary>
-        private async Task<bool> TryRestoreSessionAsync()
-        {
-            try
-            {
-                var unifiedId = App.Settings?.Current?.UnifiedId;
-                var storedToken = App.Settings?.Current?.AuthToken;
-                if (string.IsNullOrEmpty(unifiedId) || string.IsNullOrEmpty(storedToken))
-                    return false;
-
-                var body = JsonConvert.SerializeObject(new
-                {
-                    unified_id = unifiedId,
-                    client_version = UpdateService.AppVersion
-                });
-                var request = new HttpRequestMessage(HttpMethod.Post, $"{ProxyBaseUrl}/v2/auth/restore-session");
-                request.Headers.Add("X-Auth-Token", storedToken);
-                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-
-                var response = await _httpClient.SendAsync(request);
-
-                // Contract D: the id we are trying to restore is a merge tombstone. The swap runs
-                // detached (this method executes under _authRecoveryGate), and there is no token
-                // to recover for a tombstone.
-                if (await MergedAccountRecovery.TryHandleAsync(response)) return false;
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    App.Logger?.Warning("[Auth] restore-session failed: {Status}", response.StatusCode);
-                    return false;
-                }
-
-                // restore-session succeeded — the token is still valid on the server.
-                // The original 401 was transient. Server does NOT return a new auth_token
-                // (rotation during restore-session causes race conditions), so we keep
-                // the existing token. If the response does include a new token, adopt it.
-                var json = await response.Content.ReadAsStringAsync();
-                var obj = Newtonsoft.Json.Linq.JObject.Parse(json);
-                var newToken = obj["auth_token"]?.ToString();
-                if (!string.IsNullOrEmpty(newToken) && App.Settings?.Current != null)
-                {
-                    App.Settings.Current.AuthToken = newToken;
-                    App.Settings.Save(suppressCloudBackup: true);
-                    App.Logger?.Information("[Auth] Auth token refreshed from restore-session");
-                }
-                else
-                {
-                    App.Logger?.Information("[Auth] restore-session confirmed token is still valid (transient 401)");
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning("[Auth] restore-session recovery failed: {Error}", ex.Message);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Recovery strategy 2: force the signed-in provider to re-validate, which makes the server
-        /// re-issue the auth token when the stored one no longer matches its hash. Reuses the
-        /// services' own validate entry points — both already persist a re-issued token — so a
-        /// change in <see cref="AppSettings.AuthToken"/> across the call is the success signal.
-        /// </summary>
-        private static async Task<bool> TryProviderRevalidateAsync()
-        {
-            var before = App.Settings?.Current?.AuthToken;
-            try
-            {
-                var patreon = App.Patreon;
-                var discord = App.Discord;
-                if (patreon?.IsAuthenticated == true)
-                {
-                    App.Logger?.Information("[Auth] Re-validating Patreon to have the server re-issue the auth token");
-                    await patreon.ValidateSubscriptionAsync(forceRefresh: true);
-                }
-                else if (discord?.IsAuthenticated == true)
-                {
-                    App.Logger?.Information("[Auth] Re-validating Discord to have the server re-issue the auth token");
-                    await discord.ValidateAndRefreshUserAsync(forceRefresh: true);
-                }
-                else
-                {
-                    // Invite-code / email-only sessions have no provider to mint from; nothing left
-                    // to try short of the user signing in again.
-                    App.Logger?.Warning("[Auth] No provider session available to re-issue the auth token");
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning("[Auth] Provider re-validate failed: {Error}", ex.Message);
-                return false;
-            }
-
-            var after = App.Settings?.Current?.AuthToken;
-            if (!string.IsNullOrEmpty(after) && after != before)
-            {
-                App.Logger?.Information("[Auth] Provider re-validate issued a fresh auth token");
-                return true;
-            }
-
-            App.Logger?.Warning("[Auth] Provider re-validate returned no new auth token — token still diverged");
-            return false;
-        }
+        private static Task<bool> HandleUnauthorizedAsync(HttpResponseMessage response) =>
+            AuthRecovery.HandleUnauthorizedAsync(response);
 
         /// <summary>
         /// Signs an HTTP request with HMAC-SHA256 for anti-cheat verification.
@@ -4725,20 +4316,7 @@ namespace ConditioningControlPanel.Services
                 return false;
             }
 
-            var timestamp = ServerClock.UtcNow.ToUnixTimeSeconds().ToString(); // server-corrected: a skewed PC clock 403s every sync
-            var payload = $"{timestamp}:{body}";
-
-            // Key derived from unified_id + embedded app key
-            const string appKey = "ccp-anticheat-2026";
-            var keyMaterial = $"{unifiedId}:{appKey}";
-            var keyBytes = Encoding.UTF8.GetBytes(keyMaterial);
-
-            using var hmac = new HMACSHA256(keyBytes);
-            var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
-            var signature = Convert.ToHexString(hash).ToLowerInvariant();
-
-            request.Headers.Add("X-CCP-Timestamp", timestamp);
-            request.Headers.Add("X-CCP-Signature", signature);
+            SyncBody.SignRequest(request, unifiedId, body);
             return true;
         }
 
@@ -4759,6 +4337,7 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.OpenRouterApiKey),
             nameof(AppSettings.PlayerLevel),
             nameof(AppSettings.PlayerXP),
+            nameof(AppSettings.ProgressHistory),
             nameof(AppSettings.SkillPoints),
             nameof(AppSettings.UnlockedSkills),
             nameof(AppSettings.HighestLevelEver),
@@ -4857,6 +4436,7 @@ namespace ConditioningControlPanel.Services
         internal static void PreserveLocalOnlyFields(AppSettings current, AppSettings restored)
         {
             if (current == null || restored == null) return;
+            restored.ProgressHistory = current.ProgressHistory;
             restored.CustomAssetsPath = current.CustomAssetsPath;
             restored.DiscordWebhookUrl = current.DiscordWebhookUrl;
             restored.LastSeenUtc = current.LastSeenUtc;
@@ -5299,14 +4879,8 @@ namespace ConditioningControlPanel.Services
         /// refusal is exercisable directly in the suite.</para>
         /// </summary>
         internal static bool RefuseDescentEraLevelReset(
-            string? serverSeason, string? localSeason, bool migrationCompleted, DateTime nowUtc)
-        {
-            if (migrationCompleted) return true;
-            if (nowUtc >= DescentEpochs.SeasonsEndUtc) return true;
-            if (DescentEpochs.IsPostDescentSeasonKey(serverSeason)) return true;
-            if (DescentEpochs.IsPostDescentSeasonKey(localSeason)) return true;
-            return false;
-        }
+            string? serverSeason, string? localSeason, bool migrationCompleted, DateTime nowUtc) =>
+            ProfileAdopt.RefuseDescentEraLevelReset(serverSeason, localSeason, migrationCompleted, nowUtc);
 
         /// <summary>
         /// Settle a submit. THE ACK IS THE ONLY THING THAT MAY WRITE
@@ -5325,57 +4899,15 @@ namespace ConditioningControlPanel.Services
         /// <summary>A completed migration owes the lasting XP bonus, whichever way it went (owner,
         /// 2026-10-06: migrated = bonus); a server-recorded Cycle choice also owes Cycle I. Only
         /// ever raises. Called only for an acked migration. True when it wrote.</summary>
-        internal static bool EnsureCycleBonus(AppSettings settings, string? serverChoice)
-        {
-            var changed = false;
-            if (serverChoice == DescentMigrationChoices.Cycle && settings.DescentCycle < 1)
-            {
-                settings.DescentCycle = 1;
-                changed = true;
-            }
-            if (settings.DescentCycleXpBonus < DescentMigration.CycleXpBonus)
-            {
-                settings.DescentCycleXpBonus = DescentMigration.CycleXpBonus;
-                changed = true;
-            }
-            if (changed)
-                App.Logger?.Information("[Descent] Restored the migration XP bonus from the server's record (choice={Choice}).",
-                    serverChoice ?? "unknown");
-            return changed;
-        }
+        internal static bool EnsureCycleBonus(AppSettings settings, string? serverChoice) =>
+            DescentMigrationAck.EnsureCycleBonus(settings, serverChoice);
 
+        // THE CYCLE BONUS FOLLOWS THE ACCOUNT, NOT THE PC: the ack rides every sync, so it heals the bonus
+        // before the "already settled" return (support ticket, 2026-09-24). Logic shared with the Avalonia
+        // head in Core DescentMigrationAck; an account that migrated on ANOTHER device is settled here too.
         private static void HandleDescentMigrationAck(AppSettings settings, V2DescentMigration? block)
         {
-            if (block?.Completed != true) return;
-
-            // THE CYCLE BONUS FOLLOWS THE ACCOUNT, NOT THE PC. ApplyChoice writes it on the machine
-            // that took the ceremony, and nothing else ever did: a second PC, a reinstall, or a
-            // settings file replaced by another account (support ticket, 2026-09-24) kept the
-            // choice on the server and lost the permanent +10% XP. The ack rides every sync, so
-            // it heals here, before the "already settled" return.
-            if (EnsureCycleBonus(settings, block.Choice)) App.Settings?.Save();
-
-            if (settings.DescentMigrationCompleted) return;   // already settled; idempotent
-
-            // Prefer the server's echo of the choice; fall back to what we submitted. They can
-            // only differ if the account migrated on another device, and the server's word wins.
-            var choice = DescentMigrationChoices.IsValid(block.Choice)
-                ? block.Choice
-                : settings.PendingDescentMigrationChoice;
-
-            settings.DescentMigrationCompleted = true;
-            settings.DescentMigrationChoice = choice;
-            settings.PendingDescentMigrationChoice = null;
-
-            // The withhold's memory is spent here too, and not only in ApplyChoice: an account that
-            // migrated on ANOTHER device never ran ApplyChoice locally, so this is the only place
-            // that clears the marker for it. The predicate does not depend on the clear (Completed
-            // outranks it) — it keeps the settings file from claiming a ceremony is still owed.
-            settings.DescentMigrationOffered = false;
-            App.Settings?.Save();
-
-            App.Logger?.Information("[Descent] Migration ACKNOWLEDGED by server (choice={Choice}). Curve v2 is now this account's curve, permanently.",
-                choice ?? "unknown");
+            if (DescentMigrationAck.Apply(settings, block?.Completed, block?.Choice)) App.Settings?.Save();
         }
 
         /// <summary>

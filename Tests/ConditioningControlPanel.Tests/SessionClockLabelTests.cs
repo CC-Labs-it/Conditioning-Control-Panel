@@ -101,7 +101,7 @@ public class SessionClockLabelTests
     {
         foreach (var lang in Languages)
         {
-            var path = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", lang + ".json");
+            var path = Path.Combine(SourceRoots.LanguagesDirectory, lang + ".json");
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             foreach (var key in NewKeys)
             {

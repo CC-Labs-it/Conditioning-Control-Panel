@@ -1,0 +1,667 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\ContentPackSounds.props" />
+  <Import Project="..\Version.props" />
+
+  <!--
+    The cross-platform head. This replaces WPF, it does not sit beside it: the owner's decision is
+    one UI codebase for Windows and Linux, so a feature is written once and both platforms get it.
+
+    net10.0 with no -windows suffix and no RuntimeIdentifier, same as CCP.Core, so the target
+    framework itself forbids a WPF reference from creeping back in.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>            <!-- 'WinExe' just suppresses the console window; it is not Windows-specific -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>ConditioningControlPanel.Avalonia</RootNamespace>
+    <AssemblyName>CCP.Avalonia</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+    <!-- What Windows shows for the exe (taskbar, Task Manager, file properties): WPF's values
+         (ConditioningControlPanel.csproj:15-19, 36-39), not "CCP.Avalonia". AssemblyTitle is the
+         FileDescription the taskbar names the app by; AssemblyName stays CCP.Avalonia (avares:// URIs). -->
+    <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
+    <Company>CodeBambi</Company>
+    <Product>Conditioning Control Panel</Product>
+    <AssemblyTitle>Conditioning Control Panel</AssemblyTitle>
+    <Description>A professional visual conditioning application with gamification features.</Description>
+    <Copyright>Copyright © 2024-2026 CodeBambi</Copyright>
+    <FileVersion>$(Version).$(CcpBuild)</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Which releases the Linux updater may offer (AppUpdater.BetaInstall, ccp-bugs #1627): "beta" also
+         takes pre-releases. Every Linux build is a beta today; cut the first stable one with -p:CcpReleaseChannel=stable. -->
+    <CcpReleaseChannel Condition="'$(CcpReleaseChannel)' == ''">beta</CcpReleaseChannel>
+    <!-- Hot ReadyToRun code goes straight to tier 1: with PGO it first ran instrumented, which put the tab switches
+         right after a fast startup ~30% behind (docs/avalonia-perf.html, 2026-11-15 startup ledger line). -->
+    <TieredPGO>false</TieredPGO>
+
+    <!-- LibVLC at publish: the VideoLAN.LibVLC.Windows targets add libvlc for x64, x86 AND arm64
+         as Content, and single-file publish packed all three INSIDE the exe (296 MB, 970 entries)
+         that nothing loads: LibVlcAudio.InitializeNative loads <exe dir>\libvlc, the loose copy
+         made by CopyLibVLCAfterPublish below. Off for publish only (`dotnet publish` sets
+         _IsPublishing), so dev and test builds still get bin\...\libvlc\win-x64. -->
+    <VlcWindowsX64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled Condition="'$(_IsPublishing)' == 'true'">false</VlcWindowsArm64Enabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- DEBUG shop preview only (CCP_SHOP_PREVIEW=1, CCP.Core ShopPreviewBackend.BundledSample): the
+         real tabs behind the preview's effects tab. Never in a Release build. WPF ships the same line. -->
+    <EmbeddedResource Include="..\Assets\web\prizecounter\mock\state.sample.json" LogicalName="ShopPreview.state.sample.json" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="CcpReleaseChannel" Value="$(CcpReleaseChannel)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ConditioningControlPanel\Services\Speech\SileroVadGate.cs" Link="Platform\SileroVadGate.cs" />
+    <Compile Include="..\ConditioningControlPanel\Services\ChromeFxNav.cs" Link="Services\ChromeFxNav.cs" />
+    <!-- Reuse WPF's SMTC watcher; the Windows projection is only activated on Windows. -->
+    <Compile Include="..\ConditioningControlPanel\Services\Awareness\SmtcMediaWatcher.cs" Link="Platform\SmtcMediaWatcher.cs" />
+    <PackageDownload Include="Microsoft.Windows.SDK.NET.Ref" Version="[10.0.19041.57]" />
+    <Reference Include="Microsoft.Windows.SDK.NET">
+      <HintPath>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref/10.0.19041.57/lib/net8.0/Microsoft.Windows.SDK.NET.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="WinRT.Runtime">
+      <HintPath>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref/10.0.19041.57/lib/net8.0/WinRT.Runtime.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- Where a subliminal card sits while a mandatory video is up (ccp-bugs #1422): pure z-order rule, one source for both heads. -->
+    <Compile Include="..\ConditioningControlPanel\Services\Subliminal\SubliminalOverVideo.cs" Link="Services\Subliminal\SubliminalOverVideo.cs" />
+    <Compile Include="..\ConditioningControlPanel\Services\Deeper\PlayheadExtrapolator.cs" Link="Services\Deeper\PlayheadExtrapolator.cs" />
+    <Compile Include="..\ConditioningControlPanel\Services\Profile\OwnAvatarPulse.cs" Link="Services\Profile\OwnAvatarPulse.cs" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <!-- Renders the real window offscreen so CI can prove the Linux head DRAWS, not just boots.
+         A desktop screenshot cannot run on a headless runner; this can. -->
+    <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
+    <!-- The Linux/Windows web view. Wraps WebKitGTK on Linux and WebView2 on Windows, so the
+         WPF head's Microsoft.Web.WebView2 dependency does not follow us across. Only Views/Controls/WebHost
+         touches it, and that control draws a fallback panel wherever no web view exists. -->
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.1" />
+    <!-- ColorView, the inline colour panel behind ColorPickerDialog. WPF opened
+         System.Windows.Forms.ColorDialog; this is the cross-platform twin. PINNED to the same
+         12.2.1 as Avalonia itself - a control package built against a different Avalonia minor
+         throws at attach, which no compiler catches. -->
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
+    <!-- Fluent UI System Icons (docs/avalonia-decisions.html, 2026-10-10). Only Controls/Icons/* may
+         name FluentIcons.*: every view draws icons through fx:IconGlyph. Built against Avalonia 12.0;
+         IconGlyphRenderTests proves it draws on 12.2.1 headless. MIT: ThirdPartyNotices/FluentIcons.txt. -->
+    <PackageReference Include="FluentIcons.Avalonia" Version="2.1.343" />
+    <Content Include="ThirdPartyNotices\FluentIcons.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Audio (and later video) on both OSes; see docs/avalonia-decisions.html. Linux loads the
+         system libvlc (libvlc.so.5); only Windows needs the bundled natives. -->
+    <PackageReference Include="LibVLCSharp" Version="3.10.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Studio > Wallpaper > Dynamic on Windows (Platform/WindowsDynamicWallpaper.cs): the DirectComposition visual
+         behind the desktop icons, the same Vortice packages and calls as WPF 7.4.5 (only ever called on Windows). -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.6.2" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
+    <!-- Pure managed MP3 decoding for WPF-style sequential quiz loops. -->
+    <PackageReference Include="NLayer" Version="1.16.0" />
+    <Content Include="ThirdPartyNotices\NLayer.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Vosk speech (Core SpeechEngine): the head references it itself so libvosk ships with it.
+         Vosk.targets picks the native lib by the BUILD machine's OS; build Linux releases on Linux. -->
+    <PackageReference Include="Vosk" Version="0.3.38" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.3" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="1.13.3" />
+    <!-- Not a native asset: its libonnxruntime.so (1.24.4) would clash with OCR's 1.32.0 in the root; both ship, see the
+         sherpa Content in the Linux group below. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.3" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+    <!-- DPAPI for the Windows secret store (Platform/SecretStore.cs), same package WPF uses. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Hang forensics, same package and pin as WPF (ConditioningControlPanel.csproj:135-141): Platform/UiThreadStacks
+         reads the UI thread's managed stack from a PSS snapshot of this process into hang_*.txt. Windows only at
+         run time (the snapshot is a Windows API); on Linux the hang report names that instead. -->
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="4.1.745802" />
+    <!-- Same file sink and version WPF ships (ConditioningControlPanel.csproj:130). -->
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <!-- Remote Control pairing QR, same package and version WPF uses (ConditioningControlPanel.csproj:154). -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- Webcam tracking (Platform/WebcamTracker.cs), docs/avalonia-decisions.html 2026-09-30. 4.13, not
+         WPF's 4.9: no Linux runtime exists for 4.9, and 4.10/4.11 link Ubuntu-22.04-only libs (libavcodec58,
+         libtiff5, gtk2...); 4.13 needs only glibc 2.28 + GTK3 (ldd: nothing missing). OnnxRuntime carries CPU natives
+         for every RID; a RID publish keeps only its own. -->
+    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
+    <!-- 1.32.0, not WPF's 1.20.1: RapidOcrNet needs >= 1.29 (docs/avalonia-decisions.html 2026-11-15 and 2026-12-07). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <!-- Linux Screen OCR engine (Platform/RapidScreenOcrEngine.cs): PaddleOCR PP-OCRv5 via ONNX Runtime, Apache-2.0.
+         Its build/ targets are excluded: the models ship as Content in the Linux group below, so they also reach the test outputs.
+         Its SkiaSharp >= 3.119.1 is Avalonia.Skia's 3.119.4; its NoDependencies Linux native is excluded so the one
+         libSkiaSharp.so stays SkiaSharp.NativeAssets.Linux 3.119.4 (mixed natives fail at runtime). -->
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" ExcludeAssets="build" GeneratePathProperty="true" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" ExcludeAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')))">
+    <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" Version="4.13.0.20260627" />
+    <!-- OnnxRuntime's props copy the win-x64 onnxruntime.dll to the root on any AnyCPU build (11 MB of
+         Windows native in the Linux tarball). -->
+    <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.32.0/runtimes/win-x64/native/*.dll" />
+    <!-- OCR models read from AppContext.BaseDirectory/models/v5 by Platform/RapidScreenOcrEngine: the package's det, cls and
+         Latin recognizer plus Assets/OcrModels, the zh/ja, ko and ru recognizers (PaddleOCR PP-OCRv5, Apache-2.0), as listed
+         with their SHA256 in RapidOCR python/rapidocr/default_models.yaml v3.10.0. -->
+    <Content Include="$(PkgRapidOcrNet)\models\v5\*;..\Assets\OcrModels\*" Link="models\v5\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- sherpa-onnx with its own ONNX Runtime 1.24.4 (it needs the symbol version VERS_1.24.4; OCR's 1.32.0 exports only
+         VERS_1.32.0). Both .so carry RPATH $ORIGIN and the SONAMEs differ (libonnxruntime.so, libonnxruntime.so.1), so the
+         two runtimes load side by side; SherpaWakeSpotter's resolver loads from here (docs/avalonia-decisions.html 2026-12-07). -->
+    <Content Include="$(Pkgorg_k2fsa_sherpa_onnx_runtime_linux-x64)/runtimes/linux-x64/native/*.so" Link="runtimes/linux-x64/native/sherpa/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Program.HideType1Fonts points fontconfig at this. -->
+    <Content Include="Platform\fontconfig-no-type1.conf" Link="fontconfig-no-type1.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- LinuxRaceHost.ProbeScriptPath: a dev build runs the same engine check as the tarball. -->
+    <Content Include="..\packaging\linux\rt-engine-check.sh" Link="packaging\linux\rt-engine-check.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WPF ChaosArt loads these from disk (ConditioningControlPanel.csproj:217).
+         Ship the overlay's promoted art at the same paths, including in single-file publishes. -->
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\menu.png;..\ConditioningControlPanel\assets\Chaos\menu_1.png;..\ConditioningControlPanel\assets\Chaos\menu_2.png;..\ConditioningControlPanel\assets\Chaos\menu_3.png;..\ConditioningControlPanel\assets\Chaos\menu_4.png;..\ConditioningControlPanel\assets\Chaos\menu_5.png;..\ConditioningControlPanel\assets\Chaos\menu_6.png;..\ConditioningControlPanel\assets\Chaos\banner.png"
+             Link="assets\Chaos\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\bubbles\tease.png" Link="assets\Chaos\bubbles\tease.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- ChaosHubMenuFx: the menu art masks and tuning (WPF ChaosHubWindow.xaml.cs:2155). -->
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\menu_1_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_2_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_3_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_4_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_5_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_6_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_fx.json" Link="assets\Chaos\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\menu_logo_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_logo_fx.json" Link="assets\Chaos\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\menu_logo.png" Link="assets\Chaos\menu_logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\recap.png" Link="assets\Chaos\recap.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\menu_?_fx.png;..\ConditioningControlPanel\assets\Chaos\menu_fx.json" Link="assets\Chaos\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\boons\*.png"
+             Link="assets\Chaos\boons\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\bubbles\**\*" Link="assets\Chaos\bubbles\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\biomes\**\*" Link="assets\Chaos\biomes\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\hub\**\*" Link="assets\Chaos\hub\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\crafted\**\*" Link="assets\Chaos\crafted\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\materials\**\*" Link="assets\Chaos\materials\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\backdrops\**\*" Link="assets\Chaos\backdrops\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\guide\intro.png" Link="assets\Chaos\guide\intro.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\portraits\*.png"
+             Link="assets\Chaos\portraits\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The shared sounds at the same logical path as the WPF head (Resources\sounds), minus the
+         content-pack audio in ..\ContentPackSounds.props, which both heads import. WPF's temporary
+         $(CirceNeutralInBoxOverride) is mirrored further down: this head now runs the pack
+         downloader (App ReleaseContentService) and the bark path (BarkHead), so without it a Linux
+         Circe plays the stale mod-locked pack clips. -->
+    <Content Include="..\Assets\sounds\**\*" Link="Resources\sounds\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="$(ContentPackSoundsExclude)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- WPF CopyCirceNeutralOverrides* (csproj :885): CirceNeutralPackPatch re-applies these after every
+         builtin-locked re-extract. A profile moved from Windows always re-extracts (the archive path
+         changed), so without them the neutral voice lines and art reverted (real-profile migration test).
+         None, not Content: VideoLAN.LibVLC.Windows.targets feeds every Content path to MakeRelative, and
+         a file name with a comma breaks that call (MSB4186 on Windows). -->
+    <None Include="..\ConditioningControlPanel\LockedMod\overrides\**\*" Link="LockedMod\overrides\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+    <!-- WPF CornerGifMedia's built-in corner asset (pre-scaled), CornerGifOverlay's fallback. -->
+    <Content Include="..\Assets\spiral_corner.gif" Link="Resources\spiral_corner.gif">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- One icon per launcher tile beside the exe: a desktop shortcut cannot read an embedded resource
+         (WPF csproj :614, Core LauncherShortcuts.IconFolder). -->
+    <Content Include="..\Assets\launcher-icons\*.ico" Link="Resources\launcher-icons\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- The shipped spiral (WPF Resources\spiral.gif): SpiralOverlay's default and the card's Default thumbnail. -->
+    <Content Include="..\Assets\spiral.gif" Link="Resources\spiral.gif">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- The exe's Spirals folder (WPF csproj :708 ships Spirals\spiral.gif, the same bytes): the session
+         delayed-start guard (SessionRunner, WPF SessionEngine.cs:826) needs a gif there on a default install. -->
+    <Content Include="..\Assets\spiral.gif" Link="Spirals\spiral.gif">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- Subliminal whispers (SubliminalWhisper.FindLinkedAudio): the shared Bambi clips and the
+         neutral voice's words.json + clips, at the WPF head's logical paths. -->
+    <Content Include="..\Assets\sub_audio\**\*" Link="Resources\sub_audio\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- The web pages (intake, dtrh, arcademy, codex chapters, ...), served by WebAssetServer on loopback in place of
+         WPF's WebView2 virtual hosts. Same subset WPF ships (ConditioningControlPanel.csproj ArcademyHarnessExclude,
+         RemixTestExclude, ContentPackWebExclude): dev harnesses, node tests, notes and content-pack mp3s stay out. -->
+    <Content Include="..\Assets\web\**\*" Link="Resources\web\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="..\Assets\web\**\*.md;..\Assets\web\**\smoke\**\*;..\Assets\web\**\tests\**\*;..\Assets\web\remix\test\**\*;
+                      ..\Assets\web\**\*demo.html;..\Assets\web\backroom\stations\breakout\**\*.test.js;
+                      ..\Assets\web\backroom\stations\breakout\dev.html;..\Assets\web\backroom\stations\breakout\showcase*;
+                      ..\Assets\web\piecebypiece\dev\**\*;..\Assets\web\piecebypiece\package.json;
+                      ..\Assets\web\prizecounter\mock\**\*;..\Assets\web\prizecounter\dev.html;
+                      ..\Assets\web\fuzz\assets\expo\**\*;..\Assets\web\fuzz\dev\**\*;..\Assets\web\fuzz\package.json;
+                      ..\Assets\web\intake\assets\vo\**\*.mp3;..\Assets\web\intake\assets\sfx\**\*.mp3;
+                      ..\Assets\web\intake\assets\music\**\*.mp3;..\Assets\web\dtrh\assets\**\*.mp3">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="..\Assets\Audio\backroom\words\**\*" Link="Resources\Audio\backroom\words\%(RecursiveDir)%(Filename)%(Extension)" Exclude="..\Assets\Audio\**\README.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemGroup>
+
+  <!-- Keincheck: an MCP server inside the running app so an AI agent can inspect and drive the
+       real UI (tree, properties, clicks, screenshots) on http://127.0.0.1:3001. Debug only - a
+       server that can click and type in the app has no business in a Release build. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <PackageReference Include="Keincheck" Version="0.12.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The ported palette keeps the .xaml extension it has in the WPF head, so a diff against
+         ConditioningControlPanel/Resources/Theme/ stays readable. The SDK only globs *.axaml,
+         hence the explicit include. -->
+    <AvaloniaResource Include="Theme\**\*.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The app's art, LINKED from the shared /Assets root that every head draws on. One set of
+      bytes on disk, one place to edit them, and no head owns them - the WPF head links them the
+      same way and is not a dependency of this one. CCP.VR and a future mobile head add their own
+      link with whatever item type they need; nothing here has to change for them.
+
+      The logical path is preserved on both sides, so a reference reads the same on either head:
+
+          WPF       pack://application:,,,/Resources/features/awareness.png
+          Avalonia  avares://CCP.Avalonia/Resources/features/awareness.png
+
+      Scoped to what the views actually name, measured from the 113 pack:// URIs in the WPF
+      source; about 104 MB with achievements/ and exclusives/ (du -cb over the Include globs below). Deliberately NOT the whole 1.3 GB Resources tree:
+
+        - Twemoji (4,009 files, 19 MB) is not shipped. Icons are Fluent UI System Icons drawn
+          through fx:IconGlyph (Controls/Icons); emoji stay only in content (chat, user data).
+          Do not add emoji TextBlocks as icons.
+        - skills/ (27 files, 4 MB) is globbed: every tree node draws its art. achievements/
+          (70 files, 38 MB) is globbed: AchievementPopup can show any of them.
+        - Audio, video, models and mod assets are Content in the WPF head - loaded off disk at
+          runtime, not compiled in - so they are not resources here either.
+
+      Folders where the views use everything are globbed, so a new file is picked up without a
+      csproj edit. Folders where they use a fraction are explicit, so growth stays a decision.
+    -->
+    <!-- Loose shipped media (loaded via ShippedAsset from Resources/ on disk to keep CCP.Avalonia.dll small;
+         only XAML-bound images, fonts, nav, lockdown, haptics_guide, croupier EMI, logo and registry JSON stay embedded). -->
+    <Content Include="..\Assets\quests\**\*"
+             Link="Resources\quests\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\nav\**\*"
+                      Link="Resources\nav\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="..\Assets\intake\**\*"
+             Link="Resources\intake\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\haptics_guide\**\*"
+                      Link="Resources\haptics_guide\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Assets\lockdown\**\*"
+                      Link="Resources\lockdown\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="..\Assets\descent\**\*"
+             Link="Resources\descent\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\exclusives\**\*"
+             Link="Resources\exclusives\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Home dashboard billboard posters (WPF csproj :411, Core DashboardBillboard roster). -->
+    <Content Include="..\Assets\billboard\*.png"
+             Link="Resources\billboard\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\features\awareness.png;..\Assets\features\bouncing_text.png;..\Assets\features\brain_drain.png;..\Assets\features\Bubble_count.png;..\Assets\features\Bubble_pop.png;..\Assets\features\ccp_banner.png;..\Assets\features\deeper_editor.png;..\Assets\features\flash.png;..\Assets\features\mandatory_videos.png;..\Assets\features\Mind_Wipers.png;..\Assets\features\mysterybox.png;..\Assets\features\Phrase_Lock.png;..\Assets\features\Pink_filter.png;..\Assets\features\remote_control.png;..\Assets\features\spiral_overlay.png;..\Assets\features\subliminal.png;..\Assets\features\vault.png"
+                      Link="Resources\features\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\features\*.png"
+             Exclude="..\Assets\features\awareness.png;..\Assets\features\bouncing_text.png;..\Assets\features\brain_drain.png;..\Assets\features\Bubble_count.png;..\Assets\features\Bubble_pop.png;..\Assets\features\ccp_banner.png;..\Assets\features\deeper_editor.png;..\Assets\features\flash.png;..\Assets\features\mandatory_videos.png;..\Assets\features\Mind_Wipers.png;..\Assets\features\mysterybox.png;..\Assets\features\Phrase_Lock.png;..\Assets\features\Pink_filter.png;..\Assets\features\remote_control.png;..\Assets\features\spiral_overlay.png;..\Assets\features\subliminal.png;..\Assets\features\vault.png"
+             Link="Resources\features\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- WPF csproj:471 session-complete cards (recap card, Presets chip, Mod Creator Cards slots; ModArt fallback). -->
+    <Content Include="..\Assets\Cards\*.png" Link="Resources\Cards\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- WPF csproj:198-205 shipped AI personality presets: both pickers read BaseDirectory/assets/prompts. -->
+    <Content Include="..\ConditioningControlPanel\assets\prompts\*.json" Link="assets\prompts\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\BlinkTrainer\Demo\*.png"
+             Link="Resources\BlinkTrainer\Demo\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\app.ico" Link="Resources\app.ico" />
+    <!-- Header Sparkle wallet's croupier EMI (WPF SparkleWallet.xaml:34-39). -->
+    <AvaloniaResource Include="..\Assets\emi\wallet_croupier_*.png" Link="Resources\emi\%(Filename)%(Extension)" />
+    <!-- WPF EmiFace.PixelFont's shipped Press Start 2P (Resources/emi/fonts), for the ring cards. -->
+    <AvaloniaResource Include="..\Assets\emi\fonts\*.ttf" Link="Resources\emi\fonts\%(Filename)%(Extension)" />
+    <!-- App fonts (Platform/AppFonts.cs, distro-check F1/F4): WPF's display face Fredoka (OFL) and a
+         monochrome Noto Emoji (OFL) for content emoji when the system has no emoji font; Noto Sans Mono
+         (AppFonts.Mono) is the app-wide monospace. Licenses ship
+         next to the binary. -->
+    <!-- Fredoka as static instances (Light..Bold) cut from WPF's variable Fredoka.ttf (OFL, no Reserved Font Name):
+         Avalonia draws a variable font at its default (Light, 300) whatever the FontWeight; WPF/DirectWrite picks the
+         named instance. Regenerate with fontTools instancer when WPF's file changes (2026-11-06). -->
+    <AvaloniaResource Include="..\Assets\fonts\fredoka\*.ttf" Link="Resources\fonts\fredoka\%(Filename)%(Extension)" />
+    <!-- Readable Rows (Controls/Rows/RowFonts): WPF's bundled Nunito Bold + ExtraBold static cuts (OFL), own folder. -->
+    <AvaloniaResource Include="..\Assets\fonts\nunito\*.ttf" Link="Resources\fonts\nunito\%(Filename)%(Extension)" />
+    <!-- The promo card uses the exact static faces shipped by the WPF head. -->
+    <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Promo\*.ttf" Link="Resources\fonts\promo\%(Filename)%(Extension)" />
+    <!-- WPF unlock-card art convention, without staging artwork. -->
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\upgrades\*.png"
+             Link="assets\Chaos\upgrades\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\guide\intro.png" Link="Resources\chaos\guide\intro.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- WPF ChaosAnnouncerOverlay.cs:177-195: shared announce word-art. -->
+    <Content Include="..\ConditioningControlPanel\assets\Chaos\announce\*.png" Link="assets\Chaos\announce\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <AvaloniaResource Include="..\Assets\fonts\NotoEmoji-wght.ttf" Link="Resources\fonts\NotoEmoji-wght.ttf" />
+    <!-- Off-Windows look-alikes for WPF's Windows faces (AppFonts.Options, 2026-11-06): Selawik (Microsoft's
+         OFL Segoe UI fallback, metric-compatible), Anton for Impact, Comic Neue for Comic Sans MS. Own folders,
+         so each avares family source only scans its own faces. -->
+    <AvaloniaResource Include="..\Assets\fonts\ccpsans\*.ttf" Link="Resources\fonts\ccpsans\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Assets\fonts\display\*.ttf" Link="Resources\fonts\display\%(Filename)%(Extension)" />
+    <!-- WPF Controls/Dares/DareLook.cs:86-89: the Dares cards' print and hand faces (OFL). -->
+    <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Dares\*.ttf" Link="Resources\fonts\dares\%(Filename)%(Extension)" />
+    <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\ConditioningControlPanel\Fonts\Promo\OFL.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt;..\ConditioningControlPanel\Fonts\Dares\OFL-*.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- WPF ConditioningControlPanel.csproj:403-416: every emote set the tube plays, loose under Resources\ (Helpers.ShippedAsset):
+         avatar0 (BambiSleep, Sissy, CCP Default at set 1) with its clip_timing.json, and Circe's four poses (Locked, sets 1-4). -->
+    <Content Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json;..\Assets\avatar0_emotes\clip_timing.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes\*.gif;..\Assets\circe_emotes\emotes.json" Link="Resources\circe_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p2\*.gif;..\Assets\circe_emotes_p2\emotes.json" Link="Resources\circe_emotes_p2\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p3\*.gif;..\Assets\circe_emotes_p3\emotes.json" Link="Resources\circe_emotes_p3\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\circe_emotes_p4\*.gif;..\Assets\circe_emotes_p4\emotes.json" Link="Resources\circe_emotes_p4\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The bought 3D companion (owner 2026-12-10, into 1210 for everyone): ONLY her encrypted pack ships (Core Avatar3dPack,
+         written by tools/avatar3d-pack from her private source into the gitignored Assets\avatar3d_pack). Her raw clips, tube
+         layers and dressing room files are never an item of this project. Absent (CI, any fresh clone): she is absent, the
+         V2 slot is empty and the drawn tube with the classic avatar stays (Avatar3dPackShippingTests). -->
+    <Content Include="..\Assets\avatar3d_pack\*.bin" Link="Resources\avatar3d\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\avatar_emotes_registry.json" Link="Resources\avatar_emotes_registry.json" />
+    <Content Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <AvaloniaResource Include="..\Assets\logo2.png" Link="Resources\logo2.png" />
+    <AvaloniaResource Include="..\Assets\web\fuzz\assets\img\emi\sticker-smug.png" Link="Resources\emi\guide.png" />
+    <Content Include="..\Assets\*.png"
+             Exclude="..\Assets\logo2.png"
+             Link="Resources\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The animated dashboard logo (WPF ConditioningControlPanel.csproj:272) and its renderer, one
+         SkiaSharp source compiled into both heads rather than a second copy. -->
+    <AvaloniaResource Include="..\Assets\branding\ccp-logo.jpg" Link="Resources\branding\ccp-logo.jpg" />
+    <Compile Include="..\ConditioningControlPanel\Controls\DashboardLogoRenderer.cs" Link="Controls\DashboardLogoRenderer.cs" />
+
+    <Content Include="..\Assets\achievements\*.png"
+             Link="Resources\achievements\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Profile hero banners (Core CosmeticsPool.Banners), compiled in as WPF ConditioningControlPanel.csproj:436. -->
+    <Content Include="..\Assets\banners\*.png"
+             Link="Resources\banners\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Program art (Core ProgramArtPaths), single level like WPF ConditioningControlPanel.csproj:426.
+         hero_*.png is the read-only run view's Today band (ProgramArtPaths.DayHero). -->
+    <Content Include="..\Assets\programs\banner_*.png;..\Assets\programs\sigil_*.png;..\Assets\programs\plate_*.png;..\Assets\programs\hero_*.png"
+             Link="Resources\programs\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Sparse folders: only what a view names. -->
+    <!-- Every skill node draws its art (WPF CreateSkillNode skills/{id}.png). -->
+    <AvaloniaResource Include="..\Assets\skills\hive_mind.png;..\Assets\skills\pink_rush.png" Link="Resources\skills\%(Filename)%(Extension)" />
+    <Content Include="..\Assets\skills\*.png"
+             Exclude="..\Assets\skills\hive_mind.png;..\Assets\skills\pink_rush.png"
+             Link="Resources\skills\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Built-in sessions are runtime JSON, not Avalonia resources. Match WPF's lowercase
+         assets/sessions output path so Core's loader sees the same files on every head. -->
+    <Content Include="..\Assets\sessions\*.session.json"
+             Link="assets\sessions\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- The banner line pool (Core BannerPoolService reads Resources/banner/lines.<lang>.json), as WPF csproj:661. -->
+    <Content Include="..\Assets\banner\*.json" Link="Resources\banner\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Deeper demo enhancements: Core EnhancementLibrary seeds Resources/DeeperDemos/*.ccpenh.json into the
+         user's library on first launch; as WPF ConditioningControlPanel.csproj:722. -->
+    <Content Include="..\Assets\DeeperDemos\**\*" Link="Resources\DeeperDemos\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- EMI's desk lines: Core EmiLineEngine.FindLinesFile reads Resources/emi/desk-lines.json beside the
+         binary (a dev run finds Assets/emi by walking up, a published install cannot); as WPF csproj:690. -->
+    <Content Include="..\Assets\emi\**\*.json" Link="Resources\emi\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- profile.avatar.rain-portrait.png (shipped by the cosmetics glob) is Rain-derived, CC BY 4.0: its
+         attribution ships beside it; as WPF csproj:239. -->
+    <Content Include="..\Assets\cosmetics\shop\ATTRIBUTION.txt" Link="Resources\cosmetics\shop\ATTRIBUTION.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- Webcam/wake-word/Vosk models, as WPF ConditioningControlPanel.csproj:680. -->
+    <Content Include="..\Assets\Models\**\*" Link="Resources\Models\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="..\Assets\emi\desk-items\**\*.png" Link="Resources\emi\desk-items\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Wardrobe registry + art, read off disk by Core WardrobeCatalog; as WPF ConditioningControlPanel.csproj:236. -->
+    <Content Include="..\Assets\cosmetics\**\*.png;..\Assets\cosmetics\*.json" Link="Resources\cosmetics\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="..\Assets\cosmetics\**\*_28.png;..\Assets\cosmetics\**\*_104.png;..\Assets\cosmetics\**\*_guide.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <!-- Awareness Engine preset packs, as WPF ConditioningControlPanel.csproj:658. -->
+    <Content Include="..\Assets\AwarenessPresets\**\*" Link="Resources\AwarenessPresets\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemGroup>
+
+  <!-- TEMPORARY, mirrors WPF ConditioningControlPanel.csproj $(CirceNeutralInBoxOverride): the gender-neutral
+       Circe clips re-added in-box until the rebuilt mod-locked pack ships (ReleaseContentService checks the
+       install folder before the content folder). The WPF csproj is the SOURCE OF TRUTH
+       (build-content-packs.ps1 reads it there): copy any change to that list here, and delete this block
+       together with the WPF one (see its TO REMOVE note). -->
+  <PropertyGroup>
+    <CirceNeutralInBoxOverride>
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\achievement_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\activity_change_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\activity_change_6.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\attention_lost_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\attention_lost_deep_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t1_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t1_5.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t2_5.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t3_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t4_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\blink_t5_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\braindrain_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_game_done_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_game_fail_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_miss_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_pop_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_pop_13.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\bubble_pop_7.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\cam_denied_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\chaos_pick_gg_rabbits_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\chaos_pick_gg_rabbits_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\chaos_wave_cleared_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\chaos_wave_cleared_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_discord_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_marathon_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_maxlevel_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_mute_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_patreon_up_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_streaming_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\egg_tutorial_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\face_found_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\flash_24.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\flash_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\gaze_reward_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\hold_success_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\hold_success_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\idle_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\idle_resume_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\kw_offlimits_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\kw_offlimits_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\kw_reinforce_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\kw_reinforce_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\level_up_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lockcard_clean_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lockcard_sloppy_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lockdown_off_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lockdown_on_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lockdown_tick_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\lucky_proc_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mantra_circe_36_resp.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mantra_done_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\memory_recall_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mindwipe_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_affection_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_affection_6.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_generic_12.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_generic_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_generic_7.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_chat_reply_question_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_greeting_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_idle_phone_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_idle_phone_8.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_session_nudge_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mobile_voicenote_intro_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mod_change_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\mouth_open_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\ms_session_60_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\phase_deepen_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\phase_deepen_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\phase_deepen_8.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\pinkrush_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\quest_done_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\quest_progress_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\quiz_done_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\remote_cmd_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\remote_cmd_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\remote_connect_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\roadmap_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_complete_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_absence_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_absence_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_latenight_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_latenight_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_long_absence_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_recent_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_start_recent_6.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\session_stopped_early_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\skill_unlock_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\still_10_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\still_5_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\streak_break_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\streak_up_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\subliminal_20.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\subliminal_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\subliminal_9.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\tongue_out_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\tongue_out_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_check_fail_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_check_fail_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_check_pass_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_end_1.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_end_4.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_pre_2.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_pre_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_pre_6.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_pre_7.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_start_3.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\video_start_6.mp3;
+      ..\Assets\sounds\companion_audio\mods\builtin-locked\xp_gain_2.mp3;
+      ..\Assets\web\intake\assets\vo\q_crc_h3_betaplace.mp3;
+      ..\Assets\web\intake\assets\vo\q_crc_h3_ci_betacomfort.mp3;
+      ..\Assets\web\intake\assets\vo\q_crc_h3_mantra_beta.mp3;
+      ..\Assets\web\intake\assets\vo\q_crc_h3_yn_betaadmit.mp3;
+      ..\Assets\web\intake\assets\vo\sure_circe_16.mp3
+    </CirceNeutralInBoxOverride>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(CirceNeutralInBoxOverride)" Link="Resources\$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)\..\Assets','%(FullPath)'))">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CCP.Core\CCP.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Vosk.targets picks libvosk by the BUILD machine's OS, not the RID, so a linux-x64 publish made on Windows
+       shipped the four win-x64 DLLs and no libvosk.so (speech off, build-tarball.sh stops). Whatever the build
+       machine, a linux publish gets the package's linux-x64 lib and none of the Windows ones. -->
+  <Target Name="VoskLinuxNativeAfterPublish" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <Copy SourceFiles="$(NuGetPackageRoot)vosk\0.3.38\build\lib\linux-x64\libvosk.so" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Delete Files="$(PublishDir)libvosk.dll;$(PublishDir)libgcc_s_seh-1.dll;$(PublishDir)libstdc++-6.dll;$(PublishDir)libwinpthread-1.dll" />
+  </Target>
+
+  <!-- Windows single-file publish bundles libvlc.dll and its plugins, where LibVLC cannot load them ("Dll was not
+       found"). Same fix as the WPF head (ConditioningControlPanel.csproj CopyLibVLCAfterPublish): the x64 natives go
+       loose into publish\libvlc\, which LibVlcAudio points Core.Initialize at. -->
+  <Target Name="CopyLibVLCAfterPublish" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <ItemGroup>
+      <LibVLCFiles Include="$(NuGetPackageRoot)videolan.libvlc.windows\3.0.24\build\x64\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LibVLCFiles)" DestinationFolder="$(PublishDir)libvlc\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- WinRT OCR is Windows-only; ship the self-contained helper beside the single-file head. -->
+  <Target Name="PublishWindowsOcrHelper" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <MSBuild Projects="..\CCP.Ocr.Windows\CCP.Ocr.Windows.csproj" Targets="Restore;Publish"
+             RemoveProperties="PublishProfile;TargetFramework"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true;PublishReadyToRun=false;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))\" />
+  </Target>
+</Project>

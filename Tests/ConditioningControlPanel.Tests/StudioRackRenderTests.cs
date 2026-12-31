@@ -440,7 +440,7 @@ public class StudioRackRenderTests
             Assert.True(ToolTipService.GetShowOnDisabled(panel.BtnWpSave));
         });
 
-        var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", "en.json"))).RootElement;
+        var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(SourceRoots.LanguagesDirectory, "en.json"))).RootElement;
         Assert.Equal("Dynamic is drawn live, so there is no file to save. Switch to Static to save a picture.",
             en.GetProperty("hint_wallpaper_save_dynamic").GetString());
         Assert.StartsWith("Static and Own image:", en.GetProperty("hint_wallpaper_save").GetString());
@@ -638,7 +638,7 @@ public class StudioRackRenderTests
 
     private static string RepoRoot()
     {
-        // bin/Debug/net8.0 -> Tests/<proj> -> Tests -> repo root
+        // bin/Debug/net10.0 -> Tests/<proj> -> Tests -> repo root
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
             dir = dir.Parent;
@@ -648,7 +648,7 @@ public class StudioRackRenderTests
 
     private static IEnumerable<string> BuiltInModRuleFiles()
     {
-        var root = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "sounds",
+        var root = Path.Combine(RepoRoot(), "Assets", "sounds",
                                 "companion_audio", "mods");
         var files = Directory.GetDirectories(root, "builtin-*")
                              .Select(d => Path.Combine(d, "bark_rules.json"))

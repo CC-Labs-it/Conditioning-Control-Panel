@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -14,6 +18,7 @@ namespace ConditioningControlPanel.Tests;
 /// the marker lines (DiagMarkers), retains the MaxDiagMatches most-recent in order, and caps the
 /// joined section at MaxDiagSectionChars. These tests pin that contract headlessly.
 /// </summary>
+[Collection(BugReportPortabilityCollection.Name)]
 public class BugReportDiagnosticsTests
 {
     private static string[] MarkerLine(string marker, int n) =>
@@ -161,8 +166,8 @@ public class BugReportDiagnosticsTests
         var list = new List<string>();
         var when = new DateTime(2026, 8, 3, 14, 30, 0, DateTimeKind.Utc);
 
-        BugReportService.AppendRecentReport(list, "BUG-0123456789", when, BugReportService.ReportKind.Bug);
-        BugReportService.AppendRecentReport(list, "BUG-9876543210", when, BugReportService.ReportKind.Suggestion);
+        BugReportService.AppendRecentReport(list, "BUG-0123456789", when, ReportKind.Bug);
+        BugReportService.AppendRecentReport(list, "BUG-9876543210", when, ReportKind.Suggestion);
 
         Assert.Equal(2, list.Count);
         Assert.StartsWith("BUG-0123456789|2026-08-03T14:30:00", list[0]);
@@ -176,7 +181,7 @@ public class BugReportDiagnosticsTests
         var list = new List<string>();
         int total = BugReportService.MaxRecentReports + 15;
         for (int i = 0; i < total; i++)
-            BugReportService.AppendRecentReport(list, $"BUG-{i:D10}", DateTime.UtcNow, BugReportService.ReportKind.Bug);
+            BugReportService.AppendRecentReport(list, $"BUG-{i:D10}", DateTime.UtcNow, ReportKind.Bug);
 
         Assert.Equal(BugReportService.MaxRecentReports, list.Count);
         // The kept window is the NEWEST entries, still oldest-first in storage order.
@@ -190,12 +195,12 @@ public class BugReportDiagnosticsTests
     public void RecentReports_BlankToken_And_NullList_Ignored()
     {
         var list = new List<string>();
-        BugReportService.AppendRecentReport(list, null, DateTime.UtcNow, BugReportService.ReportKind.Bug);
-        BugReportService.AppendRecentReport(list, "   ", DateTime.UtcNow, BugReportService.ReportKind.Bug);
+        BugReportService.AppendRecentReport(list, null, DateTime.UtcNow, ReportKind.Bug);
+        BugReportService.AppendRecentReport(list, "   ", DateTime.UtcNow, ReportKind.Bug);
         Assert.Empty(list);
 
         // Null list must not throw.
-        BugReportService.AppendRecentReport(null!, "BUG-0000000001", DateTime.UtcNow, BugReportService.ReportKind.Bug);
+        BugReportService.AppendRecentReport(null!, "BUG-0000000001", DateTime.UtcNow, ReportKind.Bug);
     }
 
     [Fact]
@@ -203,18 +208,18 @@ public class BugReportDiagnosticsTests
     {
         var list = new List<string>();
         BugReportService.AppendRecentReport(list, "BUG-1111111111",
-            new DateTime(2026, 8, 1, 10, 0, 0, DateTimeKind.Utc), BugReportService.ReportKind.Bug);
+            new DateTime(2026, 8, 1, 10, 0, 0, DateTimeKind.Utc), ReportKind.Bug);
         BugReportService.AppendRecentReport(list, "BUG-2222222222",
-            new DateTime(2026, 8, 2, 10, 0, 0, DateTimeKind.Utc), BugReportService.ReportKind.Suggestion);
+            new DateTime(2026, 8, 2, 10, 0, 0, DateTimeKind.Utc), ReportKind.Suggestion);
 
         var rows = BugReportService.ParseRecentReports(list);
 
         Assert.Equal(2, rows.Count);
         Assert.Equal("BUG-2222222222", rows[0].Token);           // newest first
-        Assert.Equal(BugReportService.ReportKind.Suggestion, rows[0].Kind);
+        Assert.Equal(ReportKind.Suggestion, rows[0].Kind);
         Assert.Equal(new DateTime(2026, 8, 2, 10, 0, 0, DateTimeKind.Utc), rows[0].TimestampUtc);
         Assert.Equal("BUG-1111111111", rows[1].Token);
-        Assert.Equal(BugReportService.ReportKind.Bug, rows[1].Kind);
+        Assert.Equal(ReportKind.Bug, rows[1].Kind);
     }
 
     [Fact]
@@ -233,7 +238,7 @@ public class BugReportDiagnosticsTests
         Assert.Null(rows[0].TimestampUtc);
         Assert.Equal("BUG-BARE0000001", rows[1].Token);
         Assert.Null(rows[1].TimestampUtc);
-        Assert.Equal(BugReportService.ReportKind.Bug, rows[1].Kind);
+        Assert.Equal(ReportKind.Bug, rows[1].Kind);
 
         Assert.Empty(BugReportService.ParseRecentReports(null));
     }
@@ -258,7 +263,7 @@ public class BugReportDiagnosticsTests
         // What AppendRecentReport writes must be exactly what ParseRecentReports accepts.
         var list = new List<string>();
         var when = new DateTime(2026, 8, 3, 14, 30, 0, DateTimeKind.Utc);
-        BugReportService.AppendRecentReport(list, "BUG-0123456789", when, BugReportService.ReportKind.Bug);
+        BugReportService.AppendRecentReport(list, "BUG-0123456789", when, ReportKind.Bug);
 
         var rows = BugReportService.ParseRecentReports(list);
         Assert.Equal(when, rows[0].TimestampUtc);
@@ -271,13 +276,13 @@ public class BugReportDiagnosticsTests
         // The record is pipe-delimited; an unsanitized pipe would push the stamp into the kind slot.
         var list = new List<string>();
         var when = new DateTime(2026, 8, 3, 14, 30, 0, DateTimeKind.Utc);
-        BugReportService.AppendRecentReport(list, "BUG-123|456", when, BugReportService.ReportKind.Suggestion);
+        BugReportService.AppendRecentReport(list, "BUG-123|456", when, ReportKind.Suggestion);
 
         Assert.Equal(3, list[0].Split('|').Length);
         var rows = BugReportService.ParseRecentReports(list);
         Assert.Equal("BUG-123456", rows[0].Token);
         Assert.Equal(when, rows[0].TimestampUtc);
-        Assert.Equal(BugReportService.ReportKind.Suggestion, rows[0].Kind);
+        Assert.Equal(ReportKind.Suggestion, rows[0].Kind);
     }
 
     // ------------------------------------------------------------------
@@ -423,4 +428,146 @@ public class BugReportDiagnosticsTests
         // A file stamped in the future means the clock moved, not that a freeze is pending.
         Assert.False(BugReportService.ShouldPreAttachHangReport(now.AddHours(2), now, isSuggestion: false));
     }
+
+    [Fact]
+    public void VersionSeam_ControlsHeadersDraftAndCurrentCrashFiltering()
+    {
+        var oldVersion = CoreReleaseContent.AppVersionProvider;
+        try
+        {
+            CoreReleaseContent.AppVersionProvider = () => "9.8.7";
+            var service = new BugReportService();
+            var client = (HttpClient)typeof(BugReportService)
+                .GetField("_httpClient", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(service)!;
+
+            Assert.Equal("9.8.7", client.DefaultRequestHeaders.GetValues("X-Client-Version").Single());
+            Assert.Equal("ConditioningControlPanel/9.8.7", client.DefaultRequestHeaders.UserAgent.ToString());
+            Assert.Equal("9.8.7", service.CreateDraft("", "", includeAppLog: false).Metadata.AppVersion);
+
+            var filter = typeof(BugReportService).GetMethod(
+                "FilterToCurrentVersion", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var log = "prefix\n" +
+                "CRASH REPORT - old\nApp Version: 9.8.6\n" +
+                "CRASH REPORT - current\nApp Version: 9.8.7\n";
+            var filtered = (string)filter.Invoke(null, new object[] { log })!;
+            Assert.DoesNotContain("CRASH REPORT - old", filtered);
+            Assert.Contains("CRASH REPORT - current", filtered);
+        }
+        finally
+        {
+            CoreReleaseContent.AppVersionProvider = oldVersion;
+        }
+    }
+
+    [Fact]
+    public void Draft_UnseededUsesSafeCoreDefaults_AndDoesNotReadDiagnosticsWithoutOptIn()
+    {
+        var oldVersion = CoreReleaseContent.AppVersionProvider;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldPackage = CoreMods.ActiveModPackageProvider;
+        var oldTail = BugReportService.DiagnosticTailProvider;
+        var oldHeader = BugReportService.ActiveModHeaderProvider;
+        try
+        {
+            BugReportService.ActiveModHeaderProvider = null;
+            CoreReleaseContent.AppVersionProvider = null;
+            CoreSettings.ServiceProvider = null;
+            CoreMods.ActiveModPackageProvider = null;
+            BugReportService.DiagnosticTailProvider = _ => throw new InvalidOperationException("opt-in callback must not run");
+
+            var draft = new BugReportService().CreateDraft("description", "steps", includeAppLog: false);
+
+            Assert.Equal("0.0.0", draft.Metadata.AppVersion);
+            Assert.Equal("en", draft.Metadata.Language);
+            Assert.Equal("unknown", draft.Metadata.ActiveModId);
+            Assert.False(draft.IncludeAppLog);
+            Assert.Empty(draft.ScrubbedAppLog);
+        }
+        finally
+        {
+            CoreReleaseContent.AppVersionProvider = oldVersion;
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreMods.ActiveModPackageProvider = oldPackage;
+            BugReportService.DiagnosticTailProvider = oldTail;
+            BugReportService.ActiveModHeaderProvider = oldHeader;
+        }
+    }
+
+    [Fact]
+    public void Draft_UsesActivePackagePrivacyClassifier_NotInstalledList()
+    {
+        var oldPackage = CoreMods.ActiveModPackageProvider;
+        var oldInstalled = CoreMods.InstalledModsProvider;
+        var oldHeader = BugReportService.ActiveModHeaderProvider;
+        try
+        {
+            // The mod field alone: the WPF head's renderer tail (ActiveModHeaderProvider) is off here.
+            BugReportService.ActiveModHeaderProvider = null;
+            // Deliberately make the installed-list answer disagree: the service must inspect the
+            // active package's built-in bit, not infer identity from enumeration.
+            CoreMods.InstalledModsProvider = () => new Dictionary<string, ModPackage>();
+            CoreMods.ActiveModPackageProvider = () => new ModPackage(
+                new ModManifest { Id = "locally-authored" }, null, isBuiltIn: false);
+
+            var custom = new BugReportService().CreateDraft("", "", includeAppLog: false);
+            Assert.Equal("custom-mod", custom.Metadata.ActiveModId);
+
+            CoreMods.ActiveModPackageProvider = () => new ModPackage(
+                new ModManifest { Id = "built-in-id" }, null, isBuiltIn: true);
+            var builtIn = new BugReportService().CreateDraft("", "", includeAppLog: false);
+            Assert.Equal("built-in-id", builtIn.Metadata.ActiveModId);
+
+            CoreMods.ActiveModPackageProvider = null;
+            var unknown = new BugReportService().CreateDraft("", "", includeAppLog: false);
+            Assert.Equal("unknown", unknown.Metadata.ActiveModId);
+        }
+        finally
+        {
+            CoreMods.ActiveModPackageProvider = oldPackage;
+            CoreMods.InstalledModsProvider = oldInstalled;
+            BugReportService.ActiveModHeaderProvider = oldHeader;
+        }
+    }
+
+    [Fact]
+    public void Draft_OnlyReadsDiagnosticTailWhenBugLogOptInIsEnabled()
+    {
+        var oldTail = BugReportService.DiagnosticTailProvider;
+        try
+        {
+            int calls = 0;
+            BugReportService.DiagnosticTailProvider = maxLines =>
+            {
+                calls++;
+                Assert.Equal(200, maxLines);
+                return "portability-tail";
+            };
+            var service = new BugReportService();
+
+            var omitted = service.CreateDraft("", "", includeAppLog: false);
+            Assert.Equal(0, calls);
+            Assert.Empty(omitted.ScrubbedAppLog);
+
+            var included = service.CreateDraft("", "", includeAppLog: true);
+            Assert.Equal(1, calls);
+            Assert.True(included.IncludeAppLog);
+            Assert.Contains("portability-tail", included.ScrubbedAppLog);
+
+            var suggestion = service.CreateDraft("", "", includeAppLog: true, ReportKind.Suggestion);
+            Assert.Equal(1, calls);
+            Assert.False(suggestion.IncludeAppLog);
+            Assert.Empty(suggestion.ScrubbedAppLog);
+        }
+        finally
+        {
+            BugReportService.DiagnosticTailProvider = oldTail;
+        }
+    }
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class BugReportPortabilityCollection
+{
+    public const string Name = "BugReportPortability";
 }

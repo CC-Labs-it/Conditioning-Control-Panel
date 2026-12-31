@@ -22,8 +22,6 @@ internal static class LandingChrome
 
     public static readonly FontFamily Display = new(new Uri("pack://application:,,,/"), "./Fonts/#Fredoka, Segoe UI");
 
-    private const string ProxyBase = "https://codebambi-proxy.vercel.app";
-
     public static SolidColorBrush Brush(Color c, byte alpha = 255)
     {
         var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
@@ -50,11 +48,20 @@ internal static class LandingChrome
 
         if (!string.IsNullOrEmpty(avatarPath) && avatarPath.StartsWith("/", StringComparison.Ordinal))
         {
+            _ = LoadFaceAsync(avatarPath);
+        }
+        async System.Threading.Tasks.Task LoadFaceAsync(string path)
+        {
             try
             {
+                var viewer = Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId;
+                var bytes = await Services.Friends.FriendAvatar.FetchAsync(path, Services.BackRoom.BackRoomApi.BaseUrl,
+                    Services.BackRoom.BackRoomApi.AppIdentity);
+                if (viewer != Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId) return;
+                using var buffer = new System.IO.MemoryStream(bytes);
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
-                bmp.UriSource = new Uri(ProxyBase + avatarPath, UriKind.Absolute);
+                bmp.StreamSource = buffer;
                 bmp.DecodePixelWidth = (int)Math.Ceiling(size * 2);
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.EndInit();

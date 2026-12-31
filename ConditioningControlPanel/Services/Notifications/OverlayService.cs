@@ -249,7 +249,7 @@ public class OverlayService : IDisposable
     {
         if (_pinkLayer == null)
         {
-            _pinkLayer = new Compositor.PinkTintLayer(App.Compositor!) { WearsLooks = true };
+            _pinkLayer = new Compositor.PinkTintLayer(App.Compositor!.Wake, App.Compositor!.ResortLayers) { WearsLooks = true };
             App.Compositor!.RegisterLayer(_pinkLayer);
             PushStepAside();   // a first show under Super only starts hidden, no flash of tint
         }
@@ -388,11 +388,9 @@ public class OverlayService : IDisposable
 
     // Spiral randomizer (#641): when SpiralRandomize is on, GetSpiralPath picks a random spiral
     // from the pool at overlay/session START (never per-tick — the decoded-frame cache above is
-    // keyed by path and a mid-run re-decode causes a ~1s hitch). _lastRandomSpiralPath backs the
+    // keyed by path and a mid-run re-decode causes a ~1s hitch). the shared SpiralPool backs the
     // no-repeat guard so we don't draw the same spiral twice in a row when >1 is available.
-    private static readonly string[] SpiralExtensions = { ".gif", ".png", ".jpg", ".jpeg", ".webp" };
-    private readonly Random _spiralRandom = new();
-    private string? _lastRandomSpiralPath;
+    private readonly SpiralPool _spiralPool = new();
 
     public bool IsRunning => _isRunning;
 
@@ -513,57 +511,8 @@ public class OverlayService : IDisposable
             /// configured/default spiral. Called only at overlay/session start (never per-tick).
             /// </summary>
             private string? PickRandomSpiral(string? configured)
-            {
-                try
-                {
-                    var library = Path.Combine(App.UserDataPath, "Spirals");
+                => _spiralPool.Pick(configured, Path.Combine(App.UserDataPath, "Spirals"));
 
-                    // Pool directory: folder of the configured spiral, else the user Spirals library.
-                    var poolDir = !string.IsNullOrEmpty(configured)
-                        ? Path.GetDirectoryName(configured)
-                        : library;
-
-                    // Bug #1053. "Select spiral GIF" browses the whole disk, so `configured` can
-                    // be a file the user happened to have on their Desktop - and this branch then
-                    // widens ONE file into EVERY image in its folder, drawn fullscreen. That is
-                    // how the app showed someone a family photo it was never given. Picking a file
-                    // out of Desktop/Downloads/Pictures says nothing about the rest of that folder,
-                    // so those roots are refused and we fall back to the Spirals library, which is
-                    // the only pool the setting's tooltip ever promised.
-                    if (SecurityHelper.IsPersonalFolderRoot(poolDir))
-                    {
-                        App.Logger?.Warning(
-                            "[Overlay] Spiral randomize: refusing {Pool} as a spiral pool (personal/system folder) " +
-                            "- falling back to the Spirals library", poolDir);
-                        poolDir = library;
-                    }
-
-                    if (string.IsNullOrEmpty(poolDir) || !Directory.Exists(poolDir))
-                        return null;
-
-                    var pool = Directory.GetFiles(poolDir)
-                        .Where(f => SpiralExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                        .ToList();
-
-                    if (pool.Count == 0) return null;
-                    if (pool.Count == 1) return pool[0];
-
-                    // No-repeat guard (mirrors WallpaperService.Shuffle): avoid the previous pick.
-                    string pick;
-                    do
-                    {
-                        pick = pool[_spiralRandom.Next(pool.Count)];
-                    } while (pick == _lastRandomSpiralPath);
-
-                    _lastRandomSpiralPath = pick;
-                    return pick;
-                }
-                catch (Exception ex)
-                {
-                    App.Logger?.Error(ex, "[Overlay] Failed to pick random spiral");
-                    return null;
-                }
-            }
     public void Start()
     {
         if (_isRunning) return;
@@ -1480,11 +1429,7 @@ public class OverlayService : IDisposable
     /// that exact curve (nobody's 10-50% setting changes); above it the line climbs steeply so
     /// 100% paints at 0.6. Every spiral opacity path goes through here.
     /// </summary>
-    internal static double SpiralPaint(double f)
-    {
-        f = double.IsNaN(f) ? 0 : Math.Clamp(f, 0, 1);
-        return f <= 0.5 ? f * 0.1 : 0.05 + (f - 0.5) * 1.1;
-    }
+    internal static double SpiralPaint(double f) => SpiralFrames.Paint(f);
 
     private void ApplySpiralOpacityDirect(double opacity)
     {
@@ -1986,38 +1931,16 @@ public class OverlayService : IDisposable
                     if (propertyItem?.Value != null && propertyItem.Value.Length >= 4)
                     {
                         frameDelayMs = BitConverter.ToInt32(propertyItem.Value, 0) * 10;
-                        if (frameDelayMs < 20 || frameDelayMs > 500) frameDelayMs = 50;
                     }
                 }
                 catch (Exception ex) { App.Logger?.Debug("Spiral: Could not read GIF frame delay: {Error}", ex.Message); }
 
-                delay = TimeSpan.FromMilliseconds(frameDelayMs);
-
-                // Downscale + budget the frame cache (#572 "3.5 GB / laggy" report): frames were
-                // decoded at the GIF's native size with no cap — a fullscreen-sized custom spiral
-                // (SpiralPath) at 120 Bgra32 frames retains ~1 GB. The spiral is stretched over
-                // the whole screen at low opacity, so capping the long side loses nothing
-                // visually, and the byte budget bounds the worst case regardless of dimensions.
-                const int maxDimension = 1280;
-                const long maxCacheBytes = 300L * 1024 * 1024;
-
-                double frameScale = Math.Min(1.0, (double)maxDimension / Math.Max(gif.Width, gif.Height));
-                int frameW = Math.Max(1, (int)Math.Round(gif.Width * frameScale));
-                int frameH = Math.Max(1, (int)Math.Round(gif.Height * frameScale));
-                long bytesPerFrame = (long)frameW * frameH * 4;
-
-                var maxFrames = (int)Math.Min(Math.Min(frameCount, 120),
-                    Math.Max(8, maxCacheBytes / Math.Max(1, bytesPerFrame)));
-                // Ceiling, not integer division: floor-step keeps frames 0..maxFrames-1 and
-                // silently drops the tail for any GIF with maxFrames <= frameCount < 2*maxFrames,
-                // breaking the loop point (#683 family). Ceiling subsamples the whole clip evenly;
-                // scaling the delay by the stride preserves the wall-clock loop duration.
-                var step = Math.Max(1, (int)Math.Ceiling(frameCount / (double)maxFrames));
-                if (step > 1)
-                    delay = TimeSpan.FromMilliseconds(frameDelayMs * step);
-                if (maxFrames < Math.Min(frameCount, 120))
+                // Downscale + budget the frame cache (#572), stride and delay: SpiralFrames.Plan, shared with every head.
+                var (frameW, frameH, maxFrames, step, delayMs) = SpiralFrames.Plan(gif.Width, gif.Height, frameCount, frameDelayMs);
+                delay = TimeSpan.FromMilliseconds(delayMs);
+                if (maxFrames < Math.Min(frameCount, SpiralFrames.MaxFrames))
                     App.Logger?.Warning("Spiral: frame cache capped at {Frames} frames ({W}x{H}) to stay under {MB} MB — a smaller spiral GIF will loop smoother",
-                        maxFrames, frameW, frameH, maxCacheBytes / (1024 * 1024));
+                        maxFrames, frameW, frameH, SpiralFrames.MaxCacheBytes / (1024 * 1024));
 
                 for (int i = 0; i < frameCount && frames.Count < maxFrames; i += step)
                 {

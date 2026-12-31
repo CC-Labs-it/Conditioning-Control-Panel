@@ -360,8 +360,7 @@ public class PlayDoorRenderTests
     [Fact]
     public void PlayHeroMapFeedsEveryHeroBrush()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
 
         var start = source.IndexOf("var playHeroMap", StringComparison.Ordinal);
         Assert.True(start >= 0, "playHeroMap is gone from MainWindow.xaml.cs - the Play wall no longer repaints on a mod switch");
@@ -403,7 +402,7 @@ public class PlayDoorRenderTests
         // The paths are resolved through ModResourceResolver at runtime, which falls back to the
         // embedded copy when no mod overrides them. A renamed or missing fallback is a blank card
         // on the default install and a broken contract for every .ccpmod on disk.
-        var root = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources");
+        var root = Path.Combine(RepoRoot(), "Assets");
         foreach (var (brush, path) in HeroBrushes)
         {
             var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
@@ -723,21 +722,13 @@ public class PlayDoorRenderTests
         });
     }
 
-    /// <summary>
-    /// The product's own C# sources. Build output is skipped for the obvious reason, and
-    /// <c>.claude/</c> because a developer's git worktrees live under it — those are other
-    /// branches' copies of this repo and asserting against them would fail on whatever anyone
-    /// happens to have checked out.
-    /// </summary>
-    private static IEnumerable<string> SourceFiles() =>
-        Directory.EnumerateFiles(Path.Combine(RepoRoot(), "ConditioningControlPanel"), "*.cs", SearchOption.AllDirectories)
-                 .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                             && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                             && !f.Contains($"{Path.DirectorySeparatorChar}.claude{Path.DirectorySeparatorChar}"));
+    /// <summary>The product's own C# sources, across every product root — see
+    /// <see cref="SourceRoots"/> for which roots and which directories it skips.</summary>
+    private static IEnumerable<string> SourceFiles() => SourceRoots.EnumerateProductSources("*.cs");
 
     private static IEnumerable<string> BuiltInModRuleFiles()
     {
-        var root = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "sounds",
+        var root = Path.Combine(RepoRoot(), "Assets", "sounds",
                                 "companion_audio", "mods");
         var files = Directory.GetDirectories(root, "builtin-*")
                              .Select(d => Path.Combine(d, "bark_rules.json"))

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -39,7 +39,7 @@ public class EmiCodexTests
 
     private static Dictionary<string, string> English()
     {
-        var path = Path.Combine(AppDir(), "Localization", "Languages", "en.json");
+        var path = Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
         Assert.True(File.Exists(path), path);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -61,7 +61,7 @@ public class EmiCodexTests
     [Fact]
     public void The_book_sits_sixth_in_the_catalogue()
     {
-        Assert.Equal(5, EmiTargets.OrderOf(EmiCodex.TargetId));
+        Assert.Equal(EmiCodex.TargetId, EmiDoors.All[5].Id);
         Assert.Equal(EmiCodex.TargetId, EmiTargets.All[5].Id);
     }
 
@@ -76,7 +76,6 @@ public class EmiCodexTests
         Assert.NotNull(t);
         Assert.True(t!.Available, "the book must never be hidden from anybody");
         Assert.False(t.Locked, "the book must never be behind a tier gate");
-        Assert.Null(t.Gate);
     }
 
     [Fact]
@@ -96,7 +95,7 @@ public class EmiCodexTests
     [Fact]
     public void The_label_is_in_all_nine_language_files_and_fits_a_card()
     {
-        var dir = Path.Combine(AppDir(), "Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
         foreach (var f in files)
@@ -520,7 +519,7 @@ public class EmiCodexTests
     /// alive. Cheap enough at this size, and it keeps every reader below to one line.</summary>
     private static JsonElement LinesFile()
     {
-        var path = Path.Combine(AppDir(), "Resources", "emi", "desk-lines.json");
+        var path = Path.Combine(RepoRoot(), "Assets", "emi", "desk-lines.json");
         Assert.True(File.Exists(path), path);
         return JsonDocument.Parse(File.ReadAllText(path)).RootElement.Clone();
     }
@@ -637,7 +636,7 @@ public class EmiCodexTests
     [Fact]
     public void The_book_offer_is_not_deferred()
     {
-        var path = Path.Combine(AppDir(), "Resources", "emi", "desk-lines.json");
+        var path = Path.Combine(RepoRoot(), "Assets", "emi", "desk-lines.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         if (!doc.RootElement.TryGetProperty("deferred", out var d) || d.ValueKind != JsonValueKind.Array) return;
         foreach (var item in d.EnumerateArray())
@@ -656,8 +655,7 @@ public class EmiCodexTests
     [Fact]
     public void The_offer_of_the_book_is_actually_fired_from_somewhere()
     {
-        var narrator = File.ReadAllText(
-            Path.Combine(AppDir(), "Services", "EmiDesk", "EmiTourNarrator.cs"));
+        var narrator = SourceRoots.ReadProductFile("Services", "EmiDesk", "EmiTourNarrator.cs");
         Assert.Contains("EmiCodex.MaybeOfferSoon(", narrator);
     }
 
@@ -690,8 +688,7 @@ public class EmiCodexTests
     [Fact]
     public void The_tour_ending_still_speaks_for_itself()
     {
-        var narrator = File.ReadAllText(
-            Path.Combine(AppDir(), "Services", "EmiDesk", "EmiTourNarrator.cs"));
+        var narrator = SourceRoots.ReadProductFile("Services", "EmiDesk", "EmiTourNarrator.cs");
         Assert.Contains("desk.Fire(\"tourFinished\")", narrator);
         Assert.Contains("desk.Fire(\"tourSkipped\")", narrator);
     }
@@ -704,10 +701,10 @@ public class EmiCodexTests
     [Fact]
     public void Neither_body_of_the_book_is_a_layered_window()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppDir(), "Windows", "EmiCodexWindow.xaml"));
+        var xaml = SourceRoots.ReadProductFile("Windows", "EmiCodexWindow.xaml");
         Assert.Contains("AllowsTransparency=\"False\"", xaml);
 
-        var host = File.ReadAllText(Path.Combine(AppDir(), "Chaos", "ChaosWebViewHost.cs"));
+        var host = SourceRoots.ReadProductFile("Chaos", "ChaosWebViewHost.cs");
         Assert.Contains("AllowsTransparency = false", host);
     }
 
@@ -719,7 +716,7 @@ public class EmiCodexTests
     [Fact]
     public void The_bundle_is_mapped_deny()
     {
-        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "EmiDesk", "EmiCodex.cs"));
+        var src = SourceRoots.ReadProductFile("Services", "EmiDesk", "EmiCodex.cs");
         Assert.Contains("CoreWebView2HostResourceAccessKind.Deny", src);
         Assert.DoesNotContain("CoreWebView2HostResourceAccessKind.Allow", src);
     }
@@ -732,7 +729,7 @@ public class EmiCodexTests
     [Fact]
     public void The_codex_does_not_build_its_own_browser()
     {
-        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "EmiDesk", "EmiCodex.cs"));
+        var src = SourceRoots.ReadProductFile("Services", "EmiDesk", "EmiCodex.cs");
         Assert.Contains("new ChaosWebViewHost(", src);
         Assert.DoesNotContain("new WebView2", src);
         Assert.DoesNotContain("EnsureCoreWebView2Async", src);
@@ -746,7 +743,7 @@ public class EmiCodexTests
     [Fact]
     public void The_runtime_is_probed_before_anything_is_built()
     {
-        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "EmiDesk", "EmiCodex.cs"));
+        var src = SourceRoots.ReadProductFile("Services", "EmiDesk", "EmiCodex.cs");
         int probe = src.IndexOf("GetAvailableBrowserVersionString", StringComparison.Ordinal);
         int build = src.IndexOf("new ChaosWebViewHost(", StringComparison.Ordinal);
         Assert.True(probe > 0, "the WebView2 runtime is never probed");

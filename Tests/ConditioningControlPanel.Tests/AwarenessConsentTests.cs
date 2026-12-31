@@ -91,7 +91,7 @@ public class AwarenessConsentTests
     {
         var writers = SourceWriters("AwarenessModeEnabled")
             .Concat(SourceWriters("AwarenessConsentGiven"))
-            .Select(Path.GetFileName)
+            .Select(SourceRoots.Relative)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -100,12 +100,23 @@ public class AwarenessConsentTests
         // (#267's EnforceEntitlementLapse, extended for awareness in #1047) and is only allowed here
         // because it can only ever write FALSE — asserted below, so it cannot quietly become a second
         // door. Anything else on this list IS a second door.
+        //
+        // Keyed on the path relative to the REPO, not on the bare filename. The walk spans every
+        // product root now, so a filename is no longer a unique key: a CCP.Core/Models/AppSettings.cs
+        // added during the Core split would inherit this exemption and open a second door in
+        // silence. Whole-path keys also mean that moving a door to Core fails here loudly, which is
+        // the right moment to re-review whether it is still the only way in.
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "AppSettings.cs", "MainWindow.CompanionRoom.cs", "MainWindow.Patreon.cs"
+            "ConditioningControlPanel/Models/AppSettings.cs",
+            "ConditioningControlPanel/MainWindow/MainWindow.CompanionRoom.cs",
+            // The lapse shutoff's flag half moved to Core (shared by both heads); it still only writes false,
+            // asserted below. MainWindow.Patreon.cs no longer writes the flag and lost its exemption.
+            "CCP.Core/Services/EntitlementLapse.cs",
+            "CCP.Avalonia/Views/Windows/MainShellWindow.CompanionRoom.cs"
         };
 
-        var strays = writers.Where(f => !allowed.Contains(f!)).ToList();
+        var strays = writers.Where(f => !allowed.Contains(f)).ToList();
         Assert.True(strays.Count == 0,
             "awareness is switched on outside the consent gate in: " + string.Join(", ", strays));
     }
@@ -115,7 +126,7 @@ public class AwarenessConsentTests
     {
         // The shutoff shares the allow list above with the consent gate, so its one privilege has
         // to be pinned: it may write the enable false, and it may never write it true.
-        var source = File.ReadAllText(Path.Combine(SourceRoot(), "MainWindow", "MainWindow.Patreon.cs"));
+        var source = SourceRoots.ReadProductFile("Services", "EntitlementLapse.cs");
 
         // (char)10 is the line feed, spelled without an escape so the split survives however this
         // file's own line endings land.
@@ -135,17 +146,8 @@ public class AwarenessConsentTests
     [Fact]
     public void TheObserverPredicateAsksAboutEntitlementAndNotOnlySettings()
     {
-        // Awareness is sold at tier 1, its page wears the premium veil, and until #1047 the engine's
-        // own predicate read four settings flags and nothing else — so a lapsed account was still
-        // observed, behind a padlock that covered the only toggle on that page. A source scan rather
-        // than a call, because App.Patreon cannot be stood up headlessly and the regression this
-        // guards is a term going MISSING from an expression.
-        var source = File.ReadAllText(Path.Combine(SourceRoot(), "Services", "Awareness", "AwarenessObserver.cs"));
-
-        Assert.Contains("HasEntitlement && s.UseAwarenessV2", source, StringComparison.Ordinal);
-        Assert.Contains("App.Patreon?.HasPremiumAccess == true", source, StringComparison.Ordinal);
-        // The free day has to be OR'd in or the ? box would advertise a door it cannot open.
-        Assert.Contains("IsFreeToday(\"awareness\")", source, StringComparison.Ordinal);
+        // Check both Core's gate and the WPF entitlement provider that feeds it.
+        AwarenessEntitlementWiringTests.AssertObserverEntitlementWiring();
     }
 
     [Fact]
@@ -162,19 +164,35 @@ public class AwarenessConsentTests
     {
         // Start()-time checks are not enough: entitlement lapses mid-run (midnight rotation, an
         // expiring subscription, a logout) and both of these timers outlive the check that armed them.
-        var observer = File.ReadAllText(Path.Combine(SourceRoot(), "Services", "Awareness", "AwarenessObserver.cs"));
-        var legacy = File.ReadAllText(Path.Combine(SourceRoot(), "Services", "UI", "WindowAwarenessService.cs"));
+        var observer = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessObserver.cs");
+        var legacy = SourceRoots.ReadProductFile("Services", "UI", "WindowAwarenessService.cs");
 
         var observerTick = observer[observer.IndexOf("private void OnPollTick", StringComparison.Ordinal)..];
         Assert.Contains("if (!IsEnabled) return;", observerTick[..1400], StringComparison.Ordinal);
 
         var legacyTick = legacy[legacy.IndexOf("private void OnPollTick", StringComparison.Ordinal)..];
-        Assert.Contains("AwarenessObserver.HasEntitlement", legacyTick[..1400], StringComparison.Ordinal);
+        // The service moved to Core; its HasEntitlement is the same tier-1 expression via CoreEntitlement.
+        Assert.Contains("if (!HasEntitlement) return;", legacyTick[..1400], StringComparison.Ordinal);
 
         // …and it has to be ahead of the title read, or a lapsed account is observed and then discarded.
-        var guard = legacyTick.IndexOf("AwarenessObserver.HasEntitlement", StringComparison.Ordinal);
+        var guard = legacyTick.IndexOf("if (!HasEntitlement) return;", StringComparison.Ordinal);
         var read = legacyTick.IndexOf("GetActiveWindowTitle()", StringComparison.Ordinal);
         Assert.True(guard >= 0 && read > guard, "the entitlement guard must precede the window-title read");
+    }
+
+    [Fact]
+    public void WpfBuildsTheLegacyObserverWithoutAPrivacyFilter()
+    {
+        // The Core service takes an optional title filter that only the Avalonia head passes
+        // (docs/avalonia-decisions.html). WPF's legacy observer is the frozen reference: one argument.
+        var app = SourceRoots.ReadProductFile("App.xaml.cs");
+        Assert.Contains("WindowAwareness = new WindowAwarenessService(ReadForegroundWindowTitle);", app, StringComparison.Ordinal);
+
+        // The Core service asks v2 through these two hooks; unwired, the legacy events would never be
+        // suppressed under v2 and the observer would never start (TheLegacySuppressionAsksExactly-
+        // TheRoutingQuestion cannot see this headless, where the hook is unset on both sides).
+        Assert.Contains("WindowAwarenessService.V2OwnsReactionsProvider = () => Services.Awareness.AwarenessV2Routing.IsActive;", app, StringComparison.Ordinal);
+        Assert.Contains("WindowAwarenessService.V2Lifecycle = start => { if (start) Awareness?.Start(); else Awareness?.Stop(); };", app, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -183,20 +201,23 @@ public class AwarenessConsentTests
         // Flipping the setting without stopping the service would leave the poll running until the
         // next relaunch — the half-fix that would make #1047 look repaired while the eyes stayed open.
         // Stop() on the legacy service is what chains through to the observer's Stop() and the ledger.
-        var source = File.ReadAllText(Path.Combine(SourceRoot(), "MainWindow", "MainWindow.Patreon.cs"));
-
-        var write = source.IndexOf("settings.AwarenessModeEnabled = false;", StringComparison.Ordinal);
+        // The flag half is Core (EntitlementLapse); it reports the cleared feature and each head stops its engine.
+        var core = SourceRoots.ReadProductFile("Services", "EntitlementLapse.cs");
+        var write = core.IndexOf("s.AwarenessModeEnabled = false; cleared.Add(\"awareness-mode\");", StringComparison.Ordinal);
         Assert.True(write > 0, "the lapse shutoff no longer switches Awareness Mode off");
 
-        var block = source.Substring(write, Math.Min(400, source.Length - write));
-        Assert.Contains("App.WindowAwareness?.Stop()", block, StringComparison.Ordinal);
-        Assert.Contains("Entitlement lapsed: Awareness Mode", block, StringComparison.Ordinal);
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.Patreon.cs");
+        var enforce = source.IndexOf("Services.EntitlementLapse.Enforce(settings)", StringComparison.Ordinal);
+        Assert.True(enforce > 0, "the WPF lapse shutoff no longer runs the Core flag pass");
+        var block = source.Substring(enforce, Math.Min(900, source.Length - enforce));
+        Assert.Contains("if (cleared.Contains(\"awareness-mode\")) App.WindowAwareness?.Stop();", block, StringComparison.Ordinal);
+        Assert.Contains("Entitlement lapsed: {Feature} switched off", block, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheGatedPathActuallyCallsTheGate()
     {
-        var source = File.ReadAllText(Path.Combine(SourceRoot(), "MainWindow", "MainWindow.CompanionRoom.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.CompanionRoom.cs");
 
         Assert.Contains("AwarenessConsentDialog.EnsureConsent", source, StringComparison.Ordinal);
         // …and a decline has to be able to stop it, which a void method could not express.
@@ -204,9 +225,24 @@ public class AwarenessConsentTests
     }
 
     [Fact]
+    public void TheAvaloniaDoorChecksEntitlementAndConsentBeforeItsOnWrite()
+    {
+        var source = SourceRoots.ReadProductFile("Views", "Windows", "MainShellWindow.CompanionRoom.cs");
+        var entitlement = source.IndexOf("if (enabled && !Services.TierGate.DemandPremium", StringComparison.Ordinal);
+        var consent = source.IndexOf("if (enabled && !await AwarenessConsentDialog.EnsureConsentAsync", StringComparison.Ordinal);
+        var onWrite = source.IndexOf("s.AwarenessModeEnabled = enabled;", StringComparison.Ordinal);
+
+        Assert.True(entitlement >= 0, "Avalonia awareness ON must check entitlement");
+        Assert.True(consent > entitlement, "Avalonia awareness ON must ask consent after entitlement");
+        Assert.True(onWrite > consent, "Avalonia awareness ON must write only after consent");
+        Assert.Contains("internal async System.Threading.Tasks.Task<bool> SetAwarenessEnabled(bool enabled)",
+            source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheOldSilentAutoConsentIsGone()
     {
-        var source = File.ReadAllText(Path.Combine(SourceRoot(), "MainWindow", "MainWindow.Patreon.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.Patreon.cs");
 
         // The comment that documented the auto-consent must not outlive the behaviour: a stale comment
         // describing data handling the code no longer does was the single most repeated finding of the
@@ -307,40 +343,19 @@ public class AwarenessConsentTests
     /// <summary>Files that ASSIGN <paramref name="property"/> (i.e. "Property =", not "Property ==").</summary>
     private static IEnumerable<string> SourceWriters(string property)
     {
-        foreach (var file in Directory.EnumerateFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories))
+        // Every product root, not just the WPF head: a consent gate that moves to CCP.Core has to
+        // stay under this guard. Build output and nested worktrees are excluded by the helper.
+        foreach (var file in SourceRoots.EnumerateProductSources("*.cs"))
         {
-            if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) ||
-                file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar) ||
-                // Nested git worktrees (e.g. .claude/worktrees/*) are other branches' sources —
-                // scanning them reports their files as second doors that do not exist on this tree.
-                file.Contains(Path.DirectorySeparatorChar + ".claude" + Path.DirectorySeparatorChar)) continue;
-
             foreach (var line in File.ReadLines(file))
             {
                 var i = line.IndexOf(property + " =", StringComparison.Ordinal);
                 if (i < 0) continue;
                 if (line.Contains(property + " ==", StringComparison.Ordinal)) continue;
                 if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                if (line.Contains("_" + char.ToLowerInvariant(property[0]) + property.Substring(1),
-                        StringComparison.Ordinal)) { /* the backing-field assignment inside the setter */ }
                 yield return file;
                 break;
             }
         }
-    }
-
-    /// <summary>The app project directory, found by walking up from the test binary.</summary>
-    private static string SourceRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "ConditioningControlPanel", "ConditioningControlPanel.csproj");
-            if (File.Exists(candidate)) return Path.GetDirectoryName(candidate)!;
-            dir = dir.Parent;
-        }
-
-        throw new DirectoryNotFoundException(
-            "ConditioningControlPanel project not found above " + AppContext.BaseDirectory);
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using ConditioningControlPanel.Models;
@@ -487,7 +487,7 @@ public class SpiralRoomTests
         // Polish 12 (2026-10-07): Home's Premium pill moved everything after it one along. 7.1.2: Companion > AI, one more.
         Assert.Equal(14, ChromeFxNav.IndexOf("lab"));
         Assert.Equal(32, ChromeFxNav.IndexOf("assets"));   // declutter wave 2: the Games pill left; the hidden VR tab (2026-12-10) moved it on one
-        Assert.Equal(34, ChromeFxNav.IndexOf("appsettings"));
+        Assert.Equal(35, ChromeFxNav.IndexOf("appsettings"));   // the Catalogue page (2026-12-24) moved it on one
     }
 
     // ================================================================
@@ -505,8 +505,7 @@ public class SpiralRoomTests
 
     private static string ProductDir => Path.Combine(RepoRoot(), "ConditioningControlPanel");
 
-    private static string AppFile(params string[] parts)
-        => File.ReadAllText(Path.Combine(new[] { ProductDir }.Concat(parts).ToArray()));
+    private static string AppFile(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     /// <summary>
     /// THE WINDOW IS GONE. <c>SpiralMapWindow</c> was deleted, not merely bypassed: a second door
@@ -534,13 +533,13 @@ public class SpiralRoomTests
     public void EveryDoorIntoTheSpiralGoesThroughShowTab()
     {
         Assert.Contains("ShowTab(SpiralRoom.TabKey)",
-            AppFile("Controls", "SpiralRailHost.cs"), StringComparison.Ordinal);
+            File.ReadAllText(Path.Combine(ProductDir, "Controls", "SpiralRailHost.cs")), StringComparison.Ordinal);   // WPF head: CCP.Avalonia has a twin
 
         Assert.Contains("ShowTab(SpiralRoom.TabKey)",
             AppFile("MainWindow", "MainWindow.ProfileSpiral.cs"), StringComparison.Ordinal);
 
         Assert.Contains("main.ShowTab(SpiralRoom.TabKey)",
-            AppFile("Controls", "DescentFuseRailChip.cs"), StringComparison.Ordinal);
+            File.ReadAllText(Path.Combine(ProductDir, "Controls", "DescentFuseRailChip.cs")), StringComparison.Ordinal);   // WPF head: CCP.Avalonia has a twin
 
         // The first light navigates through the same door and then plays in the room.
         var director = AppFile("Services", "Descent", "DescentShowDirector.cs");
@@ -619,7 +618,7 @@ public class SpiralRoomTests
     [Fact]
     public void TheFuseChipContributesNoDoorMedallionMarkup()
     {
-        var chip = AppFile("Controls", "DescentFuseRailChip.cs");
+        var chip = File.ReadAllText(Path.Combine(ProductDir, "Controls", "DescentFuseRailChip.cs"));   // WPF head: CCP.Avalonia has a twin
         Assert.DoesNotContain("<Viewbox Grid.Column=\"0\" Width=\"40\"", chip, StringComparison.Ordinal);
 
         // ...and it is code-built, so there is no .xaml beside it to grow one later.
@@ -634,7 +633,7 @@ public class SpiralRoomTests
     [Fact]
     public void TheRoomIsNamedInEveryLanguage()
     {
-        var dir = Path.Combine(ProductDir, "Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
 
@@ -690,7 +689,8 @@ public class SpiralRoomTests
         Assert.Contains("ShowSplash()", view, StringComparison.Ordinal);
 
         // The embed raises it, and only on a SUCCESSFUL navigation - a failure still goes to Fail.
-        var embed = AppFile("Controls", "SpiralEmbedView.cs");
+        // Pinned to the WPF head: CCP.Avalonia/Controls/SpiralEmbedView.cs is its own head's twin.
+        var embed = File.ReadAllText(Path.Combine(ProductDir, "Controls", "SpiralEmbedView.cs"));
         Assert.Contains("public event EventHandler? Navigated;", embed, StringComparison.Ordinal);
         Assert.Contains("Navigated?.Invoke(this, EventArgs.Empty)", embed, StringComparison.Ordinal);
     }

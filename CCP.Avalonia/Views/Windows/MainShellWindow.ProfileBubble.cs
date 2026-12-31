@@ -1,0 +1,594 @@
+// PORTED from ConditioningControlPanel/MainWindow/MainWindow.ProfileBubble.cs (719 lines).
+//
+// The hover menu opens on a 100ms hover delay, survives a 250ms close grace and dismisses on
+// deactivate, minimise/maximise and a click elsewhere - the WPF recipe. RefreshProfileMenu paints
+// the name + tier emoji, the reachable achievement count and the Log out / Sign in caption from
+// CoreAccount and App.Achievements; the Level/XP rail is painted by UpdateLevelDisplay
+// (MainShellWindow.HeroFx.cs). RefreshProfileBubble paints the face (Discord photo when shared ->
+// initials on the roster gradient -> "?") and the tier badge on the rim, on sign-in/out
+// (UpdateQuickLoginUI) and tier changes (App RepaintVeils). XP / level-up / achievement events
+// pulse and glow the bubble (WPF OnBubble*).
+//
+// Flash / subliminal reactions subscribe to guarded overlay display notifications, as WPF
+// MainWindow.ProfileBubble.cs:92-94 subscribes to the service display events.
+// The spiral row is wired in MainShellWindow.ProfileSpiral.cs.
+// PlaceProfileBubblePopup is dropped: Placement="BottomEdgeAlignedRight" is the same result.
+//
+// Controls are reached with Named<T>(name): the window loads with AvaloniaXamlLoader.Load.
+
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls.Shapes;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using System.IO;
+using System.Net.Http;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using Avalonia.VisualTree;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Windows
+{
+    public partial class MainShellWindow
+    {
+        /// <summary>Parity with HelpPopover, and with the WPF twin.</summary>
+        private const int ProfileBubbleOpenDelayMs = 100;
+        private const int ProfileBubbleCloseGraceMs = 250;
+
+        private DispatcherTimer? _profileBubbleOpenTimer;
+        private DispatcherTimer? _profileBubbleCloseTimer;
+        private bool _profileBubbleWatchersOn;
+        internal readonly EventBurstLayer _profileBubbleBurst = new();
+
+        private Popup? ProfileBubblePopupHost => Named<Popup>("ProfileBubblePopup");
+
+        /// <summary>
+        /// Creates the two hover timers on first use. WPF does this in the window constructor;
+        /// here the constructor is MainShellWindow.axaml.cs's and belongs to another layer, and a
+        /// timer nobody has hovered yet costs nothing to defer.
+        /// </summary>
+        private void EnsureProfileBubbleTimers()
+        {
+            if (_profileBubbleOpenTimer != null) return;
+            _profileBubbleOpenTimer = new DispatcherTimer
+            { Interval = TimeSpan.FromMilliseconds(ProfileBubbleOpenDelayMs) };
+            _profileBubbleOpenTimer.Tick += OnProfileBubbleOpenTick;
+            _profileBubbleCloseTimer = new DispatcherTimer
+            { Interval = TimeSpan.FromMilliseconds(ProfileBubbleCloseGraceMs) };
+            _profileBubbleCloseTimer.Tick += OnProfileBubbleCloseTick;
+        }
+
+        // ----- hover open / close-grace (the HelpPopover recipe) --------------------
+
+        private void ProfileBubble_MouseEnter(object? sender, PointerEventArgs e)
+        {
+            EnsureProfileBubbleTimers();
+            _profileBubbleCloseTimer?.Stop();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) return;
+            _profileBubbleOpenTimer?.Start();
+        }
+
+        private void ProfileBubble_MouseLeave(object? sender, PointerEventArgs e)
+        {
+            _profileBubbleOpenTimer?.Stop();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) _profileBubbleCloseTimer?.Start();
+        }
+
+        private void ProfileBubblePopupRoot_MouseEnter(object? sender, PointerEventArgs e)
+        {
+            _profileBubbleOpenTimer?.Stop();
+            _profileBubbleCloseTimer?.Stop();
+        }
+
+        private void ProfileBubblePopupRoot_MouseLeave(object? sender, PointerEventArgs e)
+        {
+            EnsureProfileBubbleTimers();
+            _profileBubbleCloseTimer?.Start();
+        }
+
+        private void OnProfileBubbleOpenTick(object? sender, EventArgs e)
+        {
+            _profileBubbleOpenTimer?.Stop();
+            OpenProfileBubbleMenu();
+        }
+
+        private void OnProfileBubbleCloseTick(object? sender, EventArgs e)
+        {
+            _profileBubbleCloseTimer?.Stop();
+            CloseProfileBubbleMenu();
+        }
+
+        internal void OpenProfileBubbleMenu()
+        {
+            var popup = ProfileBubblePopupHost;
+            if (popup == null) return;
+            try
+            {
+                RefreshProfileMenu();
+                UpdateLevelDisplay();   // the rail's "Level"/"XP" words follow a language switch
+                SubscribeProfileBubbleWatchers();
+                // Subscribed per open and dropped again inside the handler, so this never
+                // accumulates - Avalonia's Popup.Closed is a plain event with no dedupe.
+                popup.Closed -= OnProfileBubblePopupClosed;   // a reopen during the fade-out finds it still subscribed
+                popup.Closed += OnProfileBubblePopupClosed;
+                popup.IsOpen = true;
+            }
+            catch (Exception ex) { Log.Debug("OpenProfileBubbleMenu: {E}", ex.Message); }
+        }
+
+        private void CloseProfileBubbleMenu()
+        {
+            var popup = ProfileBubblePopupHost;
+            if (popup != null) popup.IsOpen = false;
+        }
+
+        private void OnProfileBubblePopupClosed(object? sender, EventArgs e)
+        {
+            _profileBubbleOpenTimer?.Stop();
+            _profileBubbleCloseTimer?.Stop();
+            UnsubscribeProfileBubbleWatchers();
+            var popup = sender as Popup ?? ProfileBubblePopupHost;
+            if (popup != null) popup.Closed -= OnProfileBubblePopupClosed;
+        }
+
+        /// <summary>WPF RefreshProfileMenu: name + tier emoji, achievements recap and the account
+        /// caption. The Level/XP rail is UpdateLevelDisplay's (OpenProfileBubbleMenu calls it).</summary>
+        private void RefreshProfileMenu()
+        {
+            if (Named<TextBlock>("ProfileMenuName") is not { } nameText) return;
+            try
+            {
+                var loggedIn = CoreAccount.IsLoggedIn;
+                var name = CoreAccount.DisplayName;
+                nameText.Text = loggedIn
+                    ? (string.IsNullOrWhiteSpace(name) ? Loc.Get("account_chip_signed_in") : name)
+                    : Loc.Get("account_chip_sign_in");
+
+                if (Named<TextBlock>("ProfileMenuBadge") is { } badge)
+                {
+                    // Same tier truth (and same emoji) as the account chip.
+                    badge.Text = CoreAccount.HasLabAccess ? "🧪" : CoreAccount.HasPremiumAccess ? "🔒" : "";
+                    badge.IsVisible = badge.Text.Length > 0;
+                }
+
+                if (Named<TextBlock>("ProfileMenuBadges") is { } badges)
+                {
+                    // The reachable pair, not the raw catalogue: 100% must be a place the user can get to.
+                    badges.IsVisible = App.Achievements != null;
+                    if (App.Achievements is { } engine)
+                    {
+                        var (got, reachable) = engine.GetReachableCounts();
+                        badges.Text = string.Format(Loc.Get("profile_bubble_achievements"), got, reachable);
+                    }
+                }
+
+                RefreshProfileMenuSpiral();
+
+                if (Named<Button>("ProfileMenuAccountBtn") is { } account)
+                    account.Content = loggedIn ? Loc.Get("btn_logout") : Loc.Get("account_chip_sign_in");
+            }
+            catch (Exception ex) { Log.Debug("RefreshProfileMenu: {E}", ex.Message); }
+        }
+
+        // ----- window-level watchers, live only while the menu is open --------------
+        // The menu must never outlive a minimize, an alt-tab or a click somewhere else in the
+        // window. WPF's PreviewMouseDown is Avalonia's PointerPressed on the Tunnel strategy; its
+        // StateChanged is a WindowState property change.
+
+        private void SubscribeProfileBubbleWatchers()
+        {
+            if (_profileBubbleWatchersOn) return;
+            _profileBubbleWatchersOn = true;
+            Deactivated += OnProfileBubbleHostDeactivated;
+            PropertyChanged += OnProfileBubbleHostPropertyChanged;
+            AddHandler(PointerPressedEvent, OnProfileBubbleWindowPointerPressed,
+                       RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
+        private void UnsubscribeProfileBubbleWatchers()
+        {
+            if (!_profileBubbleWatchersOn) return;
+            _profileBubbleWatchersOn = false;
+            Deactivated -= OnProfileBubbleHostDeactivated;
+            PropertyChanged -= OnProfileBubbleHostPropertyChanged;
+            RemoveHandler(PointerPressedEvent, OnProfileBubbleWindowPointerPressed);
+        }
+
+        private void OnProfileBubbleHostDeactivated(object? sender, EventArgs e)
+        {
+            // Instrumented on purpose: an X11 popup that takes activation for itself would
+            // deactivate the shell the instant the menu appeared, and this line is the only way
+            // to tell that apart from a close-grace timer firing early. A render proves neither.
+            Log.Debug("[ProfileBubble] shell deactivated - closing the account menu");
+            CloseProfileBubbleMenu();
+        }
+
+        private void OnProfileBubbleHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == WindowStateProperty && WindowState != WindowState.Normal)
+                CloseProfileBubbleMenu();
+        }
+
+        private void OnProfileBubbleWindowPointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            // A click INSIDE the menu must not dismiss it before the row's Click runs. Unlike
+            // WPF's HWND popup - whose content never reached the owner window at all, which is why
+            // the WPF twin needs no such test - Avalonia routes a PopupRoot's input through the
+            // Popup to its logical parent, in overlay and separate-window mode alike. So this
+            // handler DOES see row presses, and the descendant test is what keeps them.
+            if (ProfileBubblePopupHost?.Child is Visual child && e.Source is Visual src &&
+                (ReferenceEquals(src, child) || child.IsVisualAncestorOf(src)))
+                return;
+            CloseProfileBubbleMenu();
+        }
+
+        // ----- navigation -----------------------------------------------------------
+
+        private void BtnProfileBubble_Click(object? sender, RoutedEventArgs e)
+        {
+            _profileBubbleOpenTimer?.Stop();
+            _profileBubbleCloseTimer?.Stop();
+            CloseProfileBubbleMenu();
+            ShowTab("discord");   // "discord" IS the Profile tab; "profile" matches no case
+        }
+
+        private void ProfileMenuProfile_Click(object? sender, RoutedEventArgs e)
+        {
+            CloseProfileBubbleMenu();
+            ShowTab("discord");
+        }
+
+        private void ProfileMenuAchievements_Click(object? sender, RoutedEventArgs e)
+        {
+            CloseProfileBubbleMenu();
+            ShowTab("achievements");
+        }
+
+        private void ProfileMenuSettings_Click(object? sender, RoutedEventArgs e)
+        {
+            CloseProfileBubbleMenu();
+            ShowTab("appsettings");
+        }
+
+        private void ProfileMenuPublicProfile_Click(object? sender, RoutedEventArgs e)
+        {
+            CloseProfileBubbleMenu();
+            OpenPublicProfilePage();
+        }
+
+        /// <summary>WPF OpenPublicProfilePage: the dashboard's sharing page, never /u/&lt;slug&gt; (the app holds
+        /// no slug). Shared by the menu row and the Trainer Card's Share Profile button.</summary>
+        internal async void OpenPublicProfilePage()
+        {
+            try
+            {
+                // A sandbox refuses the link; never fall through to the real desktop clipboard (LoginDialog.OpenBrowserAsync).
+                if (!ProfileLinkAllowed(ProfileSharingUrl)) return;
+                bool opened;
+                try { opened = OpenProfileLink(ProfileSharingUrl); }
+                catch { opened = false; }
+                if (!opened) await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, ProfileSharingUrl, "open your public profile");
+            }
+            catch (Exception ex) { Log.Warning(ex, "OpenPublicProfilePage failed"); }
+        }
+
+        /// <summary>Test seam: the sandbox guard refuses web links under test.</summary>
+        internal static Func<string, bool> OpenProfileLink = ExternalOpener.Open;
+
+        /// <summary>Test seam for the sandbox check (SandboxNet.Active is process-global).</summary>
+        internal static Func<string, bool> ProfileLinkAllowed = url => ExternalOpener.Allowed(url);
+
+        /// <summary>WPF MainWindow.TabNavigation.cs:676.</summary>
+        internal const string ProfileSharingUrl = "https://app.cclabs.app/dashboard/profile-sharing";
+
+        /// <summary>WPF RefreshProfileShareButton: visible but disabled signed out, the tooltip says why.</summary>
+        internal void RefreshProfileShareButton()
+        {
+            if (ProfilePageIfCreated?.FindControl<Button>("BtnProfileShare") is not { } btn) return;
+            bool signedIn = CoreAccount.IsLoggedIn;
+            btn.IsEnabled = signedIn;
+            btn.Opacity = signedIn ? 1.0 : 0.55;
+            ToolTip.SetTip(btn, Loc.Get(signedIn ? "profile_btn_share_tip" : "profile_btn_share_tip_locked"));
+        }
+
+        /// <summary>WPF ProfileMenuAccount_Click: signed in runs the quick logout; signed out opens
+        /// Settings at Account (the account chip's door).</summary>
+        private void ProfileMenuAccount_Click(object? sender, RoutedEventArgs e)
+        {
+            CloseProfileBubbleMenu();
+            if (CoreAccount.IsLoggedIn) Logout();
+            else OpenAppSettingsSection("account");
+        }
+
+        // ----- the bubble face ---------------------------------------------------------
+
+        private static readonly IBrush ProfileBubbleNeutralBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
+        private static readonly Color ProfileBubbleGold = Color.FromRgb(0xFF, 0xD7, 0x00);
+        private string? _profileBubbleAvatarUrl;
+        private IBrush? _profileBubblePhotoBrush;
+        private DateTime _profileBubbleLastXpPulse;
+        private DateTime _profileBubbleLastWobble;
+        private DateTime _profileBubbleLastShimmer;
+        internal Func<DateTime> ProfileBubbleUtcNow = () => DateTime.UtcNow;
+
+        /// <summary>WPF InitializeProfileBubble's service half: the reaction events (static or app-lived,
+        /// so they come off when the window closes, P41) and the first paint.</summary>
+        private void InitializeProfileBubble()
+        {
+            InitializeProfileSpiral();
+            Action<double, string> awarded = (_, _) => Dispatcher.UIThread.Post(OnBubbleXPChanged);
+            Action<int> levelUp = _ => Dispatcher.UIThread.Post(OnBubbleLevelUp);
+            EventHandler<Achievement> unlocked = (_, _) => Dispatcher.UIThread.Post(OnBubbleAchievementUnlocked);
+            Action flashDisplayed = () => Dispatcher.UIThread.Post(() => OnBubbleFeatureDisplayed("flash"));
+            Action subliminalDisplayed = () => Dispatcher.UIThread.Post(() => OnBubbleFeatureDisplayed("subliminal"));
+            var engine = App.Achievements;
+            ProgressionBank.Awarded += awarded;
+            ProgressionBank.LevelUp += levelUp;
+            Overlays.FlashOverlay.Displayed += flashDisplayed;
+            Overlays.SubliminalOverlay.Displayed += subliminalDisplayed;
+            if (engine != null) engine.Unlocked += unlocked;
+            Closed += (_, _) =>
+            {
+                _profileBubbleOpenTimer?.Stop();
+                _profileBubbleCloseTimer?.Stop();
+                ProgressionBank.Awarded -= awarded;
+                ProgressionBank.LevelUp -= levelUp;
+                Overlays.FlashOverlay.Displayed -= flashDisplayed;
+                Overlays.SubliminalOverlay.Displayed -= subliminalDisplayed;
+                if (engine != null) engine.Unlocked -= unlocked;
+            };
+            RefreshProfileBubble();
+        }
+
+        /// <summary>WPF RefreshProfileBubble: Discord photo (ShareProfilePicture on) beats initials on the
+        /// roster gradient; "?" on slate signed out. Then the tier badge and, if open, the menu.</summary>
+        internal void RefreshProfileBubble()
+        {
+            UpdateXPBarLoginState();
+            if (Named<Ellipse>("ProfileBubbleFill") is not { } fill || Named<TextBlock>("ProfileBubbleInitials") is not { } initials) return;
+            try
+            {
+                var loggedIn = CoreAccount.IsLoggedIn;
+                var name = CoreAccount.DisplayName;
+                initials.Text = loggedIn ? LeaderboardEntryData.BuildInitials(name) : "?";
+                fill.Fill = loggedIn ? Tabs.LeaderboardRow.BuildAvatarBrush(name) : ProfileBubbleNeutralBrush;
+                initials.IsVisible = true;
+                // WPF :176: the own look (sanitized) only while signed in.
+                var own = loggedIn ? SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics) : null;
+                var bust = Helpers.ModArt.AvatarPreset(own?.AvatarId);
+                if (bust != null) PaintBubblePhoto(new ImageBrush(bust) { Stretch = Stretch.UniformToFill });
+
+                string? url = null;
+                if (CoreSettings.Current.ShareProfilePicture && AccountSeed.Discord?.IsAuthenticated == true)
+                    url = AccountSeed.Discord.GetAvatarUrl(128);
+                if (string.IsNullOrEmpty(url)) { _profileBubbleAvatarUrl = null; _profileBubblePhotoBrush = null; }
+                else if (url == _profileBubbleAvatarUrl && _profileBubblePhotoBrush != null) PaintBubblePhoto(_profileBubblePhotoBrush);
+                else _ = LoadProfileBubblePhotoAsync(url);
+
+                ApplyProfileBubbleFrame(own?.FrameId);   // WPF :208
+                RefreshProfileBubbleTierBadge();
+                RefreshPremiumSpark();   // WPF UpdatePatreonUI: the spark wears the same tier
+                RefreshProfileShareButton();
+                if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
+            }
+            catch (Exception ex) { Log.Debug("RefreshProfileBubble: {E}", ex.Message); }
+        }
+
+        /// <summary>The bubble's worn profile frame (made in code, between the ring and the glow ring), or null.</summary>
+        private Image? _profileBubbleFrame;
+
+        /// <summary>Tag on the code-made frame image (WPF Controls/ProfileBubbleFrame.Tag).</summary>
+        internal const string ProfileBubbleFrameTag = "profile-bubble-frame";
+
+        /// <summary>WPF MainWindow.ProfileBubble.cs:222-227 + Controls/ProfileBubbleFrame.Apply: the worn frame at the
+        /// one frame geometry (face / FrameWindowRatio) replaces the pink ring, under the glow ring and the tier badge;
+        /// no frame shows the pink ring. Art through the shared frame call at the bubble's drawn size, so a drawn frame gets its small still (WPF CosmeticsCatalog.GetFrameImage).</summary>
+        internal void ApplyProfileBubbleFrame(string? frameId)
+        {
+            if (Named<Grid>("ProfileBubbleVisual") is not { } visual || Named<Ellipse>("ProfileBubbleFill") is not { } fill
+                || Named<Ellipse>("ProfileBubbleRing") is not { } ring) return;
+            var box = double.IsNaN(visual.Width) ? visual.Bounds.Width : visual.Width;
+            var face = box - fill.Margin.Left - fill.Margin.Right;   // the picture's circle (28 of 34)
+            var size = face / ShopCosmeticsRegistry.FrameWindowRatio;
+            var art = face > 0 ? Helpers.ModArt.ShopFrame(frameId, size) : null;   // WPF ProfileBubbleFrame.cs:26 GetFrameImage(frameId, size): the small drawing
+            if (art == null)
+            {
+                if (_profileBubbleFrame != null) _profileBubbleFrame.IsVisible = false;
+                ring.IsVisible = true;
+                return;
+            }
+            if (_profileBubbleFrame == null)
+            {
+                _profileBubbleFrame = new Image
+                {
+                    Stretch = Stretch.Fill,
+                    IsHitTestVisible = false,
+                    HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                    Tag = ProfileBubbleFrameTag,
+                };
+                RenderOptions.SetBitmapInterpolationMode(_profileBubbleFrame, BitmapInterpolationMode.HighQuality);
+                visual.Children.Insert(visual.Children.IndexOf(ring) + 1, _profileBubbleFrame);
+            }
+            _profileBubbleFrame.Width = size;
+            _profileBubbleFrame.Height = size;
+            // Larger than the box without a layout clip, as AdornedAvatar and the friends rows do it.
+            _profileBubbleFrame.Margin = new Thickness(-(size - box) / 2d);
+            _profileBubbleFrame.Source = art;
+            _profileBubbleFrame.IsVisible = true;
+            ring.IsVisible = false;
+        }
+
+        /// <summary>Basic / Prime badge on the rim, from the canonical gates.</summary>
+        private void RefreshProfileBubbleTierBadge()
+        {
+            if (Named<Image>("ProfileBubbleTierBadge") is not { } img) return;
+            var tier = CoreAccount.HasLabAccess ? 2 : CoreAccount.HasPremiumAccess ? 1 : 0;
+            var art = tier > 0 ? TierBadge.TierArt(tier) : null;
+            img.Source = art;
+            img.IsVisible = art != null;
+            if (art != null) EnsureProfileTierFx();
+            else HideProfileTierBig();
+            SyncProfileTierMotion();
+        }
+
+        private void PaintBubblePhoto(IBrush brush)
+        {
+            if (Named<Ellipse>("ProfileBubbleFill") is { } fill) fill.Fill = brush;
+            if (Named<TextBlock>("ProfileBubbleInitials") is { } initials) initials.IsVisible = false;
+        }
+
+        /// <summary>Fetch + decode off the UI thread; any failure keeps the initials face.</summary>
+        private async Task LoadProfileBubblePhotoAsync(string url)
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                var bytes = await http.GetByteArrayAsync(url);
+                var bitmap = await Task.Run(() => { using var ms = new MemoryStream(bytes); return new Bitmap(ms); });
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _profileBubbleAvatarUrl = url;
+                    _profileBubblePhotoBrush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+                    PaintBubblePhoto(_profileBubblePhotoBrush);
+                });
+            }
+            catch (Exception ex) { Log.Debug("Profile bubble avatar load failed: {E}", ex.Message); }
+        }
+
+        // ----- live reactions (WPF OnBubble*) -------------------------------------------
+
+        private void OnBubbleXPChanged()
+        {
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
+            if ((DateTime.UtcNow - _profileBubbleLastXpPulse).TotalMilliseconds < 900) return;
+            _profileBubbleLastXpPulse = DateTime.UtcNow;
+            PulseProfileBubble(1.10, 260);
+        }
+
+        private void OnBubbleLevelUp()
+        {
+            PulseProfileBubble(1.35, 560);
+            FlashProfileBubbleGlow();
+            // WPF OnBubbleLevelUp's second, smaller FireBurstAt(BtnProfileBubble, count: 45).
+            if (Named<Button>("BtnProfileBubble") is { } bubble) _profileBubbleBurst.Fire(bubble, 45);
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
+        }
+
+        private void OnBubbleAchievementUnlocked()
+        {
+            FlashProfileBubbleGlow();
+            PulseProfileBubble(1.18, 380);
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
+        }
+
+        /// <summary>WPF MainWindow.ProfileBubble.cs:623-649: flash wobble (2.5 s) / subliminal shimmer (4 s).</summary>
+        private void OnBubbleFeatureDisplayed(string feature)
+        {
+            try
+            {
+                if (feature == ConditioningControlPanel.Services.Companion.Brain.MemorySignalWriter.FeatureFlash)
+                {
+                    var now = ProfileBubbleUtcNow();
+                    if ((now - _profileBubbleLastWobble).TotalMilliseconds < 2500) return;
+                    _profileBubbleLastWobble = now;
+                    WobbleProfileBubble();
+                }
+                else if (feature == ConditioningControlPanel.Services.Companion.Brain.MemorySignalWriter.FeatureSubliminal)
+                {
+                    var now = ProfileBubbleUtcNow();
+                    if ((now - _profileBubbleLastShimmer).TotalMilliseconds < 4000) return;
+                    _profileBubbleLastShimmer = now;
+                    ShimmerProfileBubble();
+                }
+            }
+            catch (Exception ex) { Log.Debug("Bubble flash/subliminal reaction: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF MainWindow.ProfileBubble.cs:674-687: a decaying tilt -12, 9, -5, 0 deg at 90/220/340/480ms.</summary>
+        private void WobbleProfileBubble()
+        {
+            if (!AmbientFxCanvas.Env.AllowTransitions || Named<Grid>("ProfileBubbleVisual") is not { } visual) return;
+            KeyFrame At(double ms, double angle) =>
+                new() { Cue = new Cue(ms / 480.0), Setters = { new Setter(RotateTransform.AngleProperty, angle) } };
+            _ = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(480),
+                Children = { At(0, 0), At(90, -12), At(220, 9), At(340, -5), At(480, 0) },
+            }.RunAsync(visual);
+        }
+
+        /// <summary>WPF MainWindow.ProfileBubble.cs:690-702: opacity 1 -> 0.55 -> 1, 300ms each way, SineEaseInOut.</summary>
+        private void ShimmerProfileBubble()
+        {
+            if (!AmbientFxCanvas.Env.AllowTransitions || Named<Grid>("ProfileBubbleVisual") is not { } visual) return;
+            _ = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(300),
+                IterationCount = new IterationCount(2),
+                PlaybackDirection = PlaybackDirection.Alternate,
+                Easing = new SineEaseInOut(),
+                Children =
+                {
+                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1.0) } },
+                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.55) } },
+                },
+            }.RunAsync(visual);
+        }
+
+        /// <summary>1 -> peak -> 1 over <paramref name="durationMs"/>, QuadraticEaseOut, auto-reversed.</summary>
+        private void PulseProfileBubble(double peak, int durationMs)
+        {
+            if (!AmbientFxCanvas.Env.AllowTransitions || Named<Grid>("ProfileBubbleVisual") is not { } visual) return;
+            _ = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(durationMs / 2.0),
+                IterationCount = new IterationCount(2),
+                PlaybackDirection = PlaybackDirection.Alternate,
+                Easing = new QuadraticEaseOut(),
+                Children =
+                {
+                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(ScaleTransform.ScaleXProperty, 1.0), new Setter(ScaleTransform.ScaleYProperty, 1.0) } },
+                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(ScaleTransform.ScaleXProperty, peak), new Setter(ScaleTransform.ScaleYProperty, peak) } },
+                },
+            }.RunAsync(visual);
+        }
+
+        /// <summary>Gold ring: up in 120ms, held to 450ms, out by 1200ms.</summary>
+        private void FlashProfileBubbleGlow(Color? colour = null)
+        {
+            if (!AmbientFxCanvas.Env.AllowTransitions || Named<Ellipse>("ProfileBubbleGlowRing") is not { } ring) return;
+            ring.Stroke = new ImmutableSolidColorBrush(colour ?? ProfileBubbleGold);
+            _ = CreateProfileBubbleGlowAnimation().RunAsync(ring);
+        }
+
+        // WPF MainWindow.ProfileBubble.cs:705-717: quadratic fade only after the hold.
+        internal static Animation CreateProfileBubbleGlowAnimation() => new()
+        {
+            Duration = TimeSpan.FromMilliseconds(1200),
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0.0) } },
+                new KeyFrame { Cue = new Cue(0.1), Setters = { new Setter(OpacityProperty, 1.0) } },
+                new KeyFrame { Cue = new Cue(0.375), Setters = { new Setter(OpacityProperty, 1.0) } },
+                // WPF eases only the 450-1200ms fade. This cubic is exactly 1 - (1 - t)^2.
+                new KeyFrame { Cue = new Cue(1), KeySpline = new KeySpline(1.0 / 3, 2.0 / 3, 2.0 / 3, 1),
+                    Setters = { new Setter(OpacityProperty, 0.0) } },
+            },
+        };
+    }
+}

@@ -1,0 +1,33 @@
+<!-- PORTED from ConditioningControlPanel/Views/Controls/Studio/RampRackPanel.xaml.
+     Structure, ordering, spacing, every x:Name and every loc key preserved so the two diff
+     cleanly. Deviations, all forced:
+
+       Style="{StaticResource X}"       ->  Theme="{StaticResource X}"
+       helpers:EmojiTextBlock           ->  TextBlock (Avalonia draws COLR/CPAL colour fonts
+                                            natively; CLAUDE.md trap 3)
+       Image + EmojiToImageSource       ->  TextBlock with the same glyph, size and opacity -
+                                            same trap 3. It was the only {Binding} on this view,
+                                            so no x:DataType is needed.
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage inside the hosted control, same 700 threshold as WPF
+       x:FieldModifier="internal"       ->  dropped; x:Names kept. No host on this head pokes
+                                            those fields.
+
+     The hosted editor is the already-ported Views/Features/IntensityRampFeatureControl - this
+     panel is a frame, exactly as on WPF. Root stays a Panel and the direct UserControl
+     content: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0 of
+     ((Panel)content.Content).Children. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Studio.RampRackPanel">
+
+    <!-- Roomy page (owner 2026-12-24): the hosted control is the page, its big button and title included. This frame adds the
+         rescued help "?" on the button's corner. A Grid root: the session-lock banner lands in row 0, above the page. -->
+    <Grid x:Name="StudioRampPanel" RowDefinitions="Auto,*">
+        <!-- The live control, verbatim. Its own handlers write App.Settings and Save() on every edit. -->
+        <feat:IntensityRampFeatureControl x:Name="RampHost" Grid.Row="1"/>
+        <Button x:Name="HelpBtnStudioRamp" TabIndex="0" Grid.Row="1" Theme="{StaticResource HelpButtonStyle}" Tag="IntensityRamp"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0"/>
+    </Grid>
+</UserControl>

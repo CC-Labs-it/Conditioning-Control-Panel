@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dressing room</title>
+<link rel="stylesheet" href="./room.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "../../vendor/three/three.module.min.js",
+    "three/addons/": "../../vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<!-- The dressing room inside the panel's counter sheet. Nothing here is bought or owned and the tube is never changed;
+     what she wears is saved by the host as her look record (room.js, Core Avatar3dLookRecord). Her files are not in
+     this folder: the host serves them under ../build/ from a private folder, and without them the page only says they
+     are not installed. -->
+<div class="sheet" id="sheet">
+  <header class="s-head">
+    <h1 class="s-title">Dressing room</h1>
+    <span class="s-gap"></span>
+    <button class="s-ico" id="sound" aria-pressed="false" title="Sound"></button>
+    <button class="s-close" id="close">Close</button>
+  </header>
+  <nav class="s-tabs" id="tabs"></nav>
+  <!-- The loading card: the room builds behind it (her model, first look and first pictures) and it goes once her
+       first frames are smooth. The header stays above it, so Close always works. -->
+  <div class="load" id="load" role="status" aria-live="polite">
+    <div class="load-in">
+      <span class="load-coin" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M32 22v-3.2c0-2.6 5.4-3.4 5.4-8a5.4 5.4 0 0 0-10.8 0M32 22 9.5 40.5c-2.2 1.8-1 5 1.8 5h41.4c2.8 0 4-3.2 1.8-5z"/></svg></span>
+      <b id="load-t">Getting her ready</b>
+      <span class="load-s" id="load-s">Fetching her files</span>
+      <i class="load-track"><u id="load-bar"></u></i>
+    </div>
+  </div>
+  <div class="s-main">
+    <section class="stage" id="stage">
+      <div class="drape"></div>
+      <div class="pool" id="pool"></div>
+      <canvas id="canvas"></canvas>
+      <div class="fx" id="fx"></div>
+      <!-- The camera (Whole, Half, Face, Feet) and Turn and Photo in one bar, her moves in another, a word under each. -->
+      <div class="bar camrow" id="camrow" role="group" aria-label="Camera"></div>
+      <div class="bar actcol" id="actcol" role="group" aria-label="Moves"><span class="tagline" aria-hidden="true">Moves</span></div>
+      <div class="veil" id="veil"></div>
+    </section>
+    <!-- On her (avfix-1215, owner pick B): every piece she wears with its slot and a cross that takes that one piece off,
+         the trying-on box with Buy, the saved outfits, Undo and Surprise. The trying-on box is never on the stage, so it
+         never covers her shoes (preview bug 23). -->
+    <aside class="onher" id="onher">
+      <div class="oh"><h3>On her</h3><span class="count" id="count"></span></div>
+      <div class="wl" id="wl"></div>
+      <div class="ohfoot">
+        <div class="buybar" id="buybar" hidden></div>
+        <div class="saverow"><span class="saveic" id="saveic" title="Saved outfits"></span><div class="slots" id="slots" role="group" aria-label="Saved outfits"></div></div>
+        <div class="tools">
+          <button class="btn line sm" id="undo" title="Put back what she had on when the room opened"></button>
+          <button class="btn line sm" id="dice" title="Surprise me"></button>
+        </div>
+      </div>
+    </aside>
+    <section class="rack" id="rack"></section>
+  </div>
+</div>
+<script type="module" src="./room.js"></script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/MakeHerYoursView.xaml.
+     Structure, order, spacing, comments and every resource key are preserved so the two can be
+     diffed. Documented deviations, all forced by real WPF/Avalonia differences:
+
+       Style="{StaticResource X}"      ->  Theme="{StaticResource X}"   (keyed styles are ControlThemes)
+       <Style x:Key TargetType>        ->  <ControlTheme x:Key TargetType>
+       Style.Triggers/DataTrigger      ->  a class + nested <Style Selector="^.dormant">
+                                           (Avalonia has no data triggers; Classes.dormant binds
+                                           the same boolean and a ControlTheme's nested Style still
+                                           outranks nothing local, which is what the WPF comment
+                                           about "every visual is a Setter" was protecting)
+       {loc:Str key}                   ->  {Binding LocX}               (LocExtension is a WPF
+                                           MarkupExtension and stays in the head)
+       Visibility + CmpBoolToVis       ->  IsVisible="{Binding X}"
+       Visibility + CmpBoolToVisInverse->  IsVisible="{Binding !X}"     (Avalonia negates natively;
+                                           both converters disappear)
+       <Image .. CmpEmojiToImage>      ->  fx:IconGlyph (Fluent icons, decision 2026-10-10)
+       <ContentPresenter/>             ->  <ContentPresenter Name="PART_ContentPresenter" .../>
+       ToolTip="..."                   ->  ToolTip.Tip="..."
+       gradient "0,1" / "0.38,0.30"    ->  "0%,100%" / "38%,30%"        (RelativePoint: bare numbers
+                                           are ABSOLUTE PIXELS in Avalonia)
+       x:Name on TranslateTransform    ->  dropped; the code-behind reaches it through the
+                                           TransformGroup (x:Name is illegal on a Transform)
+       FontFamily="/Fonts/#Fredoka,..." ->  FontFamily="Fredoka, Segoe UI"  (the font asset is a
+                                           head resource and the .csproj is frozen; this falls back
+                                           by NAME, so Fredoka renders only where it is installed)
+       d:DataContext MockMakeHerYoursVm ->  dropped (the mock lives in the WPF head)
+
+     CompanionTheme.xaml's pack:// merge becomes a ResourceInclude of the ported subset. It is
+     merged HERE rather than in App.axaml because App.axaml is off-limits to this port - and
+     because the WPF original merges per-control too. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.MakeHerYoursView"
+             x:DataType="local:MakeHerYoursViewModel"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+             mc:Ignorable="d"
+             d:DesignWidth="430" d:DesignHeight="560">
+
+    <!-- ================================================================
+         Z4 — MAKE HER YOURS.
+         The personality front door: interview spotlight ▸ trait glance ▸
+         preset chips ▸ spice switch ▸ active readout ▸ expert door.
+
+         Never gated. The interview is the conversion surface, so a free
+         user gets every part of this card.
+
+         Pre-Train 3 the spotlight is present but *sleeping*: the shimmer
+         still sweeps once on load, the CTA is unfilled, the fill loses
+         its heat, and the copy says interviews start next update. That is
+         designed content, not a disabled control.
+
+         After the interview the spotlight compresses to a chip row
+         (design §3 Z4: "Interviewed <date> · re-interview me~ · adjust
+         her") — the two verbs are real buttons, not decoration.
+
+         The six prompt text-walls are exactly one click deeper than
+         today, behind the quiet link row at the bottom.
+         ================================================================ -->
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Themes/CompanionTheme.axaml"/><ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- The spotlight card. Every visual is a Setter so the dormant state can actually
+                 win: a local attribute on the Border would outrank the theme. -->
+            <ControlTheme x:Key="CmpZ4InterviewCardStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="ClipToBounds" Value="True"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderBrush" Value="{StaticResource CmpCardBorderBrush}"/>
+                <Setter Property="Background" Value="{StaticResource CmpInterviewBrush}"/>
+                <Setter Property="Padding" Value="16,15,16,15"/>
+                <!-- pre-Train 3: sleeping, not disabled -->
+                <Style Selector="^.dormant">
+                    <Setter Property="Opacity" Value="0.88"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource CmpVioletCardBorderBrush}"/>
+                </Style>
+            </ControlTheme>
+
+            <!-- one read-only trait gauge: label | thin bar | value -->
+            <DataTemplate x:Key="CmpTraitGaugeTemplate" x:DataType="local:TraitGauge">
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="86"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="32"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="14"
+                               Foreground="{StaticResource CmpDimBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                    <Border Grid.Column="1" Theme="{StaticResource CmpGaugeTrackThinStyle}"
+                            VerticalAlignment="Center" Margin="9,0,9,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="{Binding Fraction, Converter={StaticResource CmpFractionToStar}}"/>
+                                <ColumnDefinition Width="{Binding Fraction, Converter={StaticResource CmpFractionToRemainderStar}}"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Theme="{StaticResource CmpGaugeFillThinStyle}"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="13.5" FontWeight="Bold"
+                               Foreground="White" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+            </DataTemplate>
+
+            <DataTemplate x:Key="CmpTraitChipTemplate" x:DataType="x:String">
+                <Border Theme="{StaticResource CmpTraitChipStyle}">
+                    <TextBlock Text="{Binding}" Theme="{StaticResource CmpTraitChipTextStyle}"/>
+                </Border>
+            </DataTemplate>
+
+            <!-- One personality as a card (24 Dec 2026): name and what it is like; the picked one is lit and ticked. -->
+            <ControlTheme x:Key="PresetCard" TargetType="ToggleButton">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Width" Value="252"/>
+                <Setter Property="MinHeight" Value="112"/>
+                <Setter Property="Margin" Value="0,0,12,12"/>
+                <Setter Property="VerticalAlignment" Value="Stretch"/>
+                <Setter Property="Template">
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="3" CornerRadius="14" Padding="16,12">
+                            <Grid>
+                                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                                  HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
+                                <Border x:Name="Tick" IsVisible="False" Width="26" Height="26" CornerRadius="13" Background="{DynamicResource PinkBrush}"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <fx:IconGlyph Kind="Checkmark" Size="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/></Style>
+                <Style Selector="^:focus-visible /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+                <Style Selector="^:checked /template/ Border#Bd">
+                    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                    <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+                </Style>
+                <Style Selector="^:checked /template/ Border#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+            </ControlTheme>
+            <DataTemplate x:Key="CmpPresetChipTemplate" x:DataType="local:PresetChip">
+                <ToggleButton Theme="{StaticResource PresetCard}" AutomationProperties.Name="{Binding Label}"
+                              ToolTip.IsEnabled="{Binding HasDescription}"
+                              IsChecked="{Binding IsSelected, Mode=TwoWay}">
+                    <ToolTip.Tip>
+                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" MaxWidth="360"/>
+                    </ToolTip.Tip>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Label}" Theme="{StaticResource PageHeading}" FontSize="19" Foreground="{DynamicResource TextLightBrush}" Margin="0,0,30,4"/>
+                        <TextBlock Text="{Binding Description}" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </ToggleButton>
+            </DataTemplate>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Border Theme="{StaticResource CmpVioletCardStyle}">
+        <StackPanel>
+
+            <!-- ========== header ========== -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <fx:IconGlyph Kind="PersonEdit" Size="22" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding LocPersonalityTitle}" Theme="{StaticResource PageHeading}"/>
+                </StackPanel>
+                <Border x:Name="PreviewTrainTag" Grid.Column="2" Theme="{StaticResource CmpTrainTagStyle}">
+                    <TextBlock Text="{Binding LocTagTrain3}" Theme="{StaticResource CmpTrainTagTextStyle}"/>
+                </Border>
+            </Grid>
+
+            <!-- ========== interview spotlight ========== -->
+            <Grid x:Name="InterviewSpotlight" Margin="0,13,0,14" IsVisible="{Binding IsInterviewSpotlightShown}">
+                <Border x:Name="InterviewCard" Theme="{StaticResource CmpZ4InterviewCardStyle}"
+                        Classes.dormant="{Binding !IsInterviewAvailable}">
+                    <Grid>
+                        <!-- warm corner wash -->
+                        <Border Background="{StaticResource CmpInterviewGlowBrush}"/>
+
+                        <!-- "her portrait peeking from the edge" (design §3 Z4). A vector bust,
+                             not an Image: the hero's banner trap applies to every art layer that
+                             lives inside a StackPanel/ScrollViewer. Fixed size + bottom-right
+                             alignment + the card's ClipToBounds is what makes it peek. -->
+                        <Grid x:Name="PeekBust" Width="98" Height="106" Opacity="0.22"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="0,0,-10,-22" IsHitTestVisible="False">
+                            <Border Width="98" Height="54" VerticalAlignment="Bottom" CornerRadius="49,49,0,0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                        <GradientStop Color="{StaticResource CmpPurpleColor}" Offset="0"/>
+                                        <GradientStop Color="#FF7A4FC9" Offset="0.6"/>
+                                        <GradientStop Color="#FF4A2B85" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Ellipse Width="52" Height="56" VerticalAlignment="Top" HorizontalAlignment="Center"
+                                     Margin="0,6,0,0">
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush Center="38%,30%" GradientOrigin="38%,30%">
+                                        <GradientStop Color="#FFFFC4E4" Offset="0"/>
+                                        <GradientStop Color="{StaticResource CmpPinkLightColor}" Offset="0.45"/>
+                                        <GradientStop Color="#FFC86BD9" Offset="1"/>
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                        </Grid>
+
+                        <!-- the one-shot shimmer band (code-behind drives its X, once) -->
+                        <Border x:Name="InterviewShimmer" Width="56" HorizontalAlignment="Left"
+                                Background="{StaticResource CmpShimmerBrush}" IsHitTestVisible="False"
+                                Opacity="0">
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <SkewTransform AngleX="-18"/>
+                                    <TranslateTransform X="-80"/>
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                        </Border>
+
+                        <StackPanel Margin="0,0,58,0">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <fx:IconGlyph Kind="Sparkle" Variant="Filled" Size="16" Foreground="White"
+                                              Margin="0,0,6,0" VerticalAlignment="Top"/>
+                                <TextBlock Grid.Column="1" Text="{loc:StrBare companion_personality_interview_title}" FontFamily="Fredoka, Segoe UI"
+                                           FontWeight="SemiBold" FontSize="16" Foreground="White"
+                                           TextWrapping="Wrap" Effect="{StaticResource CmpSectionGlow}"/>
+                            </Grid>
+
+                            <!-- live copy -->
+                            <TextBlock Text="{Binding InterviewBody}" Margin="0,5,0,0" FontSize="14.5"
+                                       Foreground="#FFD9CFF0" TextWrapping="Wrap" LineHeight="17"
+                                       IsVisible="{Binding IsInterviewAvailable}"/>
+                            <Button Content="{Binding InterviewCtaLabel}" Theme="{StaticResource CmpCtaPillStyle}"
+                                    HorizontalAlignment="Left" Margin="0,10,0,0"
+                                    Command="{Binding StartInterviewCommand}"
+                                    IsVisible="{Binding IsInterviewAvailable}"/>
+
+                            <!-- dormant copy: sleeping, not disabled -->
+                            <TextBlock Text="{Binding InterviewDormantCopy}" Margin="0,5,0,0"
+                                       Theme="{StaticResource CmpDormantCopyStyle}"
+                                       IsVisible="{Binding !IsInterviewAvailable}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- already interviewed: the spotlight compresses to a chip row -->
+            <WrapPanel Orientation="Horizontal" Margin="0,13,0,12"
+                       IsVisible="{Binding IsInterviewed}">
+                <Border Theme="{StaticResource CmpTraitChipStyle}">
+                    <TextBlock Text="{Binding InterviewedLine}" Theme="{StaticResource CmpTraitChipTextStyle}"/>
+                </Border>
+                <Button Content="{Binding LocReinterview}" VerticalAlignment="Center"
+                        Theme="{StaticResource CmpLinkButtonStyle}" Command="{Binding StartInterviewCommand}"/>
+                <Button Content="{Binding LocAdjust}" VerticalAlignment="Center"
+                        Theme="{StaticResource CmpLinkButtonStyle}" Command="{Binding OpenTraitDashboardCommand}"/>
+            </WrapPanel>
+
+            <!-- ========== trait glance (read-only; the dashboard is one click down) ========== -->
+            <Button Theme="{StaticResource CmpLinkButtonStyle}" Padding="0" HorizontalAlignment="Stretch"
+                    Command="{Binding OpenTraitDashboardCommand}"
+                    ToolTip.Tip="{Binding LocTraitsTip}"
+                    IsVisible="{Binding AreTraitsAvailable}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Cursor="Hand">
+                            <ContentPresenter Name="PART_ContentPresenter"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Traits}" ItemTemplate="{StaticResource CmpTraitGaugeTemplate}"/>
+                    <ItemsControl ItemsSource="{Binding TraitChips}" ItemTemplate="{StaticResource CmpTraitChipTemplate}"
+                                  Margin="0,4,0,10">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </StackPanel>
+            </Button>
+
+            <!-- ========== preset chips (finally discoverable outside the right-click menu) ========== -->
+            <ItemsControl ItemsSource="{Binding Presets}" ItemTemplate="{StaticResource CmpPresetChipTemplate}"
+                          Margin="0,14,0,4">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <!-- ========== spice switch (Slut Mode, restyled) ========== -->
+            <Border Theme="{StaticResource CmpInsetPanelStyle}" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <fx:IconGlyph Grid.Column="0" Kind="Fire" Variant="Filled" Size="24" Foreground="{DynamicResource IconFireBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding SpiceTitle}" Theme="{StaticResource Type.Body}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}" TextWrapping="NoWrap"/>
+                        <TextBlock Text="{Binding SpiceSubtitle}" Theme="{StaticResource Type.Caption}" FontSize="14" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <ToggleButton x:Name="SpiceToggle" Grid.Column="2" Theme="{StaticResource CmpToggleSwitchStyle}"
+                                  VerticalAlignment="Center" ToolTip.Tip="{Binding SpiceSubtitle}"
+                                  AutomationProperties.Name="{Binding SpiceSubtitle}"
+                                  IsChecked="{Binding IsSpiceOn, Mode=TwoWay}"/>
+                </Grid>
+            </Border>
+
+            <!-- ========== active personality readout ========== -->
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding ActivePersonalityLine}" Theme="{StaticResource Type.Body}"/>
+                <Button x:Name="BtnResetPersonality" Grid.Column="1" Content="{Binding ResetLabel}" Theme="{StaticResource CmpLinkButtonStyle}"
+                        Command="{Binding ResetPersonalityCommand}" Padding="8,2,0,2"
+                        IsVisible="{Binding CanResetPersonality}"/>
+            </Grid>
+
+            <!-- ========== expert door ========== -->
+            <Border BorderBrush="#12FFFFFF" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                <WrapPanel Orientation="Horizontal">
+                    <Button Content="{Binding LocViewPrompt}" Theme="{StaticResource CmpLinkButtonStyle}"
+                            Command="{Binding ViewCompiledPromptCommand}"/>
+                    <Button Content="{Binding LocFork}" Theme="{StaticResource CmpLinkButtonStyle}"
+                            Command="{Binding ForkPromptCommand}"/>
+                    <Button x:Name="BtnCommunityPrompts" Content="{Binding LocCommunity}" Theme="{StaticResource CmpLinkButtonStyle}"
+                            Command="{Binding CommunityPromptsCommand}"/>
+                </WrapPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

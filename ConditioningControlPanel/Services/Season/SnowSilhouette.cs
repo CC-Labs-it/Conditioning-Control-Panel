@@ -153,12 +153,10 @@ namespace ConditioningControlPanel.Services.Season
 
         /// <summary>How much of its cap a column whose ground is a word keeps (owner 2026-12-01: "less amount of snow
         /// on words for readability"): a light dusting, never a drift over the letters.</summary>
-        public const float OnWords = 0.18f;
-
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<float[], float[]> WordScale = new();
+        public const float OnWords = SnowLedge.OnWords;
 
         /// <summary>Per-column hold scale for a measured ground (1 = full, <see cref="OnWords"/> over text), or null.</summary>
-        public static float[]? HoldScale(float[] ground) => WordScale.TryGetValue(ground, out var s) ? s : null;
+        public static float[]? HoldScale(float[] ground) => SnowLedge.HoldScale(ground);
 
         /// <summary>Columns whose ground lands inside a visible text run (a TextBlock under the element) hold only a
         /// dusting, so a card without a solid top never buries its title.</summary>
@@ -191,7 +189,7 @@ namespace ConditioningControlPanel.Services.Season
                 int n = VisualTreeHelper.GetChildrenCount(node);
                 for (int i = 0; i < n; i++) stack.Push((VisualTreeHelper.GetChild(node, i), depth + 1));
             }
-            if (scale != null) WordScale.AddOrUpdate(g, scale);
+            if (scale != null) SnowLedge.SetHoldScale(g, scale);
         }
 
         private static float[] Fill1(int n) { var a = new float[n]; Array.Fill(a, 1f); return a; }

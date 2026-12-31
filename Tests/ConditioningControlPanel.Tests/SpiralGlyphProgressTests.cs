@@ -96,17 +96,7 @@ public class SpiralGlyphProgressTests
     //  bug class).
     // =====================================================================================
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
-    }
-
-    private static string AppFile(params string[] parts)
-        => File.ReadAllText(Path.Combine(RepoRoot(), Path.Combine("ConditioningControlPanel", Path.Combine(parts))));
+    private static string AppFile(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     /// <summary>The element's own opening tag, so a Collapsed somewhere else in the file
     /// cannot satisfy the assertion.</summary>
@@ -145,7 +135,12 @@ public class SpiralGlyphProgressTests
     [Fact]
     public void TheGlyphTakesItsAccentFromTheModChain()
     {
-        var src = AppFile("Controls", "SpiralGlyph.cs");
+        // Pinned to the WPF head on purpose. This layer adds a second SpiralGlyph under
+        // CCP.Avalonia/Controls/, so FindProductFile now sees two copies and refuses to guess —
+        // which is exactly what it is for. The assertion below is about WPF's SetResourceReference,
+        // an API with no Avalonia twin, so this test means the WPF copy and only that one.
+        var src = File.ReadAllText(Path.Combine(
+            SourceRoots.RepoRoot, "ConditioningControlPanel", "Controls", "SpiralGlyph.cs"));
 
         // SetResourceReference, never a ctor-baked SolidColorBrush: the second one is right
         // exactly once and wrong for every mod switch after it.
@@ -188,7 +183,7 @@ public class SpiralGlyphProgressTests
     [Fact]
     public void TheRailChipOwnsNoBrowser()
     {
-        var code = CodeOf("Controls", "SpiralRailHost.cs");
+        var code = WpfCodeOf("Controls", "SpiralRailHost.cs");   // WPF head: CCP.Avalonia has a twin
 
         Assert.DoesNotContain("SpiralEmbedView", code, StringComparison.Ordinal);
         Assert.DoesNotContain("WebView", code, StringComparison.Ordinal);
@@ -204,7 +199,7 @@ public class SpiralGlyphProgressTests
     [Fact]
     public void TheRailChipWearsTheSameGlyphAsTheProfileSurfaces()
     {
-        var code = CodeOf("Controls", "SpiralRailHost.cs");
+        var code = WpfCodeOf("Controls", "SpiralRailHost.cs");   // WPF head: CCP.Avalonia has a twin
 
         Assert.Contains("new SpiralGlyph", code, StringComparison.Ordinal);
         Assert.Contains("_glyph.Apply(block)", code, StringComparison.Ordinal);
@@ -215,5 +210,11 @@ public class SpiralGlyphProgressTests
     private static string CodeOf(params string[] parts)
         => string.Join(" ", Array.FindAll(
             AppFile(parts).Split('\n'),
+            l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+
+    /// <summary><see cref="CodeOf"/> pinned to the WPF head, for files CCP.Avalonia also has.</summary>
+    private static string WpfCodeOf(params string[] parts)
+        => string.Join(" ", Array.FindAll(
+            File.ReadAllText(Path.Combine([SourceRoots.RepoRoot, "ConditioningControlPanel", .. parts])).Split('\n'),
             l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
 }

@@ -247,7 +247,8 @@ namespace ConditioningControlPanel.Services
                 // Closing veto would refuse to close the windows this throw is trying to clean up
                 // and strand fullscreen surfaces on screen forever. Same clear/restore dance as the
                 // runtime fallback, strict bridge included.
-                try { StopBrowserSessionForHandoff(); } catch { }
+                CarryMaxLenCap(replay: true);   // read Browser.PlayedMs before the handoff: the LibVLC replay continues the clip's cap
+            try { StopBrowserSessionForHandoff(); } catch { }
                 // The disarm above already ran if the throw came after it; the LibVLC attempt this
                 // false return triggers must not build its windows unguarded (that window creation
                 // is where the historic freeze strikes). Pre-roll re-arm, same as FallbackToLibVlc.
@@ -626,6 +627,7 @@ namespace ConditioningControlPanel.Services
             {
                 if (!BrowserEventIsCurrent()) return;
                 VideoStarted?.Invoke(this, EventArgs.Empty);
+                App.SessionLog?.RecordVideo(LastVideoPath);
                 // Mute and close, once the page's own fade from black has run (VideoService.Controls.cs).
                 ShowVideoControls(_browserStrict, Safety.GentleVisuals.On ? (int)Math.Round(Safety.GentleVisuals.FadeSeconds * 1000) : 0);
                 _ = App.Haptics?.StartVideoBackgroundVibeAsync();

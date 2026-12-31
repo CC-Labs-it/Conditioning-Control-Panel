@@ -1,0 +1,114 @@
+// PARTLY PORTED from ConditioningControlPanel/MainWindow/MainWindow.Lab.cs (1354 lines) - the
+// lockdown partial, and the launcher for every Lab activity.
+//
+// The lockdown half no longer blocks LockdownTabView (its lifecycle moved there, see below); what
+// remains here is the Lab launcher. The two halves do not have the same shape:
+//
+//   THE ONE MEMBER THAT WAS NEVER BLOCKED is LockdownBadge_Click, restored below. The badge is a
+//   signpost, not a control: it navigates to the Lockdown page and cannot end anything. ShowTab is
+//   real here, so the badge in the title bar now leads somewhere instead of swallowing the click.
+//
+//   THE LOCKDOWN LIFECYCLE lives on this head in LockdownTabView.axaml.cs (Activate, panel swap,
+//   clock, exit phrase) and MainShellWindow.Lockdown.cs (refusals), driven by Core LockdownService.
+//   The title-bar badge's visibility and clock live in MainShellWindow.Lockdown.cs.
+//   Theme, activation flash and the system-key hook now live in MainShellWindow.Lockdown.cs +
+//   Platform/Win32Input.cs; the card theme lives in LockdownTabView. The level-chip glow and
+//   temporary visual cleanup on close are covered by LabLockdownThemeTests.
+//
+//   THE POP-QUIZ AND GRADED-INTAKE EDITORS ARE NOT THIS FILE'S ANY MORE. WPF's MainWindow owned
+//   ChkPopQuizEnabled_Changed / SliderPopQuizFrequency_ValueChanged / BtnTestPopQuiz_Click because
+//   the intake markup was inline in MainWindow.xaml. The port moved that markup to
+//   CCP.Avalonia/Views/Tabs/GradedIntakeTabView.axaml, whose Click=/Changed= handlers name THAT
+//   view, which writes them itself (GradedIntakeTabView.axaml.cs ChkPopQuizEnabled_Changed,
+//   SliderPopQuizFrequency_ValueChanged, BtnTestPopQuiz_Click, against CoreSettings with the
+//   `_isLoading` guard). Restoring them HERE would be a second copy no click can reach.
+//   RefreshGradedIntakeGate / SetGradedIntakeGateCopy / EnsureIntakePassHooked / BtnStartIntake_Click
+//   live in GradedIntakeTabView now (IntakePassService moved to Core), and so does the launch
+//   (WPF IntakeHostService: GradedIntakeTabView OpenIntake / OnSessionDrafted, the "Run it now" toast).
+//
+//   THE ACTIVITY LAUNCHERS are all "new SomeWindow(...).Show()" over a service: quiz, intake,
+//   bureau, goon, chaos, arcademy, the FYP feed. Windows and services both, so both blocked -
+//   except the quiz: BtnStartQuiz_Click and RefreshPastQuizzes live in GradedIntakeTabView.
+//
+// Members dropped (47 - the one now restored is marked RESTORED):
+//   private void InitializeLockdown(…)
+//   internal void BtnActivateLockdown_Click(…)
+//   internal void BtnStartQuiz_Click(…)          -> GradedIntakeTabView
+//   internal void BtnStartIntake_Click(…) -> GradedIntakeTabView
+//   internal void BtnStartBureau_Click(…)
+//   internal void BtnStartGoon_Click(…)
+//   internal void BtnStartChaos_Click(…)
+//   internal void OpenFypFeed(…)
+//   internal void BtnStartArcademy_Click(…)
+//   internal void BtnQuickStartChaos_Click(…)
+//   private bool _intakePassHooked
+//   internal void RefreshGradedIntakeGate(…) -> GradedIntakeTabView
+//   private void SetGradedIntakeGateCopy(…) -> GradedIntakeTabView
+//   private void EnsureIntakePassHooked(…) -> GradedIntakeTabView
+//   private void OnIntakePassStateChanged(…) -> GradedIntakeTabView
+//   private void RefreshPastQuizzes(…)          -> GradedIntakeTabView
+//   internal void ChkPopQuizEnabled_Changed(…)
+//   internal void SliderPopQuizFrequency_ValueChanged(…)
+//   internal void BtnTestPopQuiz_Click(…)
+//   private void OnLockdownActivated(…)
+//   private void OnLockdownDeactivated(…)
+//   private void OnLockdownTick(…)
+//   private static string FormatLockdownClock(…)
+//   private void SetLockdownBadge(…)                 -> MainShellWindow.Lockdown.cs
+//   private void LockdownBadge_Click(…)                RESTORED
+//   internal void TxtLockdownTimer_Click(…)
+//   internal void TxtLockdownExit_KeyDown(…)
+//   private Action<PossessionRung>? _possessionRungHandler
+//   private static readonly Color PossessionEmber
+//   private static readonly Color PossessionEmberDim
+//   private void HookPossessionReadout(…)
+//   private void DetachPossessionRungHandler(…)
+//   private void UnhookPossessionReadout(…)
+//   private void UpdatePossessionReadout(…)
+//   private Action<string>? _lockdownRestartHandler
+//   private void HookLockdownRestart(…)
+//   private void UnhookLockdownRestart(…)
+//   private void OnLockdownTimerRestarted(…)
+//   internal void PreviewShowLockdownActivePanel(…)
+//   private void ShowPossessionRulesIfFirstTime(…)
+//   private static readonly Color LockdownCrimson
+//   private static readonly Color LockdownDarkRed
+//   private static readonly Color LockdownPanelBg
+//   private static readonly Color LockdownWindowBg
+//   private void ApplyLockdownTheme(…)
+//   private void RestoreLockdownTheme(…)
+//   private void PlayLockdownActivationAnimation(…)
+
+using System;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Windows
+{
+    public partial class MainShellWindow
+    {
+        /// <summary>
+        /// The crimson pill in the title bar's status row. It is a signpost, not a button that
+        /// ends anything: it navigates to the Lockdown page, where the Emergency Exit and the
+        /// secret phrase both live. Nothing here can end a lockdown, which is what lets it sit one
+        /// pixel from the window's close button.
+        ///
+        /// <para><c>e.Handled = true</c> is kept for the same reason WPF sets it: the badge sits
+        /// inside the draggable title bar, and an unhandled press would start a window drag under
+        /// the finger that just navigated.</para>
+        ///
+        /// <para>Visibility and clock: InitializeLockdownGreys (MainShellWindow.Lockdown.cs).</para>
+        /// </summary>
+        private void LockdownBadge_Click(object? sender, global::Avalonia.Input.PointerPressedEventArgs e)
+        {
+            try
+            {
+                e.Handled = true;
+                ShowTab("lockdown");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Lockdown: badge navigation failed");
+            }
+        }
+    }
+}

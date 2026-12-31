@@ -121,15 +121,17 @@ public class LockdownExitRuleTests
     [Fact]
     public void LockdownService_UsesTheRules()
     {
-        var src = Source("Services", "Haptics", "LockdownService.cs");
+        // Moved to CCP.Core on the port; its clock is the swappable UtcNow() (tests drive it).
+        var src = SourceRoots.ReadProductFile("Services", "Haptics", "LockdownService.cs");
         Assert.Contains("LockdownExitRule.PhraseMatches(phrase)", src);
-        Assert.Contains("LockdownExitRule.Remaining(_activatedAt, _duration, DateTime.UtcNow)", src);
-        Assert.Contains("LockdownExitRule.ElapsedFraction(_activatedAt, _duration, DateTime.UtcNow)", src);
+        Assert.Contains("var now = ReadClock();", src);
+        Assert.Contains("LockdownExitRule.Remaining(_activatedAt, _duration, now)", src);
+        Assert.Contains("LockdownExitRule.ElapsedFraction(_activatedAt, _duration, now)", src);
         Assert.DoesNotContain("DateTime.Now - _activatedAt", src);
         Assert.DoesNotContain("_activatedAt = DateTime.Now;", src);
         Assert.DoesNotContain("DateTime.Now - _startedAt", src);
         Assert.Contains("LockdownExitRule.UnreadableRecovery", src);
-        Assert.Contains("File.Move(tmp, RecoveryFilePath, overwrite: true)", src);
+        Assert.Contains("File.Move(tmp, path, overwrite: true)", src);   // the atomic write, now under KeptRecord (row B144)
     }
 
     [Fact]

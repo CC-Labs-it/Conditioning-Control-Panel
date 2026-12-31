@@ -41,7 +41,7 @@ public class BubbleSkinSoundsTests
     [Fact]
     public void Every_clip_is_a_quiet_wav_on_disk_and_in_the_build_output()
     {
-        var src = Repo("ConditioningControlPanel", "Resources", "sounds");
+        var src = Repo("Assets", "sounds");
         var bin = Path.Combine(AppContext.BaseDirectory, "Resources", "sounds");
         foreach (var clip in BubbleSkinSounds.Skins.SelectMany(BubbleSkinSounds.PopClips))
         {

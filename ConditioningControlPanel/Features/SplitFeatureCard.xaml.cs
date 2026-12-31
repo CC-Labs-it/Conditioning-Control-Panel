@@ -552,7 +552,7 @@ namespace ConditioningControlPanel.Features
         {
             if (FromHelpButton(e)) return;
             bool invert = DashboardDepth && App.Settings?.Current?.DashboardInvertClicks == true;
-            bool toggle = right != invert;
+            bool toggle = Services.UI.DashboardDepthLaw.ToggleFor(DashboardDepth, invert, right);
             bool halfA = ResolveHalfA(e.GetPosition(ContentRoot));
             // A V2 corner follows the tile's own rule: the on/off click flips that half's V2, the
             // other click opens that half's settings.

@@ -57,7 +57,7 @@ public class AfterglowLineTests
     {
         var l = new AfterglowLine();
         l.Add("drop");
-        Run(l, AfterglowLine.StaleSeconds - 1);
+        Run(l, AfterglowLine.PartLineSeconds - 1);   // a part line goes after 20 s (preview bug 26)
         Assert.Equal(1, l.Count);
         Assert.True(l.Alpha(0) < AfterglowLine.GhostAlpha);
         Run(l, 1.5);

@@ -10,66 +10,8 @@ using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Services
 {
-    /// <summary>
-    /// Types of autonomous actions the companion can take
-    /// </summary>
-    public enum AutonomyActionType
-    {
-        Flash,
-        Video,
-        Subliminal,
-        BrainDrainPulse,
-        StartBubbles,
-        Comment,
-        MindWipe,
-        LockCard,
-        SpiralPulse,
-        PinkFilterPulse,
-        BouncingText,
-        BubbleCount,
-        WebVideo,
-        WallpaperShuffle,
-        SpokenMantra
-    }
-
-    /// <summary>
-    /// What triggered the autonomous action
-    /// </summary>
-    public enum AutonomyTriggerSource
-    {
-        Idle,
-        Random,
-        Context,
-        TimeOfDay
-    }
-
-    /// <summary>
-    /// Time-of-day mood affecting behavior style
-    /// </summary>
-    public enum AutonomyMood
-    {
-        Gentle,     // Morning - softer, less frequent
-        Attentive,  // Afternoon - moderate
-        Playful,    // Evening - more active
-        Mischievous // Night - most active
-    }
-
-    /// <summary>
-    /// Event args for when an autonomous action is triggered
-    /// </summary>
-    public class AutonomyActionEventArgs : EventArgs
-    {
-        public AutonomyActionType ActionType { get; }
-        public AutonomyTriggerSource Source { get; }
-        public string? Context { get; }
-
-        public AutonomyActionEventArgs(AutonomyActionType actionType, AutonomyTriggerSource source, string? context = null)
-        {
-            ActionType = actionType;
-            Source = source;
-            Context = context;
-        }
-    }
+    // AutonomyActionType, AutonomyTriggerSource, AutonomyMood and AutonomyActionEventArgs live in
+    // Core now (CCP.Core/Services/Autonomy/AutonomyScheduler.cs), with the pure rules this delegates to.
 
     /// <summary>
     /// Service that enables autonomous companion behavior.
@@ -87,8 +29,8 @@ namespace ConditioningControlPanel.Services
 
         // When a random tick fires but she can't act yet (cooldown, a fullscreen interaction, or a
         // web video), we re-check after this short window instead of waiting a whole fresh interval —
-        // so she acts the moment she's free and the countdown bar stays honest.
-        private const double RetryIntervalSeconds = 12;
+        // so she acts the moment she's free and the countdown bar stays honest
+        // (AutonomyScheduler.RetryIntervalSeconds, in Core).
 
         // State
         private DateTime _lastActionTime = DateTime.MinValue;
@@ -148,97 +90,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>Raised when a voice prompt resolves, carrying its result.</summary>
         public event EventHandler<Services.Speech.PhraseResult>? VoicePromptFinished;
 
-        // Announcement phrases by action type
-        private readonly Dictionary<AutonomyActionType, string[]> _announcementPhrases = new()
-        {
-            { AutonomyActionType.Flash, new[] {
-                "Time for a little surprise~",
-                "Here comes something pretty!",
-                "Look at the screen for me~",
-                "Ooh, I want to show you something~",
-                "Pretty picture time~"
-            }},
-            { AutonomyActionType.Video, new[] {
-                "Video time! Get comfy~",
-                "I have something to show you...",
-                "Time to watch and absorb~",
-                "Sit back and watch~",
-                "Let's watch something together~"
-            }},
-            { AutonomyActionType.Subliminal, new[] {
-                "Just a little message for you~",
-                "*giggles* Did you see that?",
-                "Shhh, just let it sink in~",
-                "A little reminder~",
-                "Don't think, just absorb~"
-            }},
-            { AutonomyActionType.BrainDrainPulse, new[] {
-                "Let me blur your thoughts~",
-                "Time to get fuzzy~",
-                "Thinking is overrated~",
-                "Let it all go blurry~"
-            }},
-            { AutonomyActionType.StartBubbles, new[] {
-                "Pop pop pop!",
-                "Let's play~",
-                "Bubble time!",
-                "Click the bubbles~"
-            }},
-            { AutonomyActionType.Comment, new[] {
-                "*giggles*",
-                "Teehee~",
-                "Just thinking about you~"
-            }},
-            { AutonomyActionType.MindWipe, new[] {
-                "Let me wipe your thoughts~",
-                "Shhh... empty mind~",
-                "No more thinking~",
-                "Time to forget~"
-            }},
-            { AutonomyActionType.LockCard, new[] {
-                "Time to earn a reward~",
-                "Complete this for me~",
-                "Show me how good you are~",
-                "Task time~"
-            }},
-            { AutonomyActionType.SpiralPulse, new[] {
-                "Watch the pretty spiral~",
-                "Spirals are so pretty...",
-                "Look at the swirls~",
-                "Round and round~"
-            }},
-            { AutonomyActionType.PinkFilterPulse, new[] {
-                "Everything looks better in pink~",
-                "Pink is your color~",
-                "So pretty and pink~",
-                "Pink thoughts~"
-            }},
-            { AutonomyActionType.BouncingText, new[] {
-                "Read the pretty words~",
-                "Follow the bouncing text~",
-                "Words to remember~",
-                "Let them sink in~"
-            }},
-            { AutonomyActionType.BubbleCount, new[] {
-                "Count with me~",
-                "How many bubbles?",
-                "Test your focus~",
-                "Counting game time~"
-            }},
-            { AutonomyActionType.WebVideo, new[] {
-                "Time to watch something special~",
-                "I picked a video just for you~",
-                "Sit back and let it sink in~",
-                "Watch and absorb~",
-                "Fullscreen time~"
-            }},
-            { AutonomyActionType.WallpaperShuffle, new[] {
-                "New scenery for you~",
-                "Let me redecorate~",
-                "A little change of view~",
-                "How about this one?~"
-            }}
-        };
+        private static IReadOnlyDictionary<AutonomyActionType, string[]> _announcementPhrases => AutonomyScheduler.AnnouncementPhrases;
 
         public bool IsEnabled => _isEnabled;
         public bool IsIdleTimerRunning => _idleTimer?.IsEnabled == true;
@@ -579,7 +431,7 @@ namespace ConditioningControlPanel.Services
         /// 30 s found the service already up and borrowed it, so the pulse no longer owns it: stopping
         /// it then took the run's own spiral and pink filter away until the next START.</param>
         public static bool ShouldStopOverlayAfterPulse(bool overlayWasRunningBeforePulse, bool otherPulseActive, bool engineRunning = false)
-            => !overlayWasRunningBeforePulse && !otherPulseActive && !engineRunning;
+            => AutonomyScheduler.ShouldStopOverlayAfterPulse(overlayWasRunningBeforePulse, otherPulseActive, engineRunning);
 
         /// <summary>
         /// Should an action that was queued behind an announcement still fire? (#1153)
@@ -590,7 +442,7 @@ namespace ConditioningControlPanel.Services
         /// everything. Enabled AND same generation, or it is dropped.</para>
         /// </summary>
         public static bool ShouldRunDelayedAction(bool enabled, int generationAtSchedule, int generationNow)
-            => enabled && generationAtSchedule == generationNow;
+            => AutonomyScheduler.ShouldRunDelayedAction(enabled, generationAtSchedule, generationNow);
 
         /// <summary>
         /// May Takeover play a Mind Wipe sting? (ccp-bugs #1458, #1453.) Only when the Takeover box
@@ -607,6 +459,42 @@ namespace ConditioningControlPanel.Services
         /// Called by panic key handler to immediately clear autonomy effects.
         /// Does NOT stop the autonomy service itself - just cancels current pulses.
         /// </summary>
+        /// <summary>
+        /// A session is about to snapshot the user's settings: hand back the spiral and pink filter
+        /// values a running pulse wrote, and end those pulses (their 30 s restore then skips as
+        /// "no longer active"). Pulses never start during a session, but one started just before
+        /// it put its boosted opacity into that snapshot, and RestoreSettings made it the user's
+        /// for good (+15 pink, +20 spiral each time); its restore also landed mid-session over the
+        /// session's own overlays. Nothing else is touched: no wallpaper, bubbles or overlay stop.
+        /// </summary>
+        public void SettleSettingPulses()
+        {
+            var settings = App.Settings?.Current;
+            if (settings == null) return;
+
+            if (_spiralPulseActive && _originalSpiralEnabled.HasValue)
+            {
+                settings.SpiralEnabled = _originalSpiralEnabled.Value;
+                if (_originalSpiralOpacity.HasValue) settings.SpiralOpacity = _originalSpiralOpacity.Value;
+                App.Logger?.Information("AutonomyService: spiral pulse settled before a session");
+            }
+            _spiralPulseActive = false;
+            _originalSpiralEnabled = null;
+            _originalSpiralOpacity = null;
+            _spiralPulseStartedOverlay = false;
+
+            if (_pinkFilterPulseActive && _originalPinkFilterEnabled.HasValue)
+            {
+                settings.PinkFilterEnabled = _originalPinkFilterEnabled.Value;
+                if (_originalPinkFilterOpacity.HasValue) settings.PinkFilterOpacity = _originalPinkFilterOpacity.Value;
+                App.Logger?.Information("AutonomyService: pink filter pulse settled before a session");
+            }
+            _pinkFilterPulseActive = false;
+            _originalPinkFilterEnabled = null;
+            _originalPinkFilterOpacity = null;
+            _pinkPulseStartedOverlay = false;
+        }
+
         public void CancelActivePulses()
         {
             App.Logger?.Debug("AutonomyService: CancelActivePulses called");
@@ -691,42 +579,6 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
-        /// A session is about to snapshot the user's settings: hand back the spiral and pink filter
-        /// values a running pulse wrote, and end those pulses (their 30 s restore then skips as
-        /// "no longer active"). Pulses never start during a session, but one started just before
-        /// it put its boosted opacity into that snapshot, and RestoreSettings made it the user's
-        /// for good (+15 pink, +20 spiral each time); its restore also landed mid-session over the
-        /// session's own overlays. Nothing else is touched: no wallpaper, bubbles or overlay stop.
-        /// </summary>
-        public void SettleSettingPulses()
-        {
-            var settings = App.Settings?.Current;
-            if (settings == null) return;
-
-            if (_spiralPulseActive && _originalSpiralEnabled.HasValue)
-            {
-                settings.SpiralEnabled = _originalSpiralEnabled.Value;
-                if (_originalSpiralOpacity.HasValue) settings.SpiralOpacity = _originalSpiralOpacity.Value;
-                App.Logger?.Information("AutonomyService: spiral pulse settled before a session");
-            }
-            _spiralPulseActive = false;
-            _originalSpiralEnabled = null;
-            _originalSpiralOpacity = null;
-            _spiralPulseStartedOverlay = false;
-
-            if (_pinkFilterPulseActive && _originalPinkFilterEnabled.HasValue)
-            {
-                settings.PinkFilterEnabled = _originalPinkFilterEnabled.Value;
-                if (_originalPinkFilterOpacity.HasValue) settings.PinkFilterOpacity = _originalPinkFilterOpacity.Value;
-                App.Logger?.Information("AutonomyService: pink filter pulse settled before a session");
-            }
-            _pinkFilterPulseActive = false;
-            _originalPinkFilterEnabled = null;
-            _originalPinkFilterOpacity = null;
-            _pinkPulseStartedOverlay = false;
-        }
-
-        /// <summary>
         /// Check if autonomy can start (requires Patreon + consent)
         /// </summary>
         private bool CanStart()
@@ -737,11 +589,7 @@ namespace ConditioningControlPanel.Services
             // Daily free day (the ? box) counts as access here too - the UI gate
             // (TierGate keyed overload) and this engine gate must agree or the chip
             // toggles a takeover that then refuses to start.
-            var hasPatreon = App.Patreon?.HasPremiumAccess == true
-                             || App.DailyFree?.IsFreeToday("takeover") == true;
-            return settings.AutonomyModeEnabled &&
-                   settings.AutonomyConsentGiven &&
-                   hasPatreon;
+            return AutonomyScheduler.CanStart(settings);
         }
 
         /// <summary>
@@ -813,45 +661,9 @@ namespace ConditioningControlPanel.Services
             var settings = App.Settings?.Current;
             if (settings == null) return;
 
-            double actualSeconds;
-            string modeInfo;
-
-            if (retry)
-            {
-                // A tick fired but she couldn't act (cooldown / fullscreen interaction / web video).
-                // Re-check soon instead of burning a whole fresh interval — otherwise the countdown
-                // bar completes with nothing happening and her real cadence drifts far below the
-                // slider. ~12–24s jittered so it doesn't hammer while a long video is on screen.
-                actualSeconds = RetryIntervalSeconds + _random.NextDouble() * RetryIntervalSeconds;
-                modeInfo = "retry (was blocked)";
-            }
-            else if (_forceTestMode)
-            {
-                // Force test mode: always use 30 seconds
-                actualSeconds = 30;
-                modeInfo = "FORCE TEST MODE";
-            }
-            else
-            {
-                // Normal mode: jitter ±~33% AROUND the configured interval, so the slider value is the
-                // midpoint (e.g. 30 → 20–40s, 60 → 40–80s). Tightened from the old 0.5–1.5× spread,
-                // which let a 60s setting fire as early as 30s.
-                var baseSeconds = settings.AutonomyRandomIntervalSeconds;
-                var variance = (2.0 / 3.0) + _random.NextDouble() * (2.0 / 3.0); // 0.667 to 1.333
-                actualSeconds = baseSeconds * variance;
-
-                // Time-of-day pacing: when "time aware" is on, a higher activity multiplier means she's
-                // MORE active, so the gap shrinks at night and stretches in the morning. Until now
-                // GetTimeMultiplier() was computed but never applied anywhere, so the toggle (and every
-                // morning/afternoon/evening/night multiplier) did nothing at all.
-                var timeMult = GetTimeMultiplier();
-                if (timeMult > 0)
-                    actualSeconds /= timeMult;
-
-                // Keep the result sane no matter how jitter and the multiplier combine.
-                actualSeconds = Math.Clamp(actualSeconds, 15, 900);
-                modeInfo = $"base: {baseSeconds}s (±33%, timeMult {timeMult:0.00})";
-            }
+            // Rule (retry 12-24 s, test 30 s, else ±33 % / time multiplier, 15-900 s) is in Core.
+            var actualSeconds = AutonomyScheduler.NextRandomSeconds(settings, retry, _forceTestMode, DateTime.Now.Hour, _random.NextDouble());
+            var modeInfo = retry ? "retry (was blocked)" : _forceTestMode ? "FORCE TEST MODE" : $"base: {settings.AutonomyRandomIntervalSeconds}s";
 
             _randomTimer?.Stop();
             _randomTimer = new DispatcherTimer
@@ -1029,9 +841,7 @@ namespace ConditioningControlPanel.Services
             // rotate out (or a subscription lapse) while the timers are armed, and CanStart()
             // never runs again after Start(). Without this the takeover kept acting from behind
             // the re-drawn padlock veil. Same OR as CanStart, or the two gates disagree.
-            var hasEntitlement = App.Patreon?.HasPremiumAccess == true
-                                 || App.DailyFree?.IsFreeToday("takeover") == true;
-            if (!hasEntitlement)
+            if (!AutonomyScheduler.HasEntitlement)
             {
                 App.Logger?.Debug("AutonomyService: CanTakeAction=false - premium access lapsed");
                 return false;
@@ -1155,197 +965,32 @@ namespace ConditioningControlPanel.Services
             var settings = App.Settings?.Current;
             if (settings == null) return null;
 
-            var candidates = new List<(AutonomyActionType type, int weight)>();
-
-            // Build weighted list of enabled actions
-            // Note: Autonomy works independently of engine - only checks Autonomy-specific settings
-            if (settings.AutonomyCanTriggerFlash)
-                candidates.Add((AutonomyActionType.Flash, 30));
-
-            if (settings.AutonomyCanTriggerVideo)
-                candidates.Add((AutonomyActionType.Video, 15)); // Lower weight - more disruptive
-
-            if (settings.AutonomyCanTriggerSubliminal)
-                candidates.Add((AutonomyActionType.Subliminal, 25));
-
-            // Note: BrainDrainPulse removed from autonomy — Brain Drain is being kept out of user-facing
-            // surfaces while the blur feature is still being verified (mirrors its removal from the
-            // Deeper editor + session creator). Enum/label/PulseBrainDrain kept for a clean restore later.
-
-            if (settings.AutonomyCanTriggerBubbles)
-                candidates.Add((AutonomyActionType.StartBubbles, 15));
-
-            if (settings.AutonomyCanComment)
-                candidates.Add((AutonomyActionType.Comment, 20));
-
-            // New progression features
-            if (MayMindWipe(settings.AutonomyCanTriggerMindWipe, settings.MindWipeEnabled))
-                candidates.Add((AutonomyActionType.MindWipe, 15));
-
-            if (settings.AutonomyCanTriggerLockCard)
-                candidates.Add((AutonomyActionType.LockCard, 10)); // Lower weight - very disruptive
-
-            // Note: SpiralPulse removed from autonomy - can interfere with user experience
-
-            if (settings.AutonomyCanTriggerPinkFilter)
-                candidates.Add((AutonomyActionType.PinkFilterPulse, 20));
-
-            if (settings.AutonomyCanTriggerBouncingText)
-                candidates.Add((AutonomyActionType.BouncingText, 15));
-
-            // Web video - plays random HypnoTube video fullscreen in browser.
-            // Exclude while a mandatory video is on screen so we pick a different action
-            // rather than stacking two videos (BUG-XRFQH4AHDN).
-            // ShouldDeferNewVideo (not ...Interruptions): the cool-off applies to starting ANOTHER
-            // video, so one web video is never chased straight back by the next. Other action
-            // types stay eligible during the cool-off, which is what keeps the countdown bar
-            // honest instead of completing and doing nothing.
-            if (settings.AutonomyCanTriggerWebVideo
-                && App.BrowserMedia?.ShouldDeferNewVideo != true
-                && App.Video?.IsPlaying != true
-                && !Fyp.FypHostService.IsActive)
-                candidates.Add((AutonomyActionType.WebVideo, 20));
-
-            // Wallpaper shuffle - subtle desktop wallpaper change
-            if (settings.AutonomyCanTriggerWallpaper)
-                candidates.Add((AutonomyActionType.WallpaperShuffle, 10));
-
-            // Spoken mantra - "say it for me" (offline speech). Self-gating: only ever a candidate
-            // when the speech engine is actually available (model + mic), the user consented to the
-            // mic, AND the active mod ships mantra content — so it's purely additive: no engine or no
-            // content => it simply never appears.
-            // When the user opted into wake-word or push-to-talk, the mic only opens on her own
-            // initiative — so we suppress the surprise auto-trigger ("overrides auto-listen").
-            if (settings.AutonomyCanTriggerVoiceCommand
-                && settings.MicConsentGiven
-                && !settings.SpeechWakeWordEnabled
-                && !settings.SpeechPushToTalkEnabled
-                && App.Speech?.IsAvailable == true
-                && App.Speech?.IsListening != true
-                && !_voiceBusy
-                && App.AvatarWindow != null
-                && App.MantraVoice?.HasMantras() == true)
-                candidates.Add((AutonomyActionType.SpokenMantra, 18));
-
-            // Note: BubbleCount removed from autonomy - too disruptive and unreliable
-
-            if (candidates.Count == 0) return null;
-
-            // Apply mood modifiers
-            ApplyMoodWeights(candidates);
-
-            // Apply intensity scaling
-            ApplyIntensityScaling(candidates, settings.AutonomyIntensity);
-
-            // Weighted random selection
-            var totalWeight = candidates.Sum(c => c.weight);
-            if (totalWeight <= 0) return null;
-
-            var roll = _random.Next(totalWeight);
-            var cumulative = 0;
-
-            foreach (var (type, weight) in candidates)
-            {
-                cumulative += weight;
-                if (roll < cumulative)
-                {
-                    return type;
-                }
-            }
-
-            return candidates.FirstOrDefault().type;
-        }
-
-        private void ApplyMoodWeights(List<(AutonomyActionType type, int weight)> candidates)
-        {
+            // Candidate list, weights, mood + intensity scaling and the roll are Core's; the
+            // head-only conditions for a web video / spoken mantra are decided here.
+            var webVideoOk = App.BrowserMedia?.ShouldDeferNewVideo != true
+                             && App.Video?.IsPlaying != true
+                             && !Fyp.FypHostService.IsActive;
+            // Same short-circuit order as before the move: no speech probe (Vosk load) without mic
+            // consent, or while the user drives the mic by wake word / push-to-talk.
+            var mantraOk = settings.AutonomyCanTriggerVoiceCommand
+                           && settings.MicConsentGiven
+                           && !settings.SpeechWakeWordEnabled
+                           && !settings.SpeechPushToTalkEnabled
+                           && App.Speech?.IsAvailable == true
+                           && App.Speech?.IsListening != true
+                           && !_voiceBusy
+                           && App.AvatarWindow != null
+                           && App.MantraVoice?.HasMantras() == true;
             UpdateMood();
-
-            // Mood affects which actions are more likely
-            for (int i = 0; i < candidates.Count; i++)
-            {
-                var (type, weight) = candidates[i];
-                var modifier = 1.0;
-
-                switch (_currentMood)
-                {
-                    case AutonomyMood.Gentle:
-                        // Prefer comments, reduce disruptive actions
-                        modifier = type switch
-                        {
-                            AutonomyActionType.Comment => 1.5,
-                            AutonomyActionType.Video => 0.5,
-                            AutonomyActionType.BrainDrainPulse => 0.5,
-                            _ => 1.0
-                        };
-                        break;
-
-                    case AutonomyMood.Playful:
-                        // Prefer bubbles and flashes
-                        modifier = type switch
-                        {
-                            AutonomyActionType.StartBubbles => 1.5,
-                            AutonomyActionType.Flash => 1.3,
-                            _ => 1.0
-                        };
-                        break;
-
-                    case AutonomyMood.Mischievous:
-                        // More likely to do "naughty" things
-                        modifier = type switch
-                        {
-                            AutonomyActionType.Video => 1.5,
-                            AutonomyActionType.BrainDrainPulse => 1.5,
-                            AutonomyActionType.Subliminal => 1.3,
-                            _ => 1.0
-                        };
-                        break;
-                }
-
-                candidates[i] = (type, (int)(weight * modifier));
-            }
-        }
-
-        private void ApplyIntensityScaling(List<(AutonomyActionType type, int weight)> candidates, int intensity)
-        {
-            // Higher intensity = more disruptive actions become more likely
-            var disruptiveBonus = (intensity - 5) * 0.1; // -0.4 to +0.5
-
-            for (int i = 0; i < candidates.Count; i++)
-            {
-                var (type, weight) = candidates[i];
-
-                // Disruptive actions scale with intensity
-                if (type == AutonomyActionType.Video || type == AutonomyActionType.BrainDrainPulse)
-                {
-                    var modifier = 1.0 + disruptiveBonus;
-                    candidates[i] = (type, Math.Max(1, (int)(weight * modifier)));
-                }
-            }
+            return AutonomyScheduler.Pick(AutonomyScheduler.Candidates(settings, webVideoOk, mantraOk),
+                _currentMood, settings.AutonomyIntensity, _random);
         }
 
         /// <summary>
         /// Display label for the on-screen takeover cue, or <c>null</c> to suppress it.
         /// Comment is suppressed — it's just the avatar giggling, not a screen effect.
         /// </summary>
-        private static string? TakeoverEffectLabel(AutonomyActionType t) => t switch
-        {
-            AutonomyActionType.Flash            => "FLASH",
-            AutonomyActionType.Video            => "VIDEO",
-            AutonomyActionType.Subliminal       => "SUBLIMINAL",
-            AutonomyActionType.BrainDrainPulse  => "BRAIN DRAIN",
-            AutonomyActionType.StartBubbles     => "BUBBLES",
-            AutonomyActionType.MindWipe         => "MIND WIPE",
-            AutonomyActionType.LockCard         => "LOCK CARD",
-            AutonomyActionType.SpiralPulse      => "SPIRAL",
-            AutonomyActionType.PinkFilterPulse  => "PINK FILTER",
-            AutonomyActionType.BouncingText     => "BOUNCING TEXT",
-            AutonomyActionType.BubbleCount      => "BUBBLE COUNT",
-            AutonomyActionType.WebVideo         => "WEB VIDEO",
-            AutonomyActionType.WallpaperShuffle => "WALLPAPER",
-            AutonomyActionType.SpokenMantra     => "MANTRA",
-            AutonomyActionType.Comment          => null,   // avatar giggle — no banner
-            _                                   => null,
-        };
+        private static string? TakeoverEffectLabel(AutonomyActionType t) => AutonomyScheduler.TakeoverEffectLabel(t);
 
         private void PerformAction(AutonomyActionType actionType, AutonomyTriggerSource source, string? context, bool announce)
         {
@@ -2084,151 +1729,59 @@ namespace ConditioningControlPanel.Services
             RequestVoiceCommand();
         }
 
-        private async Task RunSpokenMantraAsync()
+        private static void ShowListeningCue(string text)
         {
-            try
+            if (Application.Current?.Dispatcher != null)
+                _ = Application.Current.Dispatcher.InvokeAsync(() =>
+                    { try { App.AvatarWindow?.ShowListeningBubble(text); } catch { } });
+        }
+
+        private static void HideListeningCue()
+        {
+            if (Application.Current?.Dispatcher != null)
+                _ = Application.Current.Dispatcher.InvokeAsync(() =>
+                    { try { App.AvatarWindow?.HideListeningBubble(); } catch { } });
+        }
+
+        // The flow is Core SpokenMantra (shared with the Avalonia head); this is the WPF host.
+        private Task RunSpokenMantraAsync()
+        {
+            var voice = App.MantraVoice;
+            if (voice == null) { App.Logger?.Information("AutonomyService: SpokenMantra — no mantra to ask"); return Task.CompletedTask; }
+            return Services.Speech.SpokenMantra.RunAsync(voice, new Services.Speech.SpokenMantraHost
             {
-                var mantra = App.MantraVoice?.NextMantra();
-                if (mantra == null)
+                // Show the "listening" cue while the mic is open (ccp-bugs #841, main 209659be8): without
+                // it the player cannot tell when to start saying the phrase. The tube's dots bubble;
+                // Hide no-ops once a real bubble (the retry or praise line) has taken over.
+                Recognize = async (phrase, opts) =>
                 {
-                    App.Logger?.Information("AutonomyService: SpokenMantra — no mantra to ask");
-                    return;
-                }
-
-                var phrase = mantra.Phrase;
-                try { VoicePromptStarted?.Invoke(this, phrase); } catch { }
-
-                // She delivers the whole prompt (voiced if the clip ships, else text-only). Marshaled to
-                // the UI thread since the funnel may invoke us off-thread (wake-word / PTT).
-                var promptAudio = App.MantraVoice?.ResolveAudio(mantra.PromptAudio);
-                Speak(mantra.PromptText, promptAudio);
-
-                // CRITICAL: open the mic only AFTER she finishes saying the phrase — otherwise the
-                // recognizer hears her own delivery and self-matches. Wait for the clip's measured
-                // duration (+ a beat), then spin briefly until the avatar reports it's done speaking.
-                var dur = App.MantraVoice?.GetAudioDuration(promptAudio);
-                var settleMs = dur.HasValue ? (int)dur.Value.TotalMilliseconds + 600 : 1400;
-                await Task.Delay(settleMs).ConfigureAwait(false);
-                for (int i = 0; i < 40 && (App.AvatarWindow?.IsSpeaking ?? false); i++)
-                    await Task.Delay(75).ConfigureAwait(false);
-
-                // A beat longer than the old 8s so it's easier to get the whole phrase out in time.
-                var listenWindow = TimeSpan.FromSeconds(10);
-
-                // Show the "listening" cue while the mic is open (ccp-bugs #841): without it the
-                // player cannot tell when to start saying the phrase.
-                ShowListeningCue(phrase);
-                var result = await App.Speech!.RecognizePhraseAsync(
-                    phrase, new Services.Speech.RecognizeOptions { Timeout = listenWindow })
-                    .ConfigureAwait(false);
-                HideListeningCue();
-
-                // One gentle retry on ANY non-match — too quiet, misheard, or nothing said — as long as
-                // the engine is still available. Makes it much easier to land the phrase; only a clean
-                // match (or an unavailable engine) skips the second try. The prompt fits the reason.
-                if (!result.Matched && !result.Unavailable)
-                {
-                    var retryLine = result.LoudEnough == false
-                        ? "Louder for me~ say it like you mean it."
-                        : result.TimedOut && string.IsNullOrWhiteSpace(result.Transcript)
-                            ? "Take your time~ say it again for me."
-                            : "Mmm, almost~ say it once more, just for me.";
-                    SpeakLine(App.MantraVoice?.GetRetry(), retryLine);
-                    await Task.Delay(900).ConfigureAwait(false);
-                    for (int i = 0; i < 40 && (App.AvatarWindow?.IsSpeaking ?? false); i++)
-                        await Task.Delay(75).ConfigureAwait(false);
                     ShowListeningCue(phrase);
-                    result = await App.Speech!.RecognizePhraseAsync(
-                        phrase, new Services.Speech.RecognizeOptions { Timeout = listenWindow })
-                        .ConfigureAwait(false);
-                    HideListeningCue();
-                }
-
-                if (result.Unavailable)
+                    try { return await App.Speech!.RecognizePhraseAsync(phrase, opts).ConfigureAwait(false); }
+                    finally { HideListeningCue(); }
+                },
+                // Marshaled to the UI thread since the funnel may invoke us off-thread (wake-word / PTT).
+                // Voiced when a clip resolved (bark voice path); text-only otherwise.
+                Say = (text, audioPath) =>
                 {
-                    App.Logger?.Information("AutonomyService: SpokenMantra — speech went unavailable mid-action");
-                    return;
-                }
-
-                try { VoicePromptFinished?.Invoke(this, result); } catch { }
-
-                if (result.Matched)
-                {
-                    // Bespoke voiced success response for this exact mantra.
-                    var respAudio = App.MantraVoice?.ResolveAudio(mantra.ResponseAudio);
-                    // No custom response on this mantra: neutral praise, with the pet name coming
-                    // from the active mod via {petname}.
-                    Speak(string.IsNullOrWhiteSpace(mantra.Response)
-                        ? Localization.VocabTokens.Apply("Perfect, {petname}~")
-                        : mantra.Response, respAudio);
-                    // Typed-minigame credit if it happens to be running; otherwise credit the
-                    // spoken completion directly - TryCompleteMantra() bails when the minigame
-                    // is closed, which used to mean a mic-verified mantra credited nothing
-                    // (no XP, no quest, no program day).
-                    if (App.Mantra?.TryCompleteMantra() != true)
-                        App.Mantra?.CreditExternalMantra();
-                    App.Logger?.Information("AutonomyService: SpokenMantra matched ({Chars} chars, score={Score:0.00}, conf={Conf:0.00})",
-                        (phrase ?? "").Length, result.Score, result.Confidence);
-                }
-                else if (result.TimedOut && string.IsNullOrWhiteSpace(result.Transcript))
-                {
-                    SpeakLine(App.MantraVoice?.GetTimeout(), "Too shy? I'll ask again later~");
-                    App.Logger?.Information("AutonomyService: SpokenMantra timed out, no speech ({Chars} chars)", (phrase ?? "").Length);
-                }
-                else
-                {
-                    SpeakLine(App.MantraVoice?.GetRetry(), "Mmm, not quite. Next time say it just for me~");
-                    // Never the transcript: that is a recording of the user's own voice in text
-                    // form, and it is the one thing in this method they did not choose to write down.
-                    App.Logger?.Information("AutonomyService: SpokenMantra miss ({Chars} chars, heard {HeardChars} chars, score={Score:0.00})",
-                        (phrase ?? "").Length, (result.Transcript ?? "").Length, result.Score);
-                }
-            }
-            catch (Exception ex)
-            {
-                HideListeningCue();
-                App.Logger?.Warning("AutonomyService: SpokenMantra failed: {Error}", ex.Message);
-            }
-
-            // The tube's dots bubble, marshalled like the voice command listen window does it.
-            // Hide no-ops once a real bubble (the retry or praise line) has taken over.
-            void ShowListeningCue(string text)
-            {
-                if (Application.Current?.Dispatcher != null)
-                    _ = Application.Current.Dispatcher.InvokeAsync(() =>
-                        { try { App.AvatarWindow?.ShowListeningBubble(text); } catch { } });
-            }
-
-            void HideListeningCue()
-            {
-                if (Application.Current?.Dispatcher != null)
-                    _ = Application.Current.Dispatcher.InvokeAsync(() =>
-                        { try { App.AvatarWindow?.HideListeningBubble(); } catch { } });
-            }
-
-            // Play a shared retry/timeout line (voiced if it ships audio), else fall back to plain text.
-            void SpeakLine(Models.MantraLine? line, string fallback)
-            {
-                if (line != null && !string.IsNullOrWhiteSpace(line.Text))
-                    Speak(line.Text, App.MantraVoice?.ResolveAudio(line.Audio));
-                else
-                    Speak(fallback, null);
-            }
-
-            void Speak(string text, string? audioPath)
-            {
-                if (Application.Current?.Dispatcher == null) return;
-                Application.Current.Dispatcher.BeginInvoke(() =>
-                {
-                    try
+                    if (Application.Current?.Dispatcher == null) return;
+                    Application.Current.Dispatcher.BeginInvoke(() =>
                     {
-                        // Voiced when a clip resolved (bark voice path); text-only otherwise.
-                        App.AvatarWindow?.GigglePriority(text, playSound: audioPath != null, aiGenerated: false,
-                            phraseAudioPath: audioPath, barkVoice: audioPath != null);
-                    }
-                    catch { }
-                });
-            }
+                        try
+                        {
+                            App.AvatarWindow?.GigglePriority(text, playSound: audioPath != null, aiGenerated: false,
+                                phraseAudioPath: audioPath, barkVoice: audioPath != null);
+                        }
+                        catch { }
+                    });
+                },
+                IsSpeaking = () => App.AvatarWindow?.IsSpeaking ?? false,
+                AudioDuration = path => voice.GetAudioDuration(path),
+                // Typed-minigame credit if it happens to be running; otherwise credit the spoken
+                // completion directly - TryCompleteMantra() bails when the minigame is closed.
+                Credit = () => { if (App.Mantra?.TryCompleteMantra() != true) App.Mantra?.CreditExternalMantra(); },
+                PromptStarted = phrase => VoicePromptStarted?.Invoke(this, phrase),
+                PromptFinished = result => VoicePromptFinished?.Invoke(this, result),
+            });
         }
 
         #endregion
@@ -2261,15 +1814,7 @@ namespace ConditioningControlPanel.Services
 
         private void UpdateMood()
         {
-            var hour = DateTime.Now.Hour;
-
-            _currentMood = hour switch
-            {
-                >= 22 or < 6 => AutonomyMood.Mischievous,
-                >= 18 => AutonomyMood.Playful,
-                >= 12 => AutonomyMood.Attentive,
-                _ => AutonomyMood.Gentle
-            };
+            _currentMood = AutonomyScheduler.MoodAt(DateTime.Now.Hour);
         }
 
         /// <summary>
@@ -2278,18 +1823,7 @@ namespace ConditioningControlPanel.Services
         public double GetTimeMultiplier()
         {
             var settings = App.Settings?.Current;
-            if (settings == null || !settings.AutonomyTimeAwareEnabled)
-                return 1.0;
-
-            var hour = DateTime.Now.Hour;
-
-            return hour switch
-            {
-                >= 22 or < 6 => settings.AutonomyNightMultiplier,
-                >= 18 => settings.AutonomyEveningMultiplier,
-                >= 12 => settings.AutonomyAfternoonMultiplier,
-                _ => settings.AutonomyMorningMultiplier
-            };
+            return settings == null ? 1.0 : AutonomyScheduler.TimeMultiplier(settings, DateTime.Now.Hour);
         }
 
         #endregion

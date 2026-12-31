@@ -1,0 +1,549 @@
+<!-- PORTED from ConditioningControlPanel/Views/Controls/AppSettings/DevicesSettingsSection.xaml.
+     Structure, order, spacing, every x:Name and every resource key are preserved so the two diff
+     directly. Documented deviations, all forced by real WPF/Avalonia differences:
+
+       Style="{StaticResource X}"     -> Theme="{StaticResource X}"
+       <Style x:Key="SettingChip">    -> <ControlTheme> in UserControl.Resources (Border is not
+                                         templated, so property-only is safe); IsMouseOver trigger
+                                         becomes a ^:pointerover selector
+       ToolTip="..."                  -> ToolTip.Tip="..."
+       helpers:EmojiTextBlock         -> TextBlock
+       Image + EmojiToImageSource     -> <TextBlock Text="👁"/> (Avalonia draws colour emoji natively)
+       <Button.Resources><Style Border CornerRadius/> -> CornerRadius="..." on the Button
+       Content="{loc:Str …}"          -> a <TextBlock> child (Avalonia parses "_" in Content as an
+                                         access key and every loc key here is snake_case)
+       ComboBox / Slider (implicit)   -> Theme="{StaticResource DarkComboBoxStyle}" / PinkSlider -
+                                         the WPF file relies on the head's implicit ComboBox
+                                         (Inputs.xaml:42) and Slider (Theme/MainWindow.xaml:341,
+                                         BasedOn PinkSlider); Avalonia has no implicit style of
+                                         ours, so the keyed twins are named
+       x:FieldModifier="internal"     -> dropped; MainWindow reaches these by name on WPF and the
+                                         Avalonia head has no such host yet. x:Names are kept.
+
+     Sliders carry Value="0.6"/"0.5" so the render matches the TxtWakeVal/TxtCmdVal defaults; WPF
+     leaves them unset and fills from settings. CmbMicDevice carries one fallback item ("System
+     default", the WPF list's first entry) that PopulateMicDevices replaces from
+     CoreSpeech.EnumerateInputDevices() whenever a head has seeded that seam. The settings handlers
+     are live against CoreSettings; what still needs a head service is named where it sits. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.DevicesSettingsSection"
+             rows:RowHue.TintSliders="True"
+             d:DesignWidth="700"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d">
+
+    <!-- ================================================================
+         SETTINGS · DEVICES  (UX restructure, Phase 2)
+
+         The single source of truth for every piece of hardware the app
+         touches, plus the two escape hatches that are physically typed
+         rather than clicked (panic key, global hotkeys).
+
+         See the WPF original's header for what moved here and what died
+         with it. Quiet surface: no storyboards, no ambient loops.
+         ================================================================ -->
+
+    <UserControl.Resources>
+        <!-- SettingChip stays local: the hover border brush is specific to this section. -->
+        <ControlTheme x:Key="SettingChip" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Style Selector="^:pointerover">
+                <Setter Property="BorderBrush" Value="{StaticResource SectionHueDevicesBorderBrush}"/>
+            </Style>
+        </ControlTheme>
+    </UserControl.Resources>
+
+    <!-- Readable Rows (WPF 7.4.5): every option row is a RowLabel (emblem + 16 Bold Nunito) with its
+         control, numbers are RowValues, each card sets the Devices hue and the sliders wear it. -->
+    <StackPanel Grid.IsSharedSizeScope="True">
+
+        <!-- ============================================================
+             WEBCAM & EYE TRACKING
+             ============================================================ -->
+        <Border x:Name="WebcamCard"
+                CornerRadius="12" Padding="0" Margin="0,0,0,10"
+                Background="{DynamicResource ElevatedSurfaceBrush}"
+                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueDevices}">
+            <Grid>
+                <Border CornerRadius="11" Background="{StaticResource SectionHueDevicesWashBrush}"/>
+                <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                        Background="{StaticResource SectionHueDevicesBrush}"/>
+                <StackPanel Margin="16,13,16,13">
+
+                    <!-- Header -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,11,0"
+                                Background="{DynamicResource AccentTintedBgBrush}"
+                                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1">
+                            <fx:IconGlyph Kind="Eye" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Theme="{StaticResource SettingsCardTitle}"
+                                       Foreground="{StaticResource SectionHueDevicesBrush}"
+                                       Text="{loc:Str set2_devices_webcam_title}" Margin="0"/>
+                            <TextBlock Text="{loc:Str set2_devices_webcam_sub}"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- ── The engine bar, re-hosted. Same x:Names, same handlers. ── -->
+                    <Border x:Name="LabWebcamEngineBar"
+                            CornerRadius="12" Padding="14" Margin="0,0,0,4"
+                            Background="{DynamicResource PanelBgBrush}"
+                            BorderBrush="{DynamicResource PanelAccentHoverBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <WrapPanel Orientation="Horizontal">
+
+                                <!-- 6-blink → stop & recalibrate shortcut. THE toggle now. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,20,4"
+                                            ToolTip.Tip="{loc:Str tooltip_devices_blink_recal}">
+                                    <CheckBox x:Name="ChkBlinkRecalWebcamBar"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Text="{loc:Str set2_devices_blink_recal}" Emblem="Eye" IsOn="{Binding #ChkBlinkRecalWebcamBar.IsChecked}" Margin="7,0,0,0"/>
+                                </StackPanel>
+
+                                <!-- camera -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,12,4">
+                                    <rows:RowLabel Text="CAM" Emblem="Cam" Margin="0,0,7,0"/>
+                                    <ComboBox x:Name="CmbWebcamDevice" Width="170"
+                                              Theme="{StaticResource RowComboBoxStyle}"
+                                              VerticalAlignment="Center"
+                                              ToolTip.Tip="{loc:Str tooltip_devices_cam_pick}"/>
+                                    <Button x:Name="BtnWebcamDeviceRefresh" Theme="{StaticResource Aero2Button}"
+                                            ToolTip.Tip="{loc:Str tooltip_devices_cam_refresh}"
+                                            AutomationProperties.Name="{loc:Str tooltip_devices_cam_refresh}"
+                                            Padding="9,3" Margin="6,0,0,0" VerticalAlignment="Center"
+                                            Background="Transparent" Foreground="{DynamicResource PinkBrush}"
+                                            BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
+                                            FontSize="12" FontWeight="Bold" Cursor="Hand" CornerRadius="8">
+                                        <fx:IconGlyph Kind="ArrowClockwise" Size="13"/>
+                                    </Button>
+                                </StackPanel>
+
+                                <!-- monitor -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,12,4">
+                                    <rows:RowLabel Text="MON" Emblem="Screens" Margin="0,0,7,0"/>
+                                    <ComboBox x:Name="CmbWebcamMonitor" Width="150"
+                                              Theme="{StaticResource RowComboBoxStyle}"
+                                              VerticalAlignment="Center"
+                                              ToolTip.Tip="{loc:Str webcam_monitor_tooltip}"/>
+                                </StackPanel>
+
+                                <!-- status pill -->
+                                <Border x:Name="LabTrackerPill" CornerRadius="9" Padding="11,7"
+                                        Margin="0,4,16,4" VerticalAlignment="Center"
+                                        Background="{DynamicResource PanelBgBrush}"
+                                        BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="LabTrackerDot" Width="8" Height="8"
+                                                 Fill="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtWebcamDebugStatus" Text="{loc:Str rf_webcam_stopped}"
+                                                   Foreground="{DynamicResource TextLightBrush}"
+                                                   FontFamily="Consolas, Courier New" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- actions -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,4">
+                                    <Button x:Name="BtnWebcamReviewPrivacy" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_privacy_info}"
+                                            ToolTip.Tip="{loc:Str tooltip_webcam_review_privacy}"
+                                            Padding="10,6" Margin="0,0,6,0" VerticalAlignment="Center"
+                                            Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}"
+                                            BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1"
+                                            FontSize="11" Cursor="Hand" CornerRadius="8"/>
+                                    <Button x:Name="BtnWebcamDebugCalibrate" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_calibrate}"
+                                            ToolTip.Tip="{loc:Str tooltip_webcam_calibrate}"
+                                            Padding="11,6" Margin="0,0,6,0" VerticalAlignment="Center"
+                                            Background="Transparent" Foreground="{DynamicResource PinkBrush}"
+                                            BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
+                                            FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
+                                    <Button x:Name="BtnWebcamDebugQuickRecal" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_quick_recal}"
+                                            Padding="11,6" Margin="0,0,6,0" VerticalAlignment="Center"
+                                            Background="Transparent" Foreground="{DynamicResource PinkBrush}"
+                                            BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
+                                            FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
+                                    <Button x:Name="BtnWebcamDebugStart" Theme="{StaticResource Aero2Button}" Content="Start tracking"
+                                            ToolTip.Tip="{loc:Str tooltip_webcam_start_tracking}"
+                                            Padding="14,7" VerticalAlignment="Center"
+                                            Background="{DynamicResource SuccessGreenBrush}" Foreground="Black" BorderThickness="0"
+                                            FontWeight="Bold" FontSize="12" Cursor="Hand" CornerRadius="9"/>
+                                </StackPanel>
+                            </WrapPanel>
+
+                            <!-- Advanced / diagnostics (everything from the old card preserved) -->
+                            <Expander Header="{loc:Str label_devices_advanced}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,12,0,0">
+                                <StackPanel Margin="4,8,0,0">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button x:Name="BtnWebcamDebugTrackerTest" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_tracker_test}"
+                                                ToolTip.Tip="{loc:Str tooltip_webcam_tracker_test}"
+                                                Padding="11,6" Margin="0,0,10,8" VerticalAlignment="Center"
+                                                Background="Transparent" Foreground="{DynamicResource SecondaryBrush}"
+                                                BorderBrush="{DynamicResource SecondaryBrush}" BorderThickness="1"
+                                                FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
+                                        <Button x:Name="BtnWebcamRevokeConsent" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_revoke_consent}"
+                                                ToolTip.Tip="{loc:Str tooltip_devices_revoke_consent}"
+                                                Padding="11,6" Margin="0,0,10,8" VerticalAlignment="Center"
+                                                Background="Transparent" Foreground="{DynamicResource DangerBrush}"
+                                                BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1"
+                                                FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
+                                    </WrapPanel>
+
+                                    <!-- The three diagnostics switches, one option row each (WPF 7.4.5). Same
+                                         x:Names; DriftChip names the drift row so its tip can be cleared. -->
+                                    <StackPanel Margin="0,2,0,0">
+
+                                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_webcam_show_debug_cursor}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_devices_debug_cursor}" Emblem="Eye" IsOn="{Binding #ChkWebcamDebugCursor.IsChecked}" Margin="0,0,10,0"/>
+                                            <CheckBox Grid.Column="1" x:Name="ChkWebcamDebugCursor"
+                                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <Grid x:Name="DriftChip" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_devices_auto_drift}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <rows:RowLabel Text="{loc:Str set2_devices_auto_drift}" Emblem="Eye" IsOn="{Binding #ChkWebcamDriftCorrection.IsChecked}"/>
+                                                <TextBlock x:Name="TxtDriftUnavailable" Text="{loc:Str webcam_drift_unavailable}" TextWrapping="Wrap" IsVisible="False"
+                                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" x:Name="ChkWebcamDriftCorrection"
+                                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_devices_restrict_gaze}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_devices_restrict_gaze}" Emblem="Screens" IsOn="{Binding #ChkRestrictGazeToCalScreen.IsChecked}" Margin="0,0,10,0"/>
+                                            <CheckBox Grid.Column="1" x:Name="ChkRestrictGazeToCalScreen"
+                                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <TextBlock x:Name="TxtWebcamDebugCounters"
+                                               Text="Face: — | Blinks: 0 | Gaze: —"
+                                               Foreground="{DynamicResource SuccessGreenBrush}" FontFamily="Consolas, Courier New" FontSize="12"
+                                               FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                    <Border Background="{DynamicResource PreviewBgBrush}" CornerRadius="8" Padding="10" Margin="0,8,0,0">
+                                        <TextBlock x:Name="TxtWebcamDebugLog" Text="(events will appear here)"
+                                                   Foreground="{DynamicResource SuccessGreenBrush}" FontFamily="Consolas, Courier New" FontSize="11"
+                                                   TextWrapping="Wrap" MinHeight="60"/>
+                                    </Border>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================
+             MICROPHONE
+             ============================================================ -->
+        <Border x:Name="MicrophoneCard"
+                CornerRadius="12" Padding="0" Margin="0,0,0,10"
+                Background="{DynamicResource ElevatedSurfaceBrush}"
+                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueDevices}">
+            <Grid>
+                <Border CornerRadius="11" Background="{StaticResource SectionHueDevicesWashBrush}"/>
+                <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                        Background="{StaticResource SectionHueDevicesBrush}"/>
+                <StackPanel Margin="16,13,16,13">
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,11,0"
+                                Background="{DynamicResource AccentTintedBgBrush}"
+                                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1">
+                            <fx:IconGlyph Kind="Mic" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Theme="{StaticResource SettingsCardTitle}"
+                                       Foreground="{StaticResource SectionHueDevicesBrush}"
+                                       Text="{loc:Str set2_devices_mic_title}" Margin="0"/>
+                            <TextBlock Text="{loc:Str set2_devices_mic_sub}"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Expander Header="{loc:Str help_heading_tips}" HorizontalAlignment="Stretch"
+                              IsExpanded="False" Margin="0,0,0,10">
+                        <TextBlock Text="{loc:Str set2_devices_mic_exclusive_hint}"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                   TextWrapping="Wrap"/>
+                    </Expander>
+
+                    <!-- Input device -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
+                          ToolTip.Tip="{loc:Str tooltip_devices_mic_pick}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Text="{loc:Str set2_devices_mic_input}" Emblem="Mic"/>
+                        <ComboBox Grid.Column="1" x:Name="CmbMicDevice"
+                                  Theme="{StaticResource RowComboBoxStyle}"
+                                  Margin="6,0" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                  SelectedIndex="0"
+                                  ToolTip.Tip="{loc:Str tooltip_devices_mic_pick}">
+                            <!-- The fallback entry. PopulateMicDevices (code-behind) replaces the
+                                 list from CoreSpeech.EnumerateInputDevices(); an empty enumeration
+                                 means no speech head is attached, and this item stays. -->
+                            <ComboBoxItem Content="{loc:Str set2_mic_system_default}"/>
+                        </ComboBox>
+                        <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnMicRefresh"
+                                Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"
+                                BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" Cursor="Hand"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="{loc:Str tooltip_devices_mic_refresh}"
+                                AutomationProperties.Name="{loc:Str tooltip_devices_mic_refresh}">
+                            <fx:IconGlyph Kind="ArrowClockwise" Size="13"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Wake word -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str set2_devices_wake_word_hint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_devices_wake_word}" Emblem="Mic" IsOn="{Binding #ChkSpeechWakeWord.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkSpeechWakeWord"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="22,0,0,8"
+                          ToolTip.Tip="{loc:Str tooltip_devices_wake_phrases}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{loc:Str set2_devices_wake_phrases}"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TxtSpeechWakeWords" Grid.Column="1"
+                                 Text="hey bambi" FontSize="11"
+                                 Foreground="{DynamicResource TextLightBrush}" Background="{DynamicResource SurfaceBgBrush}"
+                                 BorderBrush="{DynamicResource PanelAccentHoverBrush}" BorderThickness="1" Padding="6,3"
+                                 ToolTip.Tip="{loc:Str tooltip_devices_wake_phrases}"/>
+                    </Grid>
+
+                    <!-- Wake sensitivity. Height="32" on both sliders: Theme/PinkSlider sets Height=18,
+                         which clips the Fluent slider's thumb and track in a 34px row (found by the
+                         render); the local value overrides it. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str set2_devices_wake_sensitivity_hint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto" MinWidth="56"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Text="{loc:Str set2_devices_wake_sensitivity}" Emblem="Much" Margin="0,0,6,0"/>
+                        <Slider Grid.Column="1" x:Name="SliderWakePrecision" Theme="{StaticResource PinkSlider}" Height="32"
+                                Minimum="0.3" Maximum="0.95" SmallChange="0.01" LargeChange="0.05" Value="0.6"
+                                Margin="6,0" VerticalAlignment="Center"/>
+                        <rows:RowValue Grid.Column="2" x:Name="TxtWakeVal" Text="0.60"/>
+                    </Grid>
+
+                    <!-- Command match precision -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str set2_devices_cmd_precision_hint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="150" SharedSizeGroup="RowLabel"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto" MinWidth="56"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Text="{loc:Str set2_devices_cmd_precision}" Emblem="Much" Margin="0,0,6,0"/>
+                        <Slider Grid.Column="1" x:Name="SliderCmdPrecision" Theme="{StaticResource PinkSlider}" Height="32"
+                                Minimum="0.3" Maximum="0.95" SmallChange="0.01" LargeChange="0.05" Value="0.5"
+                                Margin="6,0" VerticalAlignment="Center"/>
+                        <rows:RowValue Grid.Column="2" x:Name="TxtCmdVal" Text="0.50"/>
+                    </Grid>
+
+                    <!-- Push-to-talk -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str set2_devices_ptt_hint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_devices_ptt}" Emblem="Click" IsOn="{Binding #ChkSpeechPushToTalk.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkSpeechPushToTalk"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="22,0,0,8"
+                          ToolTip.Tip="{loc:Str tooltip_devices_ptt_key}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{loc:Str set2_devices_ptt_key}"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="TxtPttKey" Grid.Column="1" Text="F8"
+                                   FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SuccessGreenBrush}"
+                                   VerticalAlignment="Center"/>
+                        <Button x:Name="BtnSetPttKey" Grid.Column="2"
+                                FontSize="11" Padding="10,3"
+                                Theme="{StaticResource OutlineButton}"
+                                ToolTip.Tip="{loc:Str tooltip_devices_ptt_key}">
+                            <TextBlock Text="{loc:Str set2_btn_set_key}"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Headphones / barge-in -->
+                    <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str set2_devices_headphones_hint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_devices_headphones}" Emblem="Mic" IsOn="{Binding #ChkHeadphones.IsChecked}" Margin="0,0,14,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkHeadphones"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================
+             PANIC KEY & SHORTCUTS
+             ============================================================ -->
+        <Border x:Name="SafetyCard"
+                CornerRadius="12" Padding="0"
+                Background="{DynamicResource ElevatedSurfaceBrush}"
+                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueDevices}">
+            <Grid>
+                <Border CornerRadius="11" Background="{StaticResource SectionHueDevicesWashBrush}"/>
+                <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                        Background="{StaticResource SectionHueDevicesBrush}"/>
+                <StackPanel Margin="16,13,16,13">
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,11,0"
+                                Background="{DynamicResource AccentTintedBgBrush}"
+                                BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1">
+                            <fx:IconGlyph Kind="Keyboard" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SectionHueDevicesBrush}"
+                                   Text="{loc:Str set2_devices_safety_title}" Margin="0"/>
+                    </StackPanel>
+
+                    <!-- Panic key rebind. THE rebind surface; the System popup shows it read-only. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str tooltip_click_to_change_panic_key}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str btn_escape}" Emblem="Safe" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" x:Name="BtnPanicKey"
+                                Theme="{StaticResource OutlineButton}"
+                                Padding="12,6" VerticalAlignment="Center"
+                                ToolTip.Tip="{loc:Str tooltip_click_to_change_panic_key}">
+                            <fx:IconLabel Key="btn_escape"/>
+                        </Button>
+                    </Grid>
+                    <!-- Avalonia-only: policy C, docs/avalonia-decisions.html (panic key row). Shown only on a
+                         Wayland session (code-behind), the one place the note is true. -->
+                    <TextBlock x:Name="TxtPanicWaylandHint" IsVisible="False"
+                               Text="{loc:Str panic_key_wayland_hint}" FontSize="11" Opacity="0.7"
+                               TextWrapping="Wrap" Margin="0,0,0,6"/>
+
+                    <!-- v6.8.5: what ONE panic press means. On (default) = stop everything at
+                         once. Off = the pre-6.8.5 hand-off ladder. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str tooltip_panic_overrides_all}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                            <rows:RowLabel Text="{loc:Str setting_panic_overrides_all}" Emblem="Safe" IsOn="{Binding #ChkPanicOverridesAll.IsChecked}"/>
+                            <TextBlock Text="{loc:Str tooltip_panic_overrides_all}"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" x:Name="ChkPanicOverridesAll"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Optional pause-key rebind. Same capture pattern as the panic key above;
+                         unbound by default, and Escape during capture clears it again. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str tooltip_pause_key}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_pause_key}" Emblem="Safe" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" x:Name="BtnPauseKey"
+                                Theme="{StaticResource OutlineButton}"
+                                Padding="12,6" VerticalAlignment="Center"
+                                ToolTip.Tip="{loc:Str tooltip_pause_key}">
+                            <TextBlock Text="{loc:Str btn_pause_key_unbound}"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Disable the panic key entirely (double-confirmed in the handler).
+                         DANGER ROW: the consequence line stays VISIBLE per the contract. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,10" rows:RowHue.Hue="{StaticResource Danger}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                            <rows:RowLabel Text="{loc:Str setting_no_panic}" Emblem="Safe"/>
+                            <!-- WPF draws the line's own leading "⚠" (all ten languages carry it) inline. -->
+                            <TextBlock x:Name="TxtNoPanicConsequence"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,2,0,0"><InlineUIContainer BaselineAlignment="Center"><fx:IconGlyph Emoji="⚠" Size="11"/></InlineUIContainer><Run Text=" "/><Run Text="{loc:StrBare tooltip_danger_completely_disables_panic_key_you_won}"/></TextBlock>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" x:Name="ChkNoPanic"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Global hotkeys. The editor is ChatShortcutCaptureDialog; this is a second
+                         launcher for it. No setting is written here. -->
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6" ToolTip.Tip="{loc:Str tooltip_change_chat_shortcut}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str tooltip_change_chat_shortcut}" Emblem="Click" Margin="0,0,10,0"/>
+                        <Button Grid.Column="1" x:Name="BtnChatShortcutDevices"
+                                Theme="{StaticResource OutlineButton}" Padding="12,5"
+                                ToolTip.Tip="{loc:Str tooltip_change_chat_shortcut}">
+                            <TextBlock x:Name="TxtChatShortcutLabelDevices" Text="Ctrl+T"
+                                       Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="11"/>
+                        </Button>
+                    </Grid>
+                    <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_change_camera_shortcut}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str tooltip_change_camera_shortcut}" Emblem="Cam" Margin="0,0,10,0"/>
+                        <Button Grid.Column="1" x:Name="BtnCameraShortcutDevices"
+                                Theme="{StaticResource OutlineButton}" Padding="12,5"
+                                ToolTip.Tip="{loc:Str tooltip_change_camera_shortcut}">
+                            <TextBlock x:Name="TxtCameraShortcutLabelDevices" Text="Ctrl+Alt+K"
+                                       Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="11"/>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

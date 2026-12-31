@@ -1,0 +1,550 @@
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Controls.Invites;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Invites;
+using ConditioningControlPanel.Services.Vault;
+using Serilog;
+using ConditioningControlPanel.Services.Funnel;
+
+namespace ConditioningControlPanel.Avalonia.Views.Dialogs;
+
+/// <summary>
+/// PORTED from ConditioningControlPanel/Dialogs/VaultGateDialog.cs (main fbe161de2, c8fff36a0, 1200f1723,
+/// a39bbfc75, 99f48bc22, a88a74569, d9a6d972f): the card a padlock opens. Offer, Compare and the invite
+/// week's last-day Ending face; pure decisions are Core <see cref="VaultOffer"/> / <see cref="VaultSale"/>.
+/// Every link and pill is a Button, so a press on it is handled and never starts the window drag
+/// (99f48bc22's bug cannot happen) and each is keyboard-reachable.
+/// Network bits ride the invites proxy (<see cref="InviteApi.DefaultBaseUrl"/>): a sandbox without a
+/// loopback url reads nothing and the card shows normal prices and no supporter line.
+/// </summary>
+public sealed partial class VaultGateDialog : Window
+{
+    public const string PatreonUrl = "https://www.patreon.com/CodeBambi";
+
+    /// <summary>The site's own checkout (card or PayPal, monthly). {0} is basic or prime. WPF 750e76812.</summary>
+    public const string CardUrlFormat = "https://app.cclabs.app/subscribe?plan={0}&from=panel";
+
+    /// <summary>Test seam: every pay link leaves through ExternalOpener (sandbox-aware); tests swap it so no URL ever opens.</summary>
+    internal static Func<string, bool> Launch = ExternalOpener.Open;
+
+    private static readonly IBrush CardBg = B("#FF151528"), RowBg = B("#252542"), Edge = B("#3D3D60"), Pink = B("#FF69B4"),
+        Gold = B("#E5C76B"), Good = B("#7FD8A6"), Warn = B("#FFB347"), Text = B("#E0E0E0"), Muted = B("#B8B1CC"), Dim = B("#8079A3");
+
+    private static int? _supporters;
+    private static DateTime _supportersReadUtc = DateTime.MinValue;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private static bool? _invitesReachable;
+    private static DateTime _invitesReadUtc = DateTime.MinValue;
+    /// <summary>The live first-month sale (tests set it). Null = normal prices.</summary>
+    internal static VaultSaleInfo? Sale;
+    private static DateTime _saleReadUtc = DateTime.MinValue;
+
+    /// <summary>The card on screen, if any. One at a time: a second padlock or toast replaces it.</summary>
+    internal static VaultGateDialog? Open { get; private set; }
+
+    private static readonly BoxShadows OfferGlow = BoxShadows.Parse("0 0 22 0 #73FF69B4");
+    private StackPanel _body = new();
+    private readonly Border _card;
+    private readonly ExclusiveFeature? _feature;
+    private readonly int _tier;
+    private readonly Action _signIn;
+    // WPF 5265111bc: one plan snapshot drives prices and checkout links.
+    private string _funnelKey = "vault";   // WPF VaultGateDialog: the funnel beacon names the gate it came from
+    private PlanSet _plans = PlanCatalog.Current;
+    private PriceCurrency _currency => VaultOffer.HeadlineCurrency(_plans);
+    private readonly List<(StackPanel Slot, int Tier, bool Compact, bool Yearly, bool Hints)> _priceSlots = new();
+    private bool _yearly;
+    private StackPanel? _proofSlot, _codeSlot;
+
+    /// <summary>Render proof (--render-all): the offer face for a Basic feature, no network.</summary>
+    internal VaultGateDialog() : this(VaultOffer.Feature("remotecontrol"), 1, () => { }) => BuildOffer();
+
+    private VaultGateDialog(ExclusiveFeature? feature, int tier, Action signIn)
+    {
+        _feature = feature;
+        _tier = Math.Clamp(tier, 1, 2);
+        _signIn = signIn;
+        Title = "CC Labs";
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        WindowDecorations = WindowDecorations.None;
+        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        CanResize = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Content = _card = new Border
+        {
+            Background = CardBg, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.5), BorderBrush = Pink,
+            Margin = new Thickness(12), Padding = new Thickness(22, 20, 22, 18),
+            BoxShadow = OfferGlow, Child = _body,
+        };
+        SizeChanged += CompareSizeChanged;
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        // Buttons handle their own press, so only the card's empty surface drags.
+        PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
+    }
+
+    // ============================== entry points ==============================
+
+    /// <summary>The gate card for a feature key (null = the vault as a whole) at a tier.</summary>
+    public static VaultGateDialog ShowOffer(Window? owner, string? featureKey, int tier, Action signIn)
+    {
+        var feature = VaultOffer.Feature(featureKey);
+        var dialog = new VaultGateDialog(feature, Math.Max(tier, feature?.Tier ?? 1), signIn);
+        dialog._funnelKey = FunnelBeacon.Clean(featureKey) is { Length: > 0 } key ? key : "vault";
+        dialog.BuildOffer();
+        Present(dialog, owner);
+        FunnelBeacon.Post("gate_shown", dialog._funnelKey, FunnelBeacon.TierName(dialog._tier));   // WPF :128
+        _ = dialog.FillPlansAsync();
+        _ = dialog.FillAsyncBits();
+        return dialog;
+    }
+
+    /// <summary>The last-day card of an invite week.</summary>
+    public static VaultGateDialog ShowEnding(Window? owner, DateTime grantUntilUtc, Action signIn)
+    {
+        var dialog = new VaultGateDialog(null, 1, signIn);
+        dialog._funnelKey = "invite_ending";
+        dialog.BuildEnding(grantUntilUtc);
+        Present(dialog, owner);
+        FunnelBeacon.Post("gate_shown", dialog._funnelKey, "basic");   // WPF :149
+        _ = dialog.FillPlansAsync();
+        return dialog;
+    }
+
+    private static void Present(VaultGateDialog dialog, Window? owner)
+    {
+        Open?.Close();
+        Open = dialog;
+        dialog.Closed += (_, _) => { if (ReferenceEquals(Open, dialog)) Open = null; };
+        if (owner is { IsVisible: true }) dialog.Show(owner); else dialog.Show();
+    }
+
+    // ============================== offer ==============================
+
+    private void BuildOffer()
+    {
+        _comparing = false;
+        FaceChrome(false);
+        _body.Children.Clear();
+        _priceSlots.Clear();
+        var lab = _tier >= 2;
+        _body.Children.Add(Chip(Loc.Get(lab ? "vaultgate_chip_lab" : "vaultgate_chip_vault"), lab ? Gold : null));
+        if (_feature != null) _body.Children.Add(Art(_feature.ArtResource));
+        var name = _feature == null ? null : Loc.Get(_feature.TitleLocKey);
+        _body.Children.Add(Heading(name == null ? Loc.Get("vaultgate_title_generic")
+            : Loc.GetF(lab ? "vaultgate_title_lab" : "vaultgate_title_vault", name)));
+        _body.Children.Add(Para(_feature == null ? Loc.Get("vaultgate_generic_body") : Loc.Get(_feature.TaglineLocKey)));
+        _body.Children.Add(Perks(lab, 12.5));
+        _proofSlot = new StackPanel();
+        _body.Children.Add(_proofSlot);
+        PaintProof();
+        _body.Children.Add(Price(_tier, hints: true));
+
+        var open = PrimaryButton(Loc.Get(lab ? "vaultgate_open_lab" : "vaultgate_open_vault"));
+        open.Click += (_, _) => { OpenPlan(_tier, "gate"); Close(); };
+        _body.Children.Add(open);
+        _body.Children.Add(CardLink(lab, "gate"));
+
+        var links = new Grid { Margin = new Thickness(0, 10, 0, 0), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var signIn = Link(Loc.Get("vaultgate_signin"));
+        signIn.HorizontalAlignment = HorizontalAlignment.Left;
+        signIn.Click += (_, _) => { Close(); _signIn(); };
+        links.Children.Add(signIn);
+        var compare = Link(Loc.Get("vaultgate_compare"));
+        compare.Click += (_, _) => BuildCompare();
+        Grid.SetColumn(compare, 1);
+        links.Children.Add(compare);
+        _body.Children.Add(links);
+
+        _codeSlot = new StackPanel();
+        _body.Children.Add(_codeSlot);
+        PaintCodeLink();
+        _body.Children.Add(Fine(Loc.Get("vaultgate_fine")));
+        _body.Children.Add(CloseLink());
+    }
+
+    /// <summary>The supporter count and whether invites exist server-side; the card never waits on either.</summary>
+    private async Task FillAsyncBits()
+    {
+        var url = InviteApi.DefaultBaseUrl();
+        try
+        {
+            if (url != null && DateTime.UtcNow - _supportersReadUtc > TimeSpan.FromHours(6))
+            {
+                _supportersReadUtc = DateTime.UtcNow;
+                using var res = await Http.GetAsync($"{url}/v2/public/supporters");
+                if (res.IsSuccessStatusCode) _supporters = VaultOffer.ParseSupporterCount(await res.Content.ReadAsStringAsync());
+                PaintProof();
+            }
+        }
+        catch (Exception ex) { Log.Debug("[VaultGate] supporters read failed: {E}", ex.GetType().Name); }
+
+        try
+        {
+            if (InviteApi.DefaultIdentity() == null) return;
+            if (_invitesReachable == null || DateTime.UtcNow - _invitesReadUtc > TimeSpan.FromMinutes(10))
+            {
+                _invitesReadUtc = DateTime.UtcNow;
+                _invitesReachable = (await new InviteApi().MineAsync()).Reachable;
+            }
+            PaintCodeLink();
+        }
+        catch (Exception ex) { Log.Debug("[VaultGate] invites probe failed: {E}", ex.GetType().Name); }
+    }
+
+    /// <summary>"Have an invite code?" only once the server has invites; it opens the redeem box in place.</summary>
+    private void PaintCodeLink()
+    {
+        if (_invitesReachable != true || _codeSlot == null || !IsVisible || _codeSlot.Children.Count > 0) return;
+        var link = Link(Loc.Get("vaultgate_have_code"));
+        link.HorizontalAlignment = HorizontalAlignment.Left;
+        link.Margin = new Thickness(0, 8, 0, 0);
+        link.Click += (_, _) =>
+        {
+            var box = new InvitePanel { Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+            _codeSlot.Children.Clear();
+            _codeSlot.Children.Add(box);
+            box.ShowRedeemFace();
+        };
+        _codeSlot.Children.Add(link);
+    }
+
+    internal async Task FillPlansAsync()
+    {
+        try
+        {
+            var url = InviteApi.DefaultBaseUrl();
+            // Null disables reads on this head; Core interprets it as the default server.
+            _plans = url == null ? PlanCatalog.Current : await PlanCatalog.GetAsync(url);
+            if (_plans.FromServer)
+            {
+                Sale = _plans.Sale;
+                _saleReadUtc = DateTime.UtcNow;
+            }
+            foreach (var (slot, tier, compact, yearly, hints) in _priceSlots)
+                PaintPrice(slot, tier, compact, yearly, hints);
+            if (_comparing) PaintCompare(false);
+            if (!_plans.FromServer) await FillSaleAsync();
+        }
+        catch (Exception ex) { Log.Debug("[VaultGate] plans refresh failed: {E}", ex.GetType().Name); }
+    }
+
+    /// <summary>Reads the sale switch (cached five minutes); any failure means no sale.</summary>
+    private async Task FillSaleAsync()
+    {
+        var url = InviteApi.DefaultBaseUrl();
+        if (url == null || DateTime.UtcNow - _saleReadUtc <= TimeSpan.FromMinutes(5)) return;
+        _saleReadUtc = DateTime.UtcNow;
+        VaultSaleInfo? sale = null;
+        try
+        {
+            using var res = await Http.GetAsync($"{url}/config/vault-sale");
+            if (res.IsSuccessStatusCode) sale = VaultSale.Parse(await res.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Log.Debug("[VaultGate] sale read failed: {E}", ex.GetType().Name); }
+        Sale = sale;
+        foreach (var (slot, tier, compact, yearly, hints) in _priceSlots) PaintPrice(slot, tier, compact, yearly, hints);
+    }
+
+    private void PaintProof()
+    {
+        if (_proofSlot == null) return;
+        _proofSlot.Children.Clear();
+        if (VaultOffer.SupporterFloor(_supporters) is { } floor)
+            _proofSlot.Children.Add(Para(Loc.GetF("vaultgate_proof", floor), Text, 12.5, new Thickness(0, 10, 0, 0)));
+    }
+
+    // ============================== ending ==============================
+
+    private void BuildEnding(DateTime grantUntilUtc)
+    {
+        _body.Children.Clear();
+        _priceSlots.Clear();
+        _body.Children.Add(Chip(Loc.Get("vaultgate_ending_chip"), Warn));
+        _body.Children.Add(Heading(Loc.Get("vaultgate_ending_title")));
+        _body.Children.Add(new Border
+        {
+            Background = RowBg, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12, 12, 12, 4),
+            Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new TextBlock { Text = Loc.Get("vaultgate_ending_bubble"), Foreground = Text, FontSize = 13, TextWrapping = TextWrapping.Wrap },
+        });
+        _body.Children.Add(Para(Loc.GetF("vaultgate_ending_until", grantUntilUtc.ToLocalTime().ToString("ddd d MMM, HH:mm")),
+            Warn, 12.5, new Thickness(0, 10, 0, 0)));
+        _body.Children.Add(Price(1, hints: true));
+        var keep = PrimaryButton(Loc.Get("vaultgate_ending_keep"));
+        keep.Click += (_, _) => { OpenPlan(1, "ending"); Close(); };
+        _body.Children.Add(keep);
+        _body.Children.Add(CardLink(false, "ending"));
+        var let = Link(Loc.Get("vaultgate_ending_let_close"));
+        let.Margin = new Thickness(0, 12, 0, 0);
+        let.Click += (_, _) => Close();
+        _body.Children.Add(let);
+        _body.Children.Add(Fine(Loc.Get("vaultgate_fine")));
+    }
+
+    // ============================== bits ==============================
+
+    private void OpenPlan(int tier, string from)
+    {
+        FunnelBeacon.Post("cta_clicked", _funnelKey, "patreon");   // WPF :399
+        Log.Information("[VaultGate] open plan {Tier} from {From}", tier, from);
+        if (!Launch(_plans.For(tier).PatreonUrl)) Log.Warning("[VaultGate] checkout link refused or failed");
+    }
+
+    /// <summary>Card and Bitcoin links under each Patreon button (WPF PayWays).</summary>
+    private Control CardLink(bool lab, string from) => PayWays(lab ? 2 : 1, from, stacked: false);
+
+    private Control PayWays(int tier, string from, bool stacked, IBrush? ink = null)
+    {
+        Panel row = stacked ? new StackPanel() : new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        row.Children.Add(new TextBlock { Text = Loc.Get("vaultgate_pay_with"), Foreground = ink ?? Muted, FontSize = stacked ? 11.5 : 12,
+            Margin = stacked ? new Thickness(0, 0, 0, 3) : new Thickness(0, 0, 4, 0) });
+        var card = Link(Loc.Get("vaultgate_or_card"));
+        if (ink != null && card.Content is TextBlock cardText) cardText.Foreground = ink;
+        if (card.Content is TextBlock text) text.TextAlignment = TextAlignment.Center;
+        card.Click += (_, _) => { OpenCard(tier, from); Close(); };
+        row.Children.Add(card);
+        if (!stacked) row.Children.Add(new TextBlock { Text = "·", Foreground = Muted, FontSize = 12, Margin = new Thickness(6, 0, 6, 0) });
+        var coin = Link(Loc.Get("vaultgate_or_crypto"));
+        if (ink != null && coin.Content is TextBlock coinText) coinText.Foreground = ink;
+        ToolTip.SetTip(coin, Loc.Get("vaultgate_crypto_tip"));
+        if (stacked) coin.Margin = new Thickness(0, 4, 0, 0);
+        coin.Click += (_, _) => { OpenCrypto(tier, from); Close(); };
+        row.Children.Add(coin);
+        return row;
+    }
+
+    private void OpenCrypto(int tier, string from)
+    {
+        Log.Information("[VaultGate] open crypto pass page ({Tier}) from {From}", FunnelBeacon.TierName(tier), from);
+        FunnelBeacon.Post("cta_clicked", _funnelKey, "crypto");
+        if (!Launch(PlanCatalog.CryptoPassUrl)) Log.Warning("[VaultGate] crypto link refused or failed");
+    }
+
+    private void OpenCard(int tier, string from)
+    {
+        FunnelBeacon.Post("cta_clicked", _funnelKey, "web");   // WPF :426
+        Log.Information("[VaultGate] open card checkout ({Plan}) from {From}", tier, from);
+        if (!Launch(PlanCatalog.WebUrlFor(_plans.For(tier), "panel"))) Log.Warning("[VaultGate] card checkout link refused or failed");
+    }
+
+    private static Control Chip(string text, IBrush? tint) => new Border
+    {
+        CornerRadius = new CornerRadius(99), Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left,
+        Background = tint is ISolidColorBrush s ? new SolidColorBrush(s.Color, 0.16) : B("#24FF69B4"),
+        Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = tint ?? Pink },
+    };
+
+    private static Control Art(string? resource)
+    {
+        var host = new Border { Height = 150, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 12, 0, 0), ClipToBounds = true, Background = RowBg };
+        if (Helpers.ModArt.TryLoad(Tabs.ExclusivesTabView.ArtName(resource), 840) is { } art)
+            host.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+        return host;
+    }
+
+    private static TextBlock Heading(string text) => new()
+    {
+        Text = text, FontFamily = FriendsDrawer.Display, FontWeight = FontWeight.SemiBold, FontSize = 21, Foreground = Brushes.White,
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0),
+    };
+
+    private static TextBlock Para(string text, IBrush? brush = null, double size = 13, Thickness? margin = null) => new()
+    {
+        Text = text, Foreground = brush ?? Muted, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = margin ?? new Thickness(0, 4, 0, 0),
+    };
+
+    /// <summary>What each tier really adds (d9a6d972f's audit): Basic over free, Prime over Basic.</summary>
+    // vaultgate_basic_4 ("Haptics synced to your toys") left 2026-11-11: toys are free now (WPF VaultGateDialog).
+    private static readonly string[] BasicPerks =
+        { "vaultgate_basic_1", "vaultgate_basic_10", "vaultgate_basic_2", "vaultgate_basic_3", "vaultgate_basic_5", "vaultgate_basic_6", "vaultgate_basic_7", "vaultgate_basic_8", "vaultgate_basic_9" };
+    // WPF 2a1fd1e88: unlimited Graded Intake moved from Prime (prime_5, key deleted) to Basic (basic_9).
+    // WPF bc242aeb6 + b127d4d96: DTRH moved to Basic (prime_2 deleted, basic_10); Racing Thoughts 3D heads Prime (prime_8).
+    private static readonly string[] PrimePerks =
+        { "vaultgate_prime_8", "vaultgate_prime_1", "vaultgate_prime_3", "vaultgate_prime_4", "vaultgate_prime_6", "vaultgate_prime_7" };
+
+    private static Control Perks(bool lab, double size)
+    {
+        var list = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        list.Children.Add(new TextBlock
+        {
+            Text = Loc.Get(lab ? "vaultgate_prime_head" : "vaultgate_basic_head"), Foreground = Muted, FontSize = size - 0.5,
+            FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4),
+        });
+        foreach (var key in lab ? PrimePerks : BasicPerks)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 2), ColumnDefinitions = new ColumnDefinitions("13,*") };
+            row.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse
+            {
+                Width = 5, Height = 5, Fill = lab ? Gold : Pink, HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(1, size * 0.47, 0, 0),
+            });
+            var line = new TextBlock { Text = Loc.Get(key), Foreground = Text, FontSize = size, TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(line, 1);
+            row.Children.Add(line);
+            list.Children.Add(row);
+        }
+        return list;
+    }
+
+    private Control Price(int tier, bool compact = false, bool yearly = false, bool hints = false)
+    {
+        var slot = new StackPanel { Margin = new Thickness(0, compact ? 8 : 12, 0, compact ? 0 : 4) };
+        _priceSlots.Add((slot, tier, compact, yearly, hints));
+        PaintPrice(slot, tier, compact, yearly, hints);
+        return slot;
+    }
+
+    /// <summary>The price, or during a first-month sale the sale price beside the struck normal one,
+    /// the "then" line and the end date. Yearly never shows a sale.</summary>
+    private void PaintPrice(StackPanel slot, int tier, bool compact, bool yearly, bool hints)
+    {
+        slot.Children.Clear();
+        var price = VaultOffer.PriceFor(tier, _currency, _plans);
+        var sale = VaultSale.AppliesTo(Sale, tier, DateTime.UtcNow, yearly) ? Sale : null;
+        var line = new WrapPanel();
+        var ticket = slot.Tag is ValueTuple<IBrush, StackPanel> pair ? pair : ((IBrush?)null, (StackPanel?)null);
+        var ticketInk = ticket.Item1 ?? slot.Tag as IBrush;
+        var saleSlot = ticket.Item2 ?? slot; if (ticket.Item2 != null) saleSlot.Children.Clear();
+        var amount = new TextBlock
+        {
+            Text = VaultOffer.Money(sale != null ? VaultSale.FirstMonthCents(price.MonthlyCents, sale.Percent)
+                : yearly ? price.YearlyCents : price.MonthlyCents, _currency),
+            FontFamily = FriendsDrawer.Display, FontWeight = compact ? FontWeight.Bold : FontWeight.SemiBold, FontSize = compact ? 30 : 28, Foreground = ticketInk ?? Brushes.White,
+            Margin = new Thickness(0, 0, 8, 0),
+        };
+        // WPF Compare.cs:418: the ticket amount sits in a clipped window so it can roll.
+        if (compact) { amount.RenderTransform = new TranslateTransform(); line.Children.Add(new Grid { Name = "AmountWindow", ClipToBounds = true, Children = { amount } }); }
+        else line.Children.Add(amount);
+        if (sale != null)
+            line.Children.Add(new TextBlock
+            {
+                Text = VaultOffer.Money(price.MonthlyCents, _currency), TextDecorations = TextDecorations.Strikethrough, Tag = "struck",
+                FontFamily = FriendsDrawer.Display, Foreground = ticketInk ?? Dim, FontSize = compact ? 14 : 17, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 8, compact ? 3 : 4),
+            });
+        var sub = new TextBlock
+        {
+            Text = sale != null ? Loc.Get("vaultgate_sale_first")
+                : yearly ? Loc.GetF("vaultgate_price_year", VaultOffer.YearlyPerMonth(price))
+                : Loc.GetF("vaultgate_price", VaultOffer.PerDay(price)),
+            Foreground = ticketInk ?? Dim, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5), TextWrapping = TextWrapping.Wrap,
+        };
+        slot.Children.Add(line);
+        // WPF Compare.cs:418-427: the ticket stamp sets its sub line under the amount.
+        if (compact) { sub.FontSize = 11; sub.FontWeight = FontWeight.SemiBold; sub.Margin = new Thickness(0, -2, 0, 0); slot.Children.Add(sub); }
+        else line.Children.Add(sub);
+        if (sale == null)
+        {
+            if (hints && !yearly) AddHints(slot, tier, price);
+            return;
+        }
+        saleSlot.Children.Add(Para(Loc.GetF("vaultgate_sale_line", sale.Percent, VaultOffer.Money(price.MonthlyCents, _currency)),
+            ticketInk ?? Good, compact ? 12 : 12.5, new Thickness(0, ticket.Item2 != null ? 10 : 2, 0, 0)));
+        if (VaultSale.EndsText(sale) is string ends)
+            saleSlot.Children.Add(Para(Loc.GetF("vaultgate_sale_ends", ends), ticketInk ?? Dim, compact ? 11.5 : 12, new Thickness(0, 2, 0, 0)));
+    }
+
+    private void AddHints(StackPanel slot, int tier, TierPrice price)
+    {
+        if (_currency == PriceCurrency.Usd)
+        {
+            var eur = VaultOffer.PriceFor(tier, PriceCurrency.Eur, _plans);
+            slot.Children.Add(Para(Loc.GetF("vaultgate_price_eur", VaultOffer.Money(eur.MonthlyCents, PriceCurrency.Eur)),
+                Dim, 12, new Thickness(0)));
+        }
+        var off = PlanCatalog.YearlyOffPercent(_plans.For(tier));
+        if (off > 0)
+            slot.Children.Add(Para(Loc.GetF("vaultgate_yearly_hint", VaultOffer.Money(price.YearlyCents, _currency), off),
+                Gold, 12, new Thickness(0, 2, 0, 6)));
+    }
+
+    private static Button PrimaryButton(string text)
+    {
+        var b = SmallButton(text);
+        b.FontSize = 15;
+        b.Padding = new Thickness(14, 10, 14, 10);
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        return b;
+    }
+
+    /// <summary>The theme's pink pill; text in a TextBlock (Avalonia reads "_" in Content as an access key).</summary>
+    private static Button SmallButton(string text)
+    {
+        var b = new Button { Content = new TextBlock { Text = text }, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center };
+        if (Application.Current?.TryFindResource("SmallPinkButton", out var t) == true && t is ControlTheme theme) b.Theme = theme;
+        return b;
+    }
+
+    /// <summary>A button that draws only its content: WPF's hand-cursor TextBlocks/Borders, made focusable.
+    /// Built on first use: a Cursor needs the platform, and a type initializer must not (reflection scans touch it).</summary>
+    private static ControlTheme? _bareTheme;
+    private static ControlTheme BareTheme => _bareTheme ??= new(typeof(Button))
+    {
+        Setters =
+        {
+            new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<Button>((b, _) => new ContentPresenter
+            {
+                Name = "PART_ContentPresenter", Background = Brushes.Transparent,
+                [!ContentPresenter.ContentProperty] = b[!ContentControl.ContentProperty],
+            })),
+            new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)),
+        },
+        // Keyboard focus outline (WPF's FocusVisualStyle on the hand-cursor links), keyboard focus only.
+        Children =
+        {
+            new Style(x => x.Nesting().Class(":focus-visible").Template().OfType<ContentPresenter>())
+            {
+                Setters =
+                {
+                    new Setter(ContentPresenter.BorderBrushProperty, Pink),
+                    new Setter(ContentPresenter.BorderThicknessProperty, new Thickness(1)),
+                    new Setter(ContentPresenter.CornerRadiusProperty, new CornerRadius(4)),
+                },
+            },
+        },
+    };
+
+    private static Button Bare(Control content) => new() { Theme = BareTheme, Content = content };
+
+    private static Button Link(string text)
+    {
+        var b = Bare(new TextBlock { Text = text, Foreground = Muted, FontSize = 12, TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap });
+        b.HorizontalAlignment = HorizontalAlignment.Center;
+        return b;
+    }
+
+    private static TextBlock Fine(string text) => new()
+    {
+        Text = text, Foreground = Dim, FontSize = 11, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0),
+    };
+
+    private Button CloseLink()
+    {
+        var l = Link(Loc.Get("vaultgate_close"));
+        l.Margin = new Thickness(0, 8, 0, 0);
+        l.Click += (_, _) => Close();
+        return l;
+    }
+
+    private static IBrush B(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
+}

@@ -125,7 +125,7 @@ namespace ConditioningControlPanel
             Controls.HelpPopover.Attach(BtnHelpPrizeCounter, BuildLocHelp("PrizeCounter", "help_counter", "✦"));
             Controls.HelpPopover.Attach(BtnHelpRain, BuildLocHelp("RainV2", "help_rain", "☂"));
             // RainV2Gate off (7.2.0): no Help row for an avatar nobody can switch to.
-            if (!Services.Companion.RainV2Gate.On) HelpRainRow.Visibility = Visibility.Collapsed;
+            if (!Services.Companion.RainV2Gate.RainDoorsOn) HelpRainRow.Visibility = Visibility.Collapsed;
         }
 
         /// <summary>A Help page whose every line is a loc key: <c>&lt;stem&gt;_title</c>, <c>_what</c>, <c>_tip1</c>..<c>_tip3</c>, <c>_how</c>.</summary>
@@ -1314,8 +1314,7 @@ namespace ConditioningControlPanel
             try
             {
                 var s = App.Settings?.Current;
-                if (s == null || !Services.DashboardToggleHintRule.ShouldShow(s.DashboardToggleHintUses)) return;
-                s.DashboardToggleHintUses++;
+                if (s == null || !Services.DashboardToggleHintRule.NoteUse(s)) return;
                 App.Settings?.Save();
                 RefreshDashboardToggleHint();
             }

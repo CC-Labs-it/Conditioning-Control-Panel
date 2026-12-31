@@ -1,0 +1,14 @@
+<Project>
+  <!-- The app version, ONE place for every head and for Core. Imported by
+       ConditioningControlPanel.csproj, CCP.Avalonia.csproj and CCP.Core.csproj, so the Avalonia
+       head stops reporting 1.0.0 and Core stops saying 6.9.0 while the app ships 6.10.3 -
+       CoreReleaseContent.AppVersion and every mod's MinAppVersion check then agree on every head.
+       A release bumps this and UpdateService.AppVersion (see ConditioningControlPanel/CLAUDE.md). -->
+  <PropertyGroup>
+    <Version>7.5.4</Version>
+    <!-- The tester build, also installer-preview.iss MyAppPreviewBuild (PreviewProfileTests holds them together).
+         It is the last part of the app's FileVersion: two tester builds share <Version>, and on Linux the newer
+         one closes an older copy that still runs (SingleInstance.CloseOlderBuilds). -->
+    <CcpBuild>1230</CcpBuild>
+  </PropertyGroup>
+</Project>

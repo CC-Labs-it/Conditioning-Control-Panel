@@ -15,8 +15,8 @@ namespace ConditioningControlPanel.Services
     /// <summary>
     /// One live attention-check target, whatever it happens to be made of. VideoService's
     /// <c>_targets</c> list is the authority on which checks are outstanding - it drives the
-    /// pass/fail tally AND <c>EvaluateGraceRequest(attentionTargetLive:)</c>, which refuses a grace
-    /// pause while a target is up - so every representation must add/remove itself through exactly
+    /// pass/fail tally AND the grace-pause log in <c>TryGracePauseFromPanic</c> (a live target pauses
+    /// with the video, it no longer refuses the pause) - so every representation must add/remove itself through exactly
     /// the same bookkeeping. A target counts as live from spawn until click, timeout or teardown.
     ///
     /// Three implementations, chosen per SCREEN at spawn time (see VideoService.CreateAttentionTarget):
@@ -246,29 +246,7 @@ namespace ConditioningControlPanel.Services
         /// - 4+ words: 2 lines with words split evenly
         /// - 1 word or 3 words: keep as-is
         /// </summary>
-        internal static string FormatTriggerText(string text)
-        {
-            if (string.IsNullOrWhiteSpace(text)) return text;
-
-            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-            if (words.Length == 2)
-            {
-                // 2 words: stack vertically
-                return $"{words[0]}\n{words[1]}";
-            }
-            else if (words.Length >= 4)
-            {
-                // 4+ words: split into 2 lines
-                int mid = words.Length / 2;
-                var line1 = string.Join(" ", words.Take(mid));
-                var line2 = string.Join(" ", words.Skip(mid));
-                return $"{line1}\n{line2}";
-            }
-
-            // 1 or 3 words: keep as-is
-            return text;
-        }
+        internal static string FormatTriggerText(string text) => MandatoryVideoScheduler.FormatTriggerText(text);
 
         internal static void PlayPopSound()
         {

@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:models="clr-namespace:ConditioningControlPanel.Models;assembly=CCP.Core"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.KnowledgeLinksEditor">
+    <!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/KnowledgeLinksEditor.xaml:
+         the global knowledge base links ("Links it knows"). Hosted by Companion > Links (saves at
+         once). The Description DataTriggers become IsVisible on IsNotNullOrEmpty. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+        <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="BtnAddKnowledgeLink" Theme="{StaticResource PageButton}" Margin="0,0,10,0"><TextBlock Text="{loc:Str btn_add_link}"/></Button>
+            <Button x:Name="BtnRemoveKnowledgeLink" Theme="{StaticResource PageButton}" Background="Transparent"><TextBlock Text="{loc:Str btn_remove_selected}"/></Button>
+        </WrapPanel>
+        <Border Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="8">
+            <Grid>
+                <ListBox x:Name="LstKnowledgeLinks" MinHeight="72" MaxHeight="420"
+                         Background="Transparent" BorderThickness="0"
+                         Foreground="{DynamicResource TextLightBrush}" FontSize="15" SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:KnowledgeBaseLink">
+                            <StackPanel Margin="4,7">
+                                <TextBlock Text="{Binding Title}" Foreground="{DynamicResource SectionInkBrush}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Url}" Foreground="{DynamicResource TextMutedBrush}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="14" TextWrapping="Wrap"
+                                           IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="TxtKnowledgeLinksEmpty" Text="{loc:Str companion_page_links_known_empty}"
+                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           IsHitTestVisible="False"/>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -313,6 +313,13 @@ namespace ConditioningControlPanel
                 return;
             }
 
+            // The Catalogue is a page of the Avalonia app only. Here the key does what its pill always did: the website.
+            if (tab == "catalogue")
+            {
+                OpenLibraryLauncher("catalogue");
+                return;
+            }
+
             // "justdrop" is a WINDOW too, exactly like "fyp" above - it stopped being a tab when
             // the shop moved into its own ChaosWebViewHost (Services/JustDrop/JustDropHostService).
             // The key survives as a launcher because half the app already speaks it: the dashboard

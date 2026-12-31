@@ -1,0 +1,1538 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using IOPath = System.IO.Path;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Localization;
+using Serilog;
+using ConditioningControlPanel.Services;
+
+namespace ConditioningControlPanel.Avalonia.Views.Windows
+{
+    /// <summary>
+    /// The ten-question AI personality quiz: category select, a generating screen, one question at
+    /// a time with progress dots and a running score, the archetype result, and an error screen.
+    ///
+    /// PORTED from ConditioningControlPanel/Windows/QuizWindow.xaml.cs. What survives verbatim is
+    /// everything that only touches this window: the five-panel state machine, the animated
+    /// background gradient, the progress dots, the category-button builder, the answer hover and
+    /// flash, the loading-dots ticker and the whole surrender easter egg. Deviations:
+    ///
+    ///  - <b>Wired against the seams:</b> <c>App.Settings</c> is <see cref="CoreSettings"/> (the
+    ///    <c>UseLocalAi</c> error wording and the whole <c>LatestQuiz*</c> companion hand-off),
+    ///    <c>App.Audio</c> is <see cref="CoreAudio"/> (the giggle, the chime, GOOD GIRL, the result
+    ///    sting and the surrender duck/unduck) and <c>App.Logger</c> is Serilog's static
+    ///    <c>Log</c>. The question flow, scoring, timers, formatting and visual state are the WPF
+    ///    original's.
+    ///  - Categories, history, trend and fallback content are Core's <see cref="QuizStore"/>; only
+    ///    the AI round trip of <c>QuizService</c> stays head-side (see StartQuizAsync).
+    ///  - The drone loop rewinds decoded PCM sequentially through one LibVLC player. An answer rolls WPF's desktop
+    ///    effect through <see cref="RollRandomEffect"/> (flash, bubbles, subliminal, Mind Wipe). ShowResult raises <c>QuizService.RaiseQuizCompleted</c> as WPF does and
+    ///    feeds the quiz achievements through <c>AchievementEngine.TrackQuizCompleted</c>, this head's
+    ///    <c>GamificationBridge.OnQuizCompleted</c>; WPF awards no quiz XP there, so neither does this.
+    ///  - <c>Microsoft.Win32.SaveFileDialog</c> -> Avalonia's <c>IStorageProvider</c> is available,
+    ///    but there is no session to export without the AI generator, so the handler is inert too.
+    ///    Both follow docs/avalonia-decisions.html 2026-09-29 (two rows): this head's quiz is the
+    ///    offline one, and its entry button stays hidden as WPF's does ("pending removal",
+    ///    WPF GradedIntakeTabView.xaml:140), so no player reaches this window on either head.
+    ///  - WPF <c>Storyboard</c>/<c>DoubleAnimation</c> -> Avalonia <c>Animation</c>, run against the
+    ///    control (fade) or against its <c>Transform</c> (score pulse, surrender shake).
+    ///  - <c>Visibility</c> -> <c>IsVisible</c>; <c>FontWeights.X</c> -> <c>FontWeight.X</c>;
+    ///    <c>Panel.SetZIndex</c> -> the <c>ZIndex</c> property; <c>DragMove()</c> ->
+    ///    <c>BeginMoveDrag(e)</c>; <c>ShowDialog()</c> is async, so the two category-editor handlers
+    ///    became <c>async void</c>.
+    ///  - The public ctor loses its defaults: with a parameterless render ctor beside it,
+    ///    <c>new QuizWindow()</c> would be ambiguous (CS0121). Callers pass both arguments.
+    /// </summary>
+    public partial class QuizWindow : Window
+    {
+        public static bool IsOpen { get; private set; }
+
+        /// <summary>Score percentage that counts as a "perfect" run for the quiz achievements
+        /// (top_of_the_class, honor_roll). Below 100 on purpose - see ShowResult.</summary>
+        private const double PerfectScorePercent = 90;
+
+        private QuizQuestion? _currentQuestion;
+        private bool _isProcessing;
+        private bool _isTrickQuestion;
+        private bool _isSurrenderEasterEgg;
+        private QuizQuestion? _savedNextQuestion;
+        /// <summary>What WPF read off <c>QuizService.CurrentCategoryDefinition</c>: the category
+        /// this run was started over, which the result panel's companion hand-off needs.</summary>
+        private QuizCategoryDefinition? _currentCategoryDefinition;
+        private IDisposable? _surrenderDuckLease;
+        private volatile bool _closed;
+        private readonly DispatcherTimer _loadingDotsTimer;
+        private int _loadingDotCount;
+        private readonly Ellipse[] _progressDots = new Ellipse[10];
+        private readonly List<QuizAnswerRecord> _answerHistory = new();
+        private int _totalScore;
+        private int _questionNumber;
+        private QuizCategory _currentCategory;
+        private const int TotalQuestions = 10;
+
+        private static string[] LoadingFlavors => new[]
+        {
+            Loc.Get("quiz_loading_1"),
+            Loc.Get("quiz_loading_2"),
+            Loc.Get("quiz_loading_3"),
+            Loc.Get("quiz_loading_4"),
+            Loc.Get("quiz_loading_5"),
+            Loc.Get("quiz_loading_6"),
+            Loc.Get("quiz_loading_7"),
+            Loc.Get("quiz_loading_8"),
+            Loc.Get("quiz_loading_9"),
+            Loc.Get("quiz_loading_10")
+        };
+
+        internal static Random _random = new();   // settable: the headless run seeds it past the easter eggs
+
+        private static readonly string[] GiggleFiles = new[]
+        {
+            "giggle1.MP3", "giggle2.MP3", "giggle3.MP3", "giggle4.MP3",
+            "giggle5.mp3", "giggle6.wav", "giggle7.mp3", "giggle8.mp3"
+        };
+        private static readonly string[] ChimeFiles = new[] { "chime1.mp3", "chime2.mp3", "chime3.mp3" };
+
+        private static readonly (string Question, string Answer)[] TrickQuestions = new[]
+        {
+            ("Do you like to let go and obey?", "Yes"),
+            ("Are you a good girl?", "Obviously"),
+            ("Do you want to go deeper?", "Yes please"),
+            ("Is it easier when you don't think?", "Mmhmm"),
+            ("Do you enjoy being told what to do?", "Absolutely"),
+            ("Would you like to surrender control?", "Yes"),
+        };
+
+        // Background gradient animation
+        private readonly DispatcherTimer _gradientTimer;
+        private double _gradientPhase;
+        private GradientStop? _bgStop0, _bgStop1, _bgStop2;
+
+        // Dark atmospheric versions of the app palette (pink / magenta / purple / violet / indigo)
+        private static readonly Color[] _gradientPalette = new[]
+        {
+            Color.FromRgb(0x30, 0x06, 0x1A), // Deep hot pink
+            Color.FromRgb(0x2A, 0x08, 0x22), // Deep magenta
+            Color.FromRgb(0x1A, 0x0A, 0x2E), // Deep indigo (original bg)
+            Color.FromRgb(0x0E, 0x08, 0x30), // Deep blue-violet
+            Color.FromRgb(0x18, 0x06, 0x32), // Deep purple
+            Color.FromRgb(0x22, 0x0A, 0x2A), // Deep fuchsia
+        };
+
+        // Named controls, resolved once. Avalonia's generated x:Name fields are only emitted for
+        // the compiled-XAML path; FindControl is what every ported view here uses.
+        private readonly Border _titleBar, _backgroundBorder, _glowOverlay;
+        private readonly Border _answerA, _answerB, _answerC, _answerD, _btnTrySession;
+        private readonly Grid _categorySelectPanel, _loadingPanel, _questionPanel, _resultPanel, _errorPanel;
+        private readonly Grid _rootGrid, _questionContentGrid;
+        private readonly StackPanel _categoryButtonsPanel, _progressDotsPanel, _answersPanel, _trendPanel;
+        private readonly TextBlock _txtLoadingDots, _txtLoadingFlavor, _txtQuestion, _scoreText;
+        private readonly TextBlock _txtAnswerA, _txtAnswerB, _txtAnswerC, _txtAnswerD;
+        private readonly TextBlock _txtFinalScore, _txtScoreLabel, _txtProfileText, _txtError;
+        private readonly TextBlock _txtTrySessionLabel, _txtTrendHeader;
+        private readonly IconGlyph _txtTrySessionIcon;
+        private readonly Button _btnMaximizeTitleBar;
+        private readonly bool _wasAvatarMuted;
+
+        /// <summary>Render/design constructor: the windowed first screen, which is the state the
+        /// quiz actually opens in when it is not fullscreen - title bar, headline and the category
+        /// list. Internal, so no production caller can ship it.</summary>
+        internal QuizWindow() : this(false, false) { }
+
+        // WPF reads Application.Current.Windows.OfType<QuizWindow>(); Avalonia has no such list.
+        private static readonly System.Collections.Generic.List<QuizWindow> _shown = new();
+
+        /// <summary>Close every open quiz (WPF MainWindow.WindowChrome.cs:349, the X -> tray branch).</summary>
+        public static void CloseAll()
+        {
+            foreach (var w in _shown.ToArray()) try { w.Close(); } catch { }
+        }
+
+        private readonly bool _playDrone;
+        private Platform.MindWipePlayer.IVoice? _drone;
+        internal static Func<string, double, bool, Action, Platform.MindWipePlayer.IVoice?> PlayDrone =
+            (path, volume, loop, ended) => Platform.LibVlcAudio.Instance?.PlayQuizDrone(path, volume, ended);
+        internal static Func<string, string?> ResolveDrone = name =>
+            CoreModArt.AudioOverridePath(name) ?? ContentLocator.Resolve(IOPath.Combine("Resources", "sounds", name));
+
+        public QuizWindow(bool fullscreen, bool playDrone)
+        {
+            IsOpen = true;
+            Opened += (_, _) => _shown.Add(this);
+
+            // Mute avatar while quiz is open (WPF QuizWindow.xaml.cs:151-155); restored in OnClosed.
+            var avatar = AvatarTube.AvatarTubeWindow.Live;
+            _wasAvatarMuted = avatar?.IsMuted ?? true;
+            if (avatar != null && !_wasAvatarMuted)
+                avatar.SetMuteAvatar(true);
+
+            AvaloniaXamlLoader.Load(this);
+            _playDrone = playDrone;
+
+            _rootGrid = this.FindControl<Grid>("RootGrid")!;
+            _titleBar = this.FindControl<Border>("TitleBar")!;
+            _backgroundBorder = this.FindControl<Border>("BackgroundBorder")!;
+            _glowOverlay = this.FindControl<Border>("GlowOverlay")!;
+            _categorySelectPanel = this.FindControl<Grid>("CategorySelectPanel")!;
+            _loadingPanel = this.FindControl<Grid>("LoadingPanel")!;
+            _questionPanel = this.FindControl<Grid>("QuestionPanel")!;
+            _resultPanel = this.FindControl<Grid>("ResultPanel")!;
+            _errorPanel = this.FindControl<Grid>("ErrorPanel")!;
+            _questionContentGrid = this.FindControl<Grid>("QuestionContentGrid")!;
+            _categoryButtonsPanel = this.FindControl<StackPanel>("CategoryButtonsPanel")!;
+            _progressDotsPanel = this.FindControl<StackPanel>("ProgressDotsPanel")!;
+            _answersPanel = this.FindControl<StackPanel>("AnswersPanel")!;
+            _trendPanel = this.FindControl<StackPanel>("TrendPanel")!;
+            _answerA = this.FindControl<Border>("AnswerA")!;
+            _answerB = this.FindControl<Border>("AnswerB")!;
+            _answerC = this.FindControl<Border>("AnswerC")!;
+            _answerD = this.FindControl<Border>("AnswerD")!;
+            _btnTrySession = this.FindControl<Border>("BtnTrySession")!;
+            _txtLoadingDots = this.FindControl<TextBlock>("TxtLoadingDots")!;
+            _txtLoadingFlavor = this.FindControl<TextBlock>("TxtLoadingFlavor")!;
+            _txtQuestion = this.FindControl<TextBlock>("TxtQuestion")!;
+            _scoreText = this.FindControl<TextBlock>("ScoreText")!;
+            _txtAnswerA = this.FindControl<TextBlock>("TxtAnswerA")!;
+            _txtAnswerB = this.FindControl<TextBlock>("TxtAnswerB")!;
+            _txtAnswerC = this.FindControl<TextBlock>("TxtAnswerC")!;
+            _txtAnswerD = this.FindControl<TextBlock>("TxtAnswerD")!;
+            _txtFinalScore = this.FindControl<TextBlock>("TxtFinalScore")!;
+            _txtScoreLabel = this.FindControl<TextBlock>("TxtScoreLabel")!;
+            _txtProfileText = this.FindControl<TextBlock>("TxtProfileText")!;
+            _txtError = this.FindControl<TextBlock>("TxtError")!;
+            _txtTrySessionIcon = this.FindControl<IconGlyph>("TxtTrySessionIcon")!;
+            _txtTrySessionLabel = this.FindControl<TextBlock>("TxtTrySessionLabel")!;
+            _txtTrendHeader = this.FindControl<TextBlock>("TxtTrendHeader")!;
+            _btnMaximizeTitleBar = this.FindControl<Button>("BtnMaximizeTitleBar")!;
+
+            // The four strings the code-behind also assigns. They carry no {loc:Str} in markup,
+            // because Avalonia keeps a binding alive under a local value where WPF cleared it -
+            // see the header comment in the .axaml.
+            _txtLoadingDots.Text = Loc.Get("label_generating_2");
+            _txtLoadingFlavor.Text = Loc.Get("label_the_quiz_master_is_thinking_up_something_devi");
+            _txtTrySessionIcon.Kind = IconKind.HourglassHalf;   // WPF label_text_8 ⏳
+            _txtTrySessionLabel.Text = Loc.Get("label_generating_your_session");
+
+            if (fullscreen)
+            {
+                WindowState = WindowState.Maximized;
+                _titleBar.IsVisible = false;
+            }
+            else
+            {
+                WindowState = WindowState.Normal;
+                Topmost = false;
+            }
+
+            _loadingDotsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _loadingDotsTimer.Tick += LoadingDotsTimer_Tick;
+
+            _gradientTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _gradientTimer.Tick += GradientTimer_Tick;
+
+            // Handlers live here rather than in markup, per the porting convention.
+            Loaded += (_, _) => Window_Loaded();
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) CleanupAndClose(); };
+
+            _titleBar.PointerPressed += TitleBar_PointerPressed;
+            _btnMaximizeTitleBar.Click += (_, _) => ToggleMaximize();
+            this.FindControl<Button>("BtnCloseTitleBar")!.Click += (_, _) => CleanupAndClose();
+            this.FindControl<Button>("BtnPlayAgain")!.Click += (_, _) => BtnPlayAgain_Click();
+            this.FindControl<Button>("BtnCloseResult")!.Click += (_, _) => CleanupAndClose();
+            this.FindControl<Button>("BtnTryAgain")!.Click += (_, _) => BtnPlayAgain_Click();
+
+            foreach (var answer in new[] { _answerA, _answerB, _answerC, _answerD })
+            {
+                answer.PointerPressed += Answer_Click;
+                answer.PointerEntered += Answer_PointerEntered;
+                answer.PointerExited += Answer_PointerExited;
+            }
+
+            _btnTrySession.PointerPressed += (_, _) => BtnTrySession_Click();
+        }
+
+        private void Window_Loaded()
+        {
+            BuildProgressDots();
+            BuildCategoryButtons();
+
+            // Start glow pulse animation (the style in .axaml carries the keyframes)
+            _glowOverlay.Classes.Add("pulse");
+
+            // Initialize animated background gradient
+            _bgStop0 = new GradientStop(_gradientPalette[0], 0.0);
+            _bgStop1 = new GradientStop(_gradientPalette[2], 0.5);
+            _bgStop2 = new GradientStop(_gradientPalette[4], 1.0);
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative)
+            };
+            brush.GradientStops.Add(_bgStop0);
+            brush.GradientStops.Add(_bgStop1);
+            brush.GradientStops.Add(_bgStop2);
+            _backgroundBorder.Background = brush;
+            _gradientTimer.Start();
+            if (_playDrone) StartDrone();
+        }
+
+        private void BuildProgressDots()
+        {
+            _progressDotsPanel.Children.Clear();
+            for (int i = 0; i < 10; i++)
+            {
+                var dot = new Ellipse
+                {
+                    Width = 12,
+                    Height = 12,
+                    Fill = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+                    Margin = new Thickness(3, 0, 3, 0)
+                };
+                _progressDots[i] = dot;
+                _progressDotsPanel.Children.Add(dot);
+            }
+        }
+
+        private void BuildCategoryButtons()
+        {
+            _categoryButtonsPanel.Children.Clear();
+            var categories = GetAllCategories();
+            foreach (var cat in categories)
+            {
+                var color = Colors.White;
+                try { color = Color.Parse(cat.Color); }
+                catch { }
+
+                var border = new Border
+                {
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    CornerRadius = new CornerRadius(12),
+                    Margin = new Thickness(0, 0, 0, 12),
+                    Padding = new Thickness(20, 16, 20, 16),
+                    Background = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, color.R, color.G, color.B)),
+                    BorderThickness = new Thickness(1.5),
+                    Tag = cat
+                };
+
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var stack = new StackPanel();
+                stack.Children.Add(new TextBlock
+                {
+                    Text = cat.Name,
+                    Foreground = new SolidColorBrush(color),
+                    FontWeight = FontWeight.Bold,
+                    FontSize = 26
+                });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = cat.Description,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x90)),
+                    FontSize = 17,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+                Grid.SetColumn(stack, 0);
+                grid.Children.Add(stack);
+
+                // Edit button for custom categories
+                if (!cat.IsBuiltIn)
+                {
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var editBtn = new TextBlock
+                    {
+                        Text = "Edit",
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x60, 0x60, 0x80)),
+                        FontSize = 13,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Cursor = new Cursor(StandardCursorType.Hand),
+                        Margin = new Thickness(10, 0, 0, 0),
+                        Tag = cat
+                    };
+                    editBtn.PointerPressed += EditCategoryButton_Click;
+                    editBtn.PointerEntered += (s, _) => { if (s is TextBlock t) t.Foreground = Brushes.White; };
+                    editBtn.PointerExited += (s, _) => { if (s is TextBlock t) t.Foreground = new SolidColorBrush(Color.FromRgb(0x60, 0x60, 0x80)); };
+                    Grid.SetColumn(editBtn, 1);
+                    grid.Children.Add(editBtn);
+                }
+
+                border.Child = grid;
+
+                border.PointerPressed += DynamicCategoryButton_Click;
+                border.PointerEntered += CategoryButton_PointerEntered;
+                border.PointerExited += CategoryButton_PointerExited;
+
+                _categoryButtonsPanel.Children.Add(border);
+            }
+
+            // "+ Create Custom" button
+            var createBorder = new Border
+            {
+                Cursor = new Cursor(StandardCursorType.Hand),
+                CornerRadius = new CornerRadius(12),
+                Margin = new Thickness(0, 4, 0, 12),
+                Padding = new Thickness(20, 14, 20, 14),
+                Background = new SolidColorBrush(Colors.Transparent),
+                // Dashed border via VisualBrush not easily done in code, use dotted look
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x25, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(1.5),
+            };
+
+            var createStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            createStack.Children.Add(new TextBlock
+            {
+                Text = "+ Create Custom Category",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x88)),
+                FontWeight = FontWeight.SemiBold,
+                FontSize = 20,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            createBorder.Child = createStack;
+            createBorder.PointerPressed += CreateCategoryButton_Click;
+            createBorder.PointerEntered += (s, _) =>
+            {
+                if (s is Border b) b.Background = new SolidColorBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+            };
+            createBorder.PointerExited += (s, _) =>
+            {
+                if (s is Border b) b.Background = new SolidColorBrush(Colors.Transparent);
+            };
+
+            _categoryButtonsPanel.Children.Add(createBorder);
+        }
+
+        private async void CreateCategoryButton_Click(object? sender, PointerPressedEventArgs e)
+        {
+            e.Handled = true;
+            var editor = new QuizCategoryEditorWindow(null);
+            if (await editor.ShowDialogSafe<bool>(this) && editor.Result != null)
+            {
+                QuizStore.SaveCustomCategory(editor.Result);
+                BuildCategoryButtons();
+            }
+        }
+
+        private async void EditCategoryButton_Click(object? sender, PointerPressedEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is not Control el || el.Tag is not QuizCategoryDefinition catDef) return;
+
+            var editor = new QuizCategoryEditorWindow(catDef);
+            if (await editor.ShowDialogSafe<bool>(this))
+            {
+                if (editor.Result != null)
+                    QuizStore.SaveCustomCategory(editor.Result);
+                // If Result is null, it was deleted (handled inside editor)
+                BuildCategoryButtons();
+            }
+        }
+
+        private void UpdateProgressDots(int currentQuestion)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                if (i < currentQuestion - 1)
+                {
+                    // Completed - bright pink
+                    _progressDots[i].Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4));
+                }
+                else if (i == currentQuestion - 1)
+                {
+                    // Current - white
+                    _progressDots[i].Fill = Brushes.White;
+                }
+                else
+                {
+                    // Future - dim
+                    _progressDots[i].Fill = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+                }
+            }
+        }
+
+        private void UpdateScore(int score)
+        {
+            _scoreText.Text = Loc.GetF("quiz_score", score);
+
+            // The WPF ScorePulseStoryboard: ScaleX/Y 1 -> 1.15 at 150ms -> 1.0 at 300ms.
+            if (_scoreText.RenderTransform is not ScaleTransform scale)
+            {
+                scale = new ScaleTransform(1, 1);
+                _scoreText.RenderTransform = scale;
+            }
+            var pulse = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(300),
+                Children =
+                {
+                    Frame(0.0, (ScaleTransform.ScaleXProperty, 1.0), (ScaleTransform.ScaleYProperty, 1.0)),
+                    Frame(0.5, (ScaleTransform.ScaleXProperty, 1.15), (ScaleTransform.ScaleYProperty, 1.15)),
+                    Frame(1.0, (ScaleTransform.ScaleXProperty, 1.0), (ScaleTransform.ScaleYProperty, 1.0)),
+                }
+            };
+            _ = pulse.RunAsync(_scoreText);   // Avalonia animates a transform through its Visual; RunAsync(scale) throws
+        }
+
+        /// <summary>One Avalonia KeyFrame at <paramref name="cue"/>, with the given setters.</summary>
+        private static KeyFrame Frame(double cue, params (AvaloniaProperty Property, object Value)[] setters)
+        {
+            var frame = new KeyFrame { Cue = new Cue(cue) };
+            foreach (var (property, value) in setters)
+                frame.Setters.Add(new Setter(property, value));
+            return frame;
+        }
+
+        // ============ STATE TRANSITIONS ============
+
+        private void ShowPanel(Control panel)
+        {
+            _categorySelectPanel.IsVisible = false;
+            _loadingPanel.IsVisible = false;
+            _questionPanel.IsVisible = false;
+            _resultPanel.IsVisible = false;
+            _errorPanel.IsVisible = false;
+
+            panel.IsVisible = true;
+        }
+
+        private void ShowLoading(string? flavorText = null)
+        {
+            _loadingDotCount = 0;
+            _txtLoadingDots.Text = Loc.Get("label_generating_3");
+            _txtLoadingFlavor.Text = flavorText ?? LoadingFlavors[_random.Next(LoadingFlavors.Length)];
+            _loadingDotsTimer.Start();
+            ShowPanel(_loadingPanel);
+            PlayRandomGiggle();
+        }
+
+        private static void ShuffleAnswers(QuizQuestion question)
+        {
+            var n = question.Answers.Length;
+            for (int i = n - 1; i > 0; i--)
+            {
+                int j = _random.Next(i + 1);
+                (question.Answers[i], question.Answers[j]) = (question.Answers[j], question.Answers[i]);
+                (question.Points[i], question.Points[j]) = (question.Points[j], question.Points[i]);
+            }
+        }
+
+        private void ShowQuestion(QuizQuestion question)
+        {
+            _currentQuestion = question;
+            _loadingDotsTimer.Stop();
+
+            UpdateProgressDots(question.Number);
+            UpdateScore(_totalScore);
+
+            ShuffleAnswers(question);
+            _txtQuestion.Text = question.QuestionText;
+            _txtAnswerA.Text = question.Answers[0];
+            _txtAnswerB.Text = question.Answers[1];
+            _txtAnswerC.Text = question.Answers[2];
+            _txtAnswerD.Text = question.Answers[3];
+
+            SetAnswersEnabled(true);
+            ShowPanel(_questionPanel);
+
+            // Animate question in
+            AnimateQuestionIn();
+        }
+
+        private void ShowResult(QuizResult result)
+        {
+            _loadingDotsTimer.Stop();
+
+            var catDef = _currentCategoryDefinition;
+
+            // Save to quiz history
+            QuizHistoryEntry? savedEntry = null;
+            try
+            {
+                savedEntry = new QuizHistoryEntry
+                {
+                    TakenAt = DateTime.Now,
+                    Category = result.Category,
+                    CategoryId = catDef?.Id ?? result.Category.ToString(),
+                    CategoryName = catDef?.Name ?? result.Category.ToString(),
+                    TotalScore = result.TotalScore,
+                    MaxScore = result.MaxScore,
+                    ProfileText = result.ProfileText,
+                    Answers = new List<QuizAnswerRecord>(_answerHistory)
+                };
+                QuizStore.SaveEntry(savedEntry);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "QuizWindow: Failed to save quiz history");
+            }
+
+            // Latest quiz result for the companion hand-off. WPF mutates settings here and lets
+            // the next debounced save carry it; mirrored, so no extra write is introduced.
+            try
+            {
+                var settings = CoreSettings.Current;
+                settings.LatestQuizCategoryId = catDef?.Id ?? result.Category.ToString();
+                settings.LatestQuizScorePercentage = result.MaxScore > 0
+                    ? (int)Math.Round((double)result.TotalScore / result.MaxScore * 100) : 0;
+                settings.LatestQuizProfileText = result.ProfileText;
+
+                // Extract archetype from profile text
+                var archetypeMatch = System.Text.RegularExpressions.Regex.Match(
+                    result.ProfileText, @"You are a (.+?)\.");
+                settings.LatestQuizArchetype = archetypeMatch.Success
+                    ? archetypeMatch.Groups[1].Value : "";
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "QuizWindow: Failed to save quiz result to settings");
+            }
+
+            _txtFinalScore.Text = Loc.GetF("quiz_final_score", result.TotalScore, result.MaxScore);
+
+            var percentage = result.MaxScore > 0 ? (double)result.TotalScore / result.MaxScore * 100 : 0;
+            _txtScoreLabel.Text = percentage switch
+            {
+                >= 90 => Loc.Get("quiz_result_90"),
+                >= 75 => Loc.Get("quiz_result_75"),
+                >= 60 => Loc.Get("quiz_result_60"),
+                >= 40 => Loc.Get("quiz_result_40"),
+                >= 20 => Loc.Get("quiz_result_20"),
+                _ => Loc.Get("quiz_result_0")
+            };
+
+            _txtProfileText.Text = result.ProfileText;
+
+            // WPF QuizWindow.xaml.cs:533-547, the emit hook. perfect = >= PerfectScorePercent, passed =
+            // >= 60, both defined here because the quiz has no native pass/perfect concept; "perfect" is
+            // deliberately not full marks, because several categories score on a profile curve where the
+            // top answer is subjective. WPF's one QuizService.QuizCompleted reaches GamificationBridge
+            // (the quiz achievements) and the companion's quiz_done bark; on this head the bridge half is
+            // AchievementEngine.TrackQuizCompleted, called directly as the intake host calls it, and
+            // the event is raised for its other listeners (BarkHead).
+            try
+            {
+                var perfect = result.MaxScore > 0 && percentage >= PerfectScorePercent;
+                var passed = percentage >= 60;
+                var categoryId = catDef?.Id ?? result.Category.ToString();
+                App.Achievements?.TrackQuizCompleted(passed, perfect, categoryId);
+                QuizService.RaiseQuizCompleted(result.TotalScore, passed, perfect, categoryId);
+            }
+            catch (Exception ex) { Log.Debug("QuizWindow: RaiseQuizCompleted failed: {Error}", ex.Message); }
+
+            if (savedEntry != null)
+            {
+                BuildTrendDisplay(savedEntry);
+                GenerateSession(result);
+            }
+
+            ShowPanel(_resultPanel);
+            PlayResultSound();
+        }
+
+        private Models.Session? _generatedSession;
+
+        /// <summary>WPF's GenerateSessionInBackgroundAsync, over Core's QuizSessionGenerator.
+        /// WPF tried QuizService.GenerateSessionContentAsync (the AI text) first and fell back to
+        /// GetFallbackContent; QuizService is head-side, so this head always takes the fallback.
+        /// Gated on the saved history entry, as in WPF.</summary>
+        private void GenerateSession(QuizResult result)
+        {
+            try
+            {
+                var catDef = _currentCategoryDefinition;
+                var categoryId = catDef?.Id ?? result.Category.ToString();
+                var categoryName = catDef?.Name ?? result.Category.ToString();
+                var scorePercent = result.MaxScore > 0 ? (double)result.TotalScore / result.MaxScore * 100 : 0;
+
+                var session = Services.QuizSessionGenerator.GenerateSession(
+                    result.TotalScore, result.MaxScore, categoryId, categoryName,
+                    Services.QuizSessionGenerator.GetFallbackContent(categoryId, scorePercent));
+                _generatedSession = session;
+
+                var displayName = session.Name.Length > 30 ? session.Name.Substring(0, 30) + "..." : session.Name;
+                _txtTrySessionIcon.Kind = IconKind.Sparkle; // WPF ✨
+                _txtTrySessionLabel.Text = Loc.GetF("quiz_save_session", displayName);
+                _btnTrySession.IsHitTestVisible = true;
+                _btnTrySession.Opacity = 1.0;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "QuizWindow: Failed to generate session");
+                _btnTrySession.IsVisible = false;
+            }
+        }
+
+        private async void BtnTrySession_Click()
+        {
+            if (_generatedSession == null) return;
+
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save Quiz Session",
+                SuggestedFileName = Services.SessionFileService.GetExportFileName(_generatedSession),
+                DefaultExtension = ".session.json",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("Session files") { Patterns = new[] { "*.session.json" } },
+                },
+            });
+            if (file?.TryGetLocalPath() is not { } path) return;
+
+            try
+            {
+                new Services.SessionFileService().ExportSession(_generatedSession, path);
+                _txtTrySessionLabel.Text = Loc.Get("label_session_saved");
+                _btnTrySession.IsHitTestVisible = false;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "QuizWindow: Failed to export session");
+            }
+        }
+
+        /// <summary>The "your journey" line under the result - WPF QuizWindow.xaml.cs:659.</summary>
+        private void BuildTrendDisplay(QuizHistoryEntry entry)
+        {
+            try
+            {
+                _trendPanel.Children.Clear();
+                var trend = QuizStore.GetScoreTrend(QuizStore.LoadHistory(), QuizStore.TrendKey(entry));
+                if (trend == null) return;
+
+                _txtTrendHeader.IsVisible = true;
+
+                var arrow = trend.Direction switch
+                {
+                    TrendDirection.Up => "\u2191",
+                    TrendDirection.Down => "\u2193",
+                    TrendDirection.Flat => "\u2192",
+                    _ => ""
+                };
+                var arrowColor = trend.Direction switch
+                {
+                    TrendDirection.Up => Color.FromRgb(0x2E, 0xCC, 0x71),
+                    TrendDirection.Down => Color.FromRgb(0xE7, 0x4C, 0x3C),
+                    _ => Color.FromRgb(0x80, 0x80, 0x90)
+                };
+                var muted = new SolidColorBrush(Color.FromRgb(0xB0, 0xB0, 0xC8));
+
+                var trendBlock = new TextBlock
+                {
+                    FontSize = 14,
+                    Foreground = muted,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+
+                if (trend.Direction != TrendDirection.FirstQuiz)
+                {
+                    trendBlock.Inlines = new global::Avalonia.Controls.Documents.InlineCollection
+                    {
+                        new global::Avalonia.Controls.Documents.Run($"Score: {trend.LatestPercent}% (") { Foreground = muted },
+                        new global::Avalonia.Controls.Documents.Run($"{arrow}{Math.Abs(trend.DeltaPercent)}%")
+                            { Foreground = new SolidColorBrush(arrowColor), FontWeight = FontWeight.SemiBold },
+                        new global::Avalonia.Controls.Documents.Run($" from last time) \u00B7 Average: {trend.AveragePercent}% across {trend.QuizCount} quizzes") { Foreground = muted },
+                    };
+                }
+                else
+                {
+                    trendBlock.Text = $"Score: {trend.LatestPercent}% \u2014 Your first {QuizStore.DisplayName(entry)} quiz!";
+                }
+
+                _trendPanel.Children.Add(trendBlock);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "QuizWindow: Failed to build trend display");
+            }
+        }
+
+        private void ShowError(string message)
+        {
+            _loadingDotsTimer.Stop();
+            _txtError.Text = message;
+            ShowPanel(_errorPanel);
+        }
+
+        /// <summary>
+        /// Provider-aware "couldn't generate" message. Local-AI users got the cloud
+        /// "daily limit" line even though the quiz now runs on their Ollama instance
+        /// (#334), which sent them chasing a limit that doesn't apply — point them at
+        /// Ollama instead.
+        /// </summary>
+        private static string QuizGenerationFailedMessage()
+        {
+            bool useLocal = CoreSettings.Current.CompanionPrompt?.UseLocalAi == true;
+            return useLocal
+                ? "Couldn't generate the quiz. Make sure Ollama is running and your model is pulled (Companion → AI), then try again."
+                : "Couldn't generate the quiz. The AI might be busy or you've hit your daily limit. Try again in a moment.";
+        }
+
+        // ============ ANIMATIONS ============
+
+        private void GradientTimer_Tick(object? sender, EventArgs e)
+        {
+            _gradientPhase += 0.008;
+
+            // Slowly rotate the gradient angle
+            var angle = _gradientPhase * 0.3;
+            if (_backgroundBorder.Background is LinearGradientBrush brush)
+            {
+                brush.StartPoint = new RelativePoint(0.5 + 0.5 * Math.Cos(angle), 0.5 + 0.5 * Math.Sin(angle), RelativeUnit.Relative);
+                brush.EndPoint = new RelativePoint(0.5 - 0.5 * Math.Cos(angle), 0.5 - 0.5 * Math.Sin(angle), RelativeUnit.Relative);
+            }
+
+            // Each stop cycles through the palette at a different rate
+            if (_bgStop0 != null) _bgStop0.Color = SampleGradientColor(_gradientPhase * 0.9);
+            if (_bgStop1 != null) _bgStop1.Color = SampleGradientColor(_gradientPhase * 1.1 + 2.1);
+            if (_bgStop2 != null) _bgStop2.Color = SampleGradientColor(_gradientPhase * 0.7 + 4.2);
+        }
+
+        private static Color SampleGradientColor(double phase)
+        {
+            // Map sine wave (oscillates 0..1) to a position in the palette
+            var t = (Math.Sin(phase) + 1.0) / 2.0;
+            var index = t * (_gradientPalette.Length - 1);
+            var i = Math.Clamp((int)index, 0, _gradientPalette.Length - 2);
+            var frac = index - i;
+
+            var c1 = _gradientPalette[i];
+            var c2 = _gradientPalette[i + 1];
+            return Color.FromRgb(
+                (byte)(c1.R + (c2.R - c1.R) * frac),
+                (byte)(c1.G + (c2.G - c1.G) * frac),
+                (byte)(c1.B + (c2.B - c1.B) * frac));
+        }
+
+        private void AnimateQuestionIn()
+        {
+            _questionContentGrid.Opacity = 0;
+            _answersPanel.Opacity = 0;
+
+            // Question fade in
+            var questionAnim = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(400),
+                Easing = new QuadraticEaseOut(),
+                FillMode = FillMode.Forward,
+                Children = { Frame(0.0, (Visual.OpacityProperty, 0.0)), Frame(1.0, (Visual.OpacityProperty, 1.0)) }
+            };
+            _ = questionAnim.RunAsync(_questionContentGrid);
+
+            // Answers staggered fade in
+            var answersAnim = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(300),
+                Delay = TimeSpan.FromMilliseconds(200),
+                Easing = new QuadraticEaseOut(),
+                FillMode = FillMode.Forward,
+                Children = { Frame(0.0, (Visual.OpacityProperty, 0.0)), Frame(1.0, (Visual.OpacityProperty, 1.0)) }
+            };
+            _ = answersAnim.RunAsync(_answersPanel);
+        }
+
+        // ============ EVENT HANDLERS ============
+
+        internal async void DynamicCategoryButton_Click(object? sender, PointerPressedEventArgs e)
+        {
+            if (_isProcessing) return;
+
+            if (sender is not Control border || border.Tag is not QuizCategoryDefinition catDef) return;
+
+            _isProcessing = true;
+            _answerHistory.Clear();
+            ShowLoading("Preparing your quiz...");
+
+            try
+            {
+                var question = await StartQuizAsync(catDef);
+                if (question != null)
+                {
+                    ShowQuestion(question);
+                }
+                else
+                {
+                    ShowError(QuizGenerationFailedMessage());
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "QuizWindow: Failed to start quiz");
+                ShowError("Something went wrong starting the quiz. Please try again.");
+            }
+            finally
+            {
+                _isProcessing = false;
+            }
+        }
+
+        internal async void Answer_Click(object? sender, PointerPressedEventArgs e)
+        {
+            if (_isProcessing || _currentQuestion == null) return;
+
+            // Surrender easter egg intercept — before any answer recording
+            if (_isSurrenderEasterEgg)
+            {
+                _isSurrenderEasterEgg = false;
+                _isProcessing = true;
+                SetAnswersEnabled(false);
+                try
+                {
+                    await HandleSurrenderClickAsync();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "QuizWindow: Surrender easter egg failed");
+                    try { ExitSurrenderMode(); } catch { }
+                    if (_savedNextQuestion != null)
+                    {
+                        ShowQuestion(_savedNextQuestion);
+                        _savedNextQuestion = null;
+                    }
+                }
+                _isProcessing = false;
+                return;
+            }
+
+            if (sender is not Control border || border.Tag == null) return;
+
+            var answerIndex = int.Parse(border.Tag.ToString()!);
+            var points = _currentQuestion.Points[answerIndex];
+
+            // Record this answer for history
+            _answerHistory.Add(new QuizAnswerRecord
+            {
+                QuestionNumber = _currentQuestion.Number,
+                QuestionText = _currentQuestion.QuestionText,
+                AllAnswers = (string[])_currentQuestion.Answers.Clone(),
+                AllPoints = (int[])_currentQuestion.Points.Clone(),
+                ChosenIndex = answerIndex,
+                PointsEarned = points
+            });
+
+            _isProcessing = true;
+            SetAnswersEnabled(false);
+
+            // Flash the selected answer
+            await FlashSelectedAnswer(border);
+            if (_isTrickQuestion)
+            {
+                _isTrickQuestion = false;
+                PlayCorrectPraise();
+            }
+            else
+            {
+                PlayRandomChime();
+            }
+            TriggerRandomEffect();
+
+            var questionNum = _questionNumber;
+
+            try
+            {
+                if (questionNum >= 10)
+                {
+                    // Last question - get result
+                    ShowLoading("Analyzing your personality...");
+                    var result = await SubmitFinalAnswerAndGetResultAsync(answerIndex, points);
+                    if (result != null)
+                    {
+                        ShowResult(result);
+                    }
+                    else
+                    {
+                        ShowError("Couldn't generate your result. Please try again.");
+                    }
+                }
+                else
+                {
+                    // Get next question
+                    ShowLoading();
+                    var nextQuestion = await SubmitAnswerAndGetNextAsync(answerIndex, points);
+                    if (nextQuestion != null)
+                    {
+                        // Easter egg: ~2% chance surrender screen (checked first, takes priority)
+                        if (_random.Next(50) == 0)
+                        {
+                            _savedNextQuestion = nextQuestion;
+                            _isSurrenderEasterEgg = true;
+                            try
+                            {
+                                EnterSurrenderMode();
+                                return; // finally block sets _isProcessing = false
+                            }
+                            catch (Exception ex2)
+                            {
+                                Log.Error(ex2, "QuizWindow: EnterSurrenderMode failed");
+                                _isSurrenderEasterEgg = false;
+                                _savedNextQuestion = null;
+                                // Fall through to show the real question normally
+                            }
+                        }
+
+                        // Easter egg: ~5% chance to replace with trick question
+                        if (_random.Next(20) == 0)
+                        {
+                            nextQuestion = CreateTrickQuestion(nextQuestion.Number);
+                            _isTrickQuestion = true;
+                        }
+                        ShowQuestion(nextQuestion);
+                    }
+                    else
+                    {
+                        ShowError("Couldn't generate the next question. The AI might be unavailable.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "QuizWindow: Failed to process answer");
+                ShowError("Something went wrong. Please try again.");
+            }
+            finally
+            {
+                _isProcessing = false;
+            }
+        }
+
+        private static async Task FlashSelectedAnswer(Control border)
+        {
+            if (border is Border b)
+            {
+                b.Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0x69, 0xB4));
+            }
+            await Task.Delay(500);
+        }
+
+        private void SetAnswersEnabled(bool enabled)
+        {
+            var opacity = enabled ? 1.0 : 0.5;
+            foreach (var answer in new[] { _answerA, _answerB, _answerC, _answerD })
+            {
+                answer.IsHitTestVisible = enabled;
+                answer.Opacity = opacity;
+            }
+        }
+
+        private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                ToggleMaximize();
+                return;
+            }
+            try { BeginMoveDrag(e); } catch { }
+        }
+
+        private void ToggleMaximize()
+        {
+            if (WindowState == WindowState.Maximized)
+            {
+                WindowState = WindowState.Normal;
+                this.FindControl<IconGlyph>("MaximizeGlyph")!.Kind = IconKind.Maximize;   // WPF ☐
+            }
+            else
+            {
+                WindowState = WindowState.Maximized;
+                this.FindControl<IconGlyph>("MaximizeGlyph")!.Kind = IconKind.SquareMultiple;   // WPF ❐
+            }
+        }
+
+        private void BtnPlayAgain_Click()
+        {
+            // WPF QuizService.Reset() also clears the AI conversation history; this head's quiz is the
+            // offline one (docs/avalonia-decisions.html 2026-09-29), so the counters below are all it holds.
+            _totalScore = 0;
+            _questionNumber = 0;
+            _currentCategoryDefinition = null;
+            _currentQuestion = null;
+            _isSurrenderEasterEgg = false;
+            _savedNextQuestion = null;
+            ShowPanel(_categorySelectPanel);
+        }
+
+        // ============ HOVER EFFECTS ============
+
+        private void CategoryButton_PointerEntered(object? sender, PointerEventArgs e)
+        {
+            if (sender is Border border)
+            {
+                border.Background = new SolidColorBrush(Color.FromArgb(0x25, 0xFF, 0xFF, 0xFF));
+            }
+        }
+
+        private void CategoryButton_PointerExited(object? sender, PointerEventArgs e)
+        {
+            if (sender is Border border)
+            {
+                border.Background = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF));
+            }
+        }
+
+        private void Answer_PointerEntered(object? sender, PointerEventArgs e)
+        {
+            if (sender is Border border && border.IsHitTestVisible)
+            {
+                border.Background = new SolidColorBrush(Color.FromArgb(0x25, 0xFF, 0xFF, 0xFF));
+                border.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0x69, 0xB4));
+            }
+        }
+
+        private void Answer_PointerExited(object? sender, PointerEventArgs e)
+        {
+            if (sender is Border border)
+            {
+                border.Background = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF));
+                border.BorderBrush = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+            }
+        }
+
+        // ============ LOADING ANIMATION ============
+
+        private void LoadingDotsTimer_Tick(object? sender, EventArgs e)
+        {
+            _loadingDotCount = (_loadingDotCount + 1) % 4;
+            _txtLoadingDots.Text = Loc.Get("label_generating_3") + new string('.', _loadingDotCount);
+        }
+
+        // ============ AUDIO ============
+
+        /// <summary>
+        /// The WPF body against the seam: <c>App.Audio.PlayOneShot</c> is
+        /// <see cref="CoreAudio.PlayOneShot"/> and <c>App.Settings.Current.MasterVolume</c> is
+        /// <see cref="CoreSettings"/>. Resources/sounds ships on both heads
+        /// (SharedSoundsPackagingTests); a missing file is still silence.
+        /// </summary>
+        private static void PlaySound(string fileName, float multiplier)
+        {
+            try
+            {
+                var path = IOPath.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", fileName);
+                if (!System.IO.File.Exists(path)) return;
+                CoreAudio.PlayOneShot(path, GetVolume(multiplier), "quiz-sfx");
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("QuizWindow: sound {File} failed: {Error}", fileName, ex.Message);
+            }
+        }
+
+        /// <summary>Master volume on the app's ^1.5 perceptual curve - the WPF formula verbatim.</summary>
+        private static float GetVolume(float multiplier)
+        {
+            var master = CoreSettings.Current.MasterVolume / 100f;
+            return (float)Math.Pow(master * multiplier, 1.5);
+        }
+
+        // WPF Windows/QuizWindow.xaml.cs:1191-1227: neutral mod cue first, bundled legacy name second, missing = silence.
+        // WPF LoopStream (:41-54) fills across EOF without overlap.
+        private void StartDrone()
+        {
+            if (_drone != null) return;
+            try
+            {
+                var path = ResolveDrone("quiz_drone.mp3");
+                if (!System.IO.File.Exists(path)) path = ResolveDrone("00 Bimbo Drone.mp3");
+                if (System.IO.File.Exists(path))
+                {
+                    _drone = PlayDrone(path!, GetVolume(0.35f), true, () => { });
+                    if (_drone != null)
+                        Services.Audio.RecentSounds.Shared.Note("quiz-drone", path, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
+                }
+            }
+            catch (Exception ex) { Log.Debug(ex, "Quiz drone playback failed"); StopDrone(); }
+        }
+
+        private void StopDrone()
+        {
+            var voice = _drone;
+            _drone = null;
+            try { voice?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Quiz drone stop failed"); }
+        }
+
+        private static void PlayRandomGiggle() => PlaySound(GiggleFiles[_random.Next(GiggleFiles.Length)], 0.5f);
+
+        private static void PlayRandomChime() => PlaySound(ChimeFiles[_random.Next(ChimeFiles.Length)], 0.5f);
+
+        /// <summary>WPF QuizWindow.xaml.cs:1442-1453 (PlayCorrectPraise): no mod or CCP Default gets the reward chime,
+        /// never the persona's "GOOD GIRL" clip; a themed mod's clip comes through the mod resolver.</summary>
+        private static void PlayCorrectPraise()
+        {
+            var voice = PraiseVoice(CoreMods.ActiveModId);
+            if (voice == null) { PlayRandomChime(); return; }
+            try { if (System.IO.File.Exists(voice)) CoreAudio.PlayOneShot(voice, GetVolume(0.5f), "quiz-sfx"); }
+            catch (Exception ex) { Log.Debug("QuizWindow: praise failed: {Error}", ex.Message); }
+        }
+
+        /// <summary>The praise clip for <paramref name="modId"/>, or null for the chime (WPF IsVanillaMod, :1456-1461).
+        /// B35: the mod audio policy decides, so Locked gets the chime like CCP Default and no mod id.</summary>
+        internal static string? PraiseVoice(string? modId) =>
+            !ConditioningControlPanel.Services.ModAudioPolicy.UsesSharedSubAudio(modId)
+                ? null : Platform.SoundPath.Resolve("GOOD GIRL.mp3");
+
+        private static void PlayResultSound() => PlaySound("result.mp3", 1f);
+
+        /// <summary>The four desktop effects an answer can roll (tests pass their own).</summary>
+        internal sealed record QuizEffects(Action Flash, Action Bubble, Action Subliminal, Func<int> MindWipeClips, Action MindWipe,
+                                           Func<bool> Silenced);
+
+        /// <summary>This head's effects, each through the entry point its own feature uses, so every
+        /// guard those already make (Gentle Visuals, the display-change hold, the bubble cap, the
+        /// remote-media consent of the flash sources, a muted endpoint) stays in force.</summary>
+        internal static readonly QuizEffects HeadEffects = new(
+            Flash: () => CoreFlash.ShowProvider?.Invoke(),   // WPF App.Flash.TriggerFlashOnce()
+            Bubble: () =>                                      // WPF App.Bubbles.SpawnOnce()
+            {
+                if (MainShellWindow.Current is { } host) Overlays.BubbleOverlay.SpawnOnce(host);
+            },
+            Subliminal: () =>                                  // WPF App.Subliminal.FlashSubliminal()
+            {
+                if (CoreSubliminal.ShowProvider != null && CoreSubliminal.PickPhrase() is { } phrase)
+                    Overlays.SubliminalWhisperShow.Phrase(phrase, mayRest: false);
+            },
+            MindWipeClips: () => CoreMindWipe.ClipCount,      // WPF App.MindWipe.AudioFileCount
+            MindWipe: CoreMindWipe.TriggerOnce,
+            Silenced: ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced);
+
+        /// <summary>The effect roll's own dice, apart from <see cref="_random"/> so the trick-question
+        /// and surrender rolls a seeded run relies on are not shifted (settable for tests).</summary>
+        internal static Random _effectRandom = new();
+
+        private static void TriggerRandomEffect() => RollRandomEffect(_effectRandom, HeadEffects);
+
+        /// <summary>
+        /// WPF TriggerRandomEffect (QuizWindow.xaml.cs:1160-1186), the same rolls in the same order:
+        /// one of four (a flash burst, two or three bubbles, a subliminal, or nothing), then an
+        /// independent one-in-four Mind Wipe that only plays when clips are loaded, so a quiz roll
+        /// never reaches the no-clips path. Stricter here: nothing rolls inside the quiet a panic
+        /// leaves (PanicAftermath), which WPF does not check.
+        /// </summary>
+        internal static void RollRandomEffect(Random rng, QuizEffects fx)
+        {
+            try
+            {
+                if (fx.Silenced()) return;
+
+                switch (rng.Next(4))
+                {
+                    case 0: // Flash burst from active image set
+                        fx.Flash();
+                        break;
+                    case 1: // Bubble burst (2-3 bubbles)
+                        var bubbleCount = rng.Next(2, 4);
+                        for (int i = 0; i < bubbleCount; i++)
+                            fx.Bubble();
+                        break;
+                    case 2: // Subliminal from active pool
+                        fx.Subliminal();
+                        break;
+                    // case 3: nothing - keeps it unpredictable
+                }
+
+                // Independent mindwipe roll (~25%)
+                if (rng.Next(4) == 0 && fx.MindWipeClips() > 0)
+                    fx.MindWipe();
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("TriggerRandomEffect failed: {Error}", ex.Message);
+            }
+        }
+
+        // ============ QUIZ SERVICE (offline: docs/avalonia-decisions.html 2026-09-29) ============
+
+        private static List<QuizCategoryDefinition> GetAllCategories() => QuizStore.GetAllCategories();
+
+        /// <summary>
+        /// The AI round trip (QuizService.CallAiAsync: proxy or Ollama, SafetyComposer, moderation) is
+        /// not on this head by decision (docs/avalonia-decisions.html 2026-09-29, offline only). WPF with no AI never gets here (the CoreAi gate, or the
+        /// error screen on a null reply); this head serves WPF's "reply unusable" branch instead - a
+        /// QuizStore fallback question (QuizService.cs:116/140/177) and the fallback profile
+        /// (QuizService.cs:223) - which only the fake-AI test reaches while the button stays hidden.
+        /// The bookkeeping (score, question counter) is QuizService's, verbatim.
+        /// </summary>
+        internal Task<QuizQuestion?> StartQuizAsync(QuizCategoryDefinition catDef)
+        {
+            _currentCategoryDefinition = catDef;
+            _currentCategory = catDef.EnumCategory ?? QuizCategory.Sissy;
+            _totalScore = 0;
+            _questionNumber = 1;
+            return Task.FromResult<QuizQuestion?>(QuizStore.GetFallbackQuestion(_currentCategory, 1));
+        }
+
+        internal Task<QuizQuestion?> SubmitAnswerAndGetNextAsync(int answerIndex, int points)
+        {
+            _ = answerIndex;
+            if (_questionNumber >= TotalQuestions) return Task.FromResult<QuizQuestion?>(null);
+            _totalScore += points;
+            _questionNumber++;
+            return Task.FromResult<QuizQuestion?>(QuizStore.GetFallbackQuestion(_currentCategory, _questionNumber));
+        }
+
+        internal Task<QuizResult?> SubmitFinalAnswerAndGetResultAsync(int answerIndex, int points)
+        {
+            _ = answerIndex;
+            _totalScore += points;
+            const int max = TotalQuestions * 4;
+            return Task.FromResult<QuizResult?>(new QuizResult
+            {
+                TotalScore = _totalScore,
+                MaxScore = max,
+                Category = _currentCategory,
+                ProfileText = QuizStore.GetFallbackProfile(_currentCategory, _currentCategoryDefinition, _totalScore, max)
+            });
+        }
+
+        private static QuizQuestion CreateTrickQuestion(int number)
+        {
+            var (question, answer) = TrickQuestions[_random.Next(TrickQuestions.Length)];
+            return new QuizQuestion
+            {
+                Number = number,
+                QuestionText = question,
+                Answers = new[] { answer, answer, answer, answer },
+                Points = new[] { 4, 4, 4, 4 }
+            };
+        }
+
+        // ============ SURRENDER EASTER EGG ============
+
+        private void EnterSurrenderMode()
+        {
+            if (_drone != null) _drone.Volume = 0;
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
+            if (CoreSettings.Current.AudioDuckingEnabled)
+                Volatile.Write(ref _surrenderDuckLease, CoreAudio.AcquireDuck(95, isAlive: () => !_closed && Volatile.Read(ref _surrenderDuckLease) != null));
+
+            // Stop timers
+            _loadingDotsTimer.Stop();
+            _gradientTimer.Stop();
+
+            // Set deep red/black background
+            if (_bgStop0 != null) _bgStop0.Color = Color.FromRgb(0x40, 0x00, 0x00);
+            if (_bgStop1 != null) _bgStop1.Color = Color.FromRgb(0x20, 0x00, 0x00);
+            if (_bgStop2 != null) _bgStop2.Color = Color.FromRgb(0x0A, 0x00, 0x00);
+
+            // Set ominous question text
+            _txtQuestion.Text = Loc.Get("label_do_you_surrender_completely");
+            _txtQuestion.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x20, 0x20));
+
+            // Hide answers B, C, D
+            _answerB.IsVisible = false;
+            _answerC.IsVisible = false;
+            _answerD.IsVisible = false;
+
+            // Restyle answer A as a giant "YES" button
+            if (_answerA.Child is Grid answerAGrid && answerAGrid.Children.Count > 0
+                && answerAGrid.Children[0] is TextBlock letterLabel)
+            {
+                letterLabel.IsVisible = false;
+            }
+            _txtAnswerA.Text = Loc.Get("label_yes");
+            _txtAnswerA.FontSize = 42;
+            _txtAnswerA.FontWeight = FontWeight.ExtraBold;
+            _txtAnswerA.Foreground = Brushes.White;
+            _txtAnswerA.TextAlignment = TextAlignment.Center;
+            _answerA.Background = new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0x00, 0x00));
+            _answerA.BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0x20, 0x20));
+            _answerA.Padding = new Thickness(20, 24, 20, 24);
+
+            // Hide progress dots and score for cleaner look
+            _progressDotsPanel.IsVisible = false;
+            _scoreText.IsVisible = false;
+
+            SetAnswersEnabled(true);
+            ShowPanel(_questionPanel);
+            AnimateQuestionIn();
+        }
+
+        private async Task HandleSurrenderClickAsync()
+        {
+            // Screen shake animation (~300ms)
+            var transform = new TranslateTransform();
+            _questionPanel.RenderTransform = transform;
+            var shake = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(300),
+                FillMode = FillMode.Forward,
+                Children =
+                {
+                    Frame(0.0, (TranslateTransform.XProperty, 0.0)),
+                    Frame(40.0 / 300, (TranslateTransform.XProperty, 8.0)),
+                    Frame(80.0 / 300, (TranslateTransform.XProperty, -8.0)),
+                    Frame(120.0 / 300, (TranslateTransform.XProperty, 6.0)),
+                    Frame(160.0 / 300, (TranslateTransform.XProperty, -6.0)),
+                    Frame(200.0 / 300, (TranslateTransform.XProperty, 4.0)),
+                    Frame(240.0 / 300, (TranslateTransform.XProperty, -4.0)),
+                    Frame(260.0 / 300, (TranslateTransform.XProperty, 2.0)),
+                    Frame(1.0, (TranslateTransform.XProperty, 0.0)),
+                }
+            };
+            _ = shake.RunAsync(_questionPanel);
+            await Task.Delay(300);
+
+            // Create "I KNOW" overlay
+            var overlay = CreateSurrenderOverlay();
+            _rootGrid.Children.Add(overlay);
+
+            // Fade in
+            overlay.Opacity = 0;
+            var fadeIn = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(150),
+                FillMode = FillMode.Forward,
+                Children = { Frame(0.0, (Visual.OpacityProperty, 0.0)), Frame(1.0, (Visual.OpacityProperty, 1.0)) }
+            };
+            _ = fadeIn.RunAsync(overlay);
+            await Task.Delay(1500);
+
+            // Fade out (with timeout safety in case window closes mid-animation)
+            var fadeOut = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(200),
+                FillMode = FillMode.Forward,
+                Children = { Frame(0.0, (Visual.OpacityProperty, 1.0)), Frame(1.0, (Visual.OpacityProperty, 0.0)) }
+            };
+            await Task.WhenAny(fadeOut.RunAsync(overlay), Task.Delay(500));
+
+            try { _rootGrid.Children.Remove(overlay); } catch { }
+
+            // Revert everything and show real question
+            ExitSurrenderMode();
+
+            if (_savedNextQuestion != null)
+            {
+                ShowQuestion(_savedNextQuestion);
+                _savedNextQuestion = null;
+            }
+        }
+
+        private void ExitSurrenderMode()
+        {
+            if (_drone != null) _drone.Volume = GetVolume(0.35f);
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
+
+            // Restart gradient timer (resumes normal palette cycling)
+            _gradientTimer.Start();
+
+            // Restore question text color
+            _txtQuestion.Foreground = Brushes.White;
+
+            // Restore answers B, C, D
+            _answerB.IsVisible = true;
+            _answerC.IsVisible = true;
+            _answerD.IsVisible = true;
+
+            // Restore answer A styling
+            if (_answerA.Child is Grid answerAGrid && answerAGrid.Children.Count > 0
+                && answerAGrid.Children[0] is TextBlock letterLabel)
+            {
+                letterLabel.IsVisible = true;
+            }
+            _txtAnswerA.FontSize = 22;
+            _txtAnswerA.FontWeight = FontWeight.Normal;
+            _txtAnswerA.Foreground = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xE0));
+            _txtAnswerA.TextAlignment = TextAlignment.Left;
+            _answerA.Background = new SolidColorBrush(Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF));
+            _answerA.BorderBrush = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+            _answerA.Padding = new Thickness(20, 16, 20, 16);
+
+            // Restore progress dots and score
+            _progressDotsPanel.IsVisible = true;
+            _scoreText.IsVisible = true;
+
+            // Clear shake transform
+            _questionPanel.RenderTransform = null;
+        }
+
+        private static Grid CreateSurrenderOverlay()
+        {
+            var grid = new Grid
+            {
+                Background = Brushes.Black,
+                IsHitTestVisible = true,
+                ZIndex = 9999
+            };
+            Grid.SetRowSpan(grid, 2);
+
+            var text = new TextBlock
+            {
+                Text = "I KNOW",
+                FontSize = 120,
+                FontWeight = FontWeight.ExtraBold,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            grid.Children.Add(text);
+            return grid;
+        }
+
+        // ============ CLEANUP ============
+
+        /// <summary>
+        /// Force close all quiz windows (used by panic button)
+        /// </summary>
+        public static void ForceCloseAll()
+        {
+            try
+            {
+                foreach (var window in _shown.ToList())
+                {
+                    try { window.Close(); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        private void CleanupAndClose()
+        {
+            Close();
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _closed = true;
+            IsOpen = false;
+            _shown.Remove(this);
+
+            _loadingDotsTimer.Stop();
+            _gradientTimer.Stop();
+            StopDrone();
+
+            // Restore avatar mute state (WPF QuizWindow.xaml.cs:1511-1515).
+            if (!_wasAvatarMuted)
+            {
+                try { AvatarTube.AvatarTubeWindow.Live?.SetMuteAvatar(false); }
+                catch { }
+            }
+
+            // Deliberate divergence from WPF: it ducks to 95 in EnterSurrenderMode and only unducks
+            // in ExitSurrenderMode, so closing the window (Escape) while the surrender screen is up
+            // leaves the whole app ducked with no window left to undo it. This layer is what brings
+            // the duck to this head, so it does not bring that with it. Unduck is generation-scoped,
+            // so a stale generation is a no-op.
+            Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
+
+            base.OnClosed(e);
+        }
+    }
+}

@@ -18,10 +18,10 @@ public class BubbleSkinsWebParityTests
     private static string WebDir()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources", "web")))
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Assets", "web")))
             dir = dir.Parent;
         Assert.NotNull(dir);
-        return Path.Combine(dir!.FullName, "ConditioningControlPanel", "Resources", "web");
+        return Path.Combine(dir!.FullName, "Assets", "web");
     }
 
     private static string Text(params string[] parts) => File.ReadAllText(Path.Combine(new[] { WebDir() }.Concat(parts).ToArray())).Replace("\r\n", "\n");
@@ -67,7 +67,7 @@ public class BubbleSkinsWebParityTests
     public void Init_and_settings_both_carry_the_field()
     {
         var dir = new DirectoryInfo(WebDir()).Parent!.Parent!.FullName;
-        var src = File.ReadAllText(Path.Combine(dir, "Services", "BackRoom", "BackRoomHostService.cs"));
+        var src = File.ReadAllText(Path.Combine(dir, "ConditioningControlPanel", "Services", "BackRoom", "BackRoomHostService.cs"));
         Assert.Equal(2, src.Split("bubbleSkin = BubbleSkinWire()").Length - 1);
     }
 }

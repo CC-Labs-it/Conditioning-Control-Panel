@@ -1,0 +1,866 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Content;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Tabs
+{
+    /// <summary>
+    /// PORTED from ConditioningControlPanel/Views/Tabs/AssetsTabView.xaml.cs and the asset-browser,
+    /// preset and FX halves of MainWindow/MainWindow.Assets.cs + MainWindow.AssetsFx.cs. The WPF
+    /// code-behind forwards every handler to MainWindow; here the tab owns them, and the shell calls
+    /// <see cref="OnTabShown"/> where WPF's ShowTab("assets") ran RefreshAssetTree +
+    /// InitializeAssetPresets (MainWindow.TabNavigation.cs:433-438).
+    ///
+    /// The remote media picker is ported in AssetsTabView.MediaPicker.cs.
+    ///
+    /// ponytail: not on this head yet - pack cards (the section is hidden in WPF too), BtnCreatorDiscord /
+    /// PacksScrollViewer wheel-to-pan. Pack-card hover FX is wired on the existing dormant template.
+    /// </summary>
+    public partial class AssetsTabView : UserControl
+    {
+        // MainWindow.Assets.cs:635 (tree/thumbnail scan) and :1985 (the narrower count lists).
+        internal static readonly string[] MediaExtensions = { ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".avif", ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm" };
+        private static readonly string[] CountImageExtensions = { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
+        private static readonly string[] CountVideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm" };
+
+        private readonly ObservableCollection<AssetTreeItem> _assetTree = new();
+        private readonly List<AssetThumbnailViewModel> _currentFolderFiles = new();
+        private readonly SemaphoreSlim _thumbGate = new(4);
+        private AssetTreeItem? _selectedFolder;
+        private bool _isLoadingPreset;
+        private int _thumbGeneration;
+        private int _mediaLogSeenCount;
+        private CancellationTokenSource? _mediaLogPulse;
+
+        /// <summary>Every thumbnail decode started by the last folder load (tests await it).</summary>
+        internal Task ThumbnailLoads { get; private set; } = Task.CompletedTask;
+        internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadForAssetsAsync;
+        internal bool MediaLogPulsing => _mediaLogPulse is { IsCancellationRequested: false };
+        internal IReadOnlyList<AssetTreeItem> AssetTree => _assetTree;
+        internal IReadOnlyList<AssetThumbnailViewModel> CurrentFolderFiles => _currentFolderFiles;
+
+        // The WPF MessageBox / input-window calls, as seams: (title, prompt, default) -> text or null;
+        // (title, message) -> yes; (title, message) -> shown.
+        internal Func<string, string, string, Task<string?>> AskText;
+        internal Func<string, string, MessageIcon, Task<bool>> Confirm;   // WPF MessageBoxButton.YesNo + its icon
+        internal Func<string, string, MessageIcon, Task<bool>> ConfirmDelete;   // the same, guarded: No is the default
+        internal Func<string, string, MessageIcon, Task> Inform;   // WPF MessageBoxButton.OK + its icon
+
+        public AssetsTabView()
+        {
+            // InitializeComponent, not AvaloniaXamlLoader.Load: Load leaves every generated x:Name
+            // field null (CLAUDE.md trap 7).
+            InitializeComponent();
+            DataContext = new AssetsTabViewModel();
+            InitializeWall();   // AssetsTabView.Wall.cs
+            // WPF MainWindow.Assets.cs:1560-1631: its own small accent window, not the generic InputDialog
+            // (the prompt is that window's fixed English line, so the prompt argument is not shown).
+            AskText = async (title, _, def) =>
+            {
+                var dlg = new AssetPresetNameDialog(title, def);
+                return await dlg.ShowDialogSafe<bool?>(TopLevel.GetTopLevel(this) as Window) == true ? dlg.ResultText : null;
+            };
+            Confirm = (title, msg, icon) => MessageDialog.AskYesNoAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
+            ConfirmDelete = (title, msg, icon) => MessageDialog.AskConsentAsync(TopLevel.GetTopLevel(this) as Window, title, msg, icon);
+            Inform = (title, msg, icon) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
+            IsVisibleChanged(this);
+            InitializePackCardFx();
+            Unloaded += (_, _) => StopPackPreviews();
+            BtnPickAssetsFolder.Click += BtnPickAssetsFolder_Click;
+            InitializeRemoteMediaPicker();   // AssetsTabView.MediaPicker.cs; re-syncs on every show
+        }
+
+        private static void IsVisibleChanged(AssetsTabView view)
+            => view.PropertyChanged += (_, e) =>
+            {
+                // MainWindow.AssetsFx.cs:OnAssetsTabVisibilityChanged: hidden stops the motion.
+                if (e.Property == IsVisibleProperty && !view.IsVisible)
+                {
+                    view.StopMediaLogPulse(resetOpacity: true);
+                    view.DetachPackCardSheen();
+                    view.StopPackPreviewRotation();
+                }
+                if (e.Property == IsVisibleProperty && view.IsVisible) { view.PaintAssetsFolder(); view.ResumePackPreviewRotationIfLoaded(); }
+            };
+
+        // ---- LIBRARY > FOLDERS (WPF AssetsTabView.xaml.cs:25-68, nav rework 7e50c9381) ----------
+
+        internal bool IsFoldersZoneFocused { get; private set; }
+
+        /// <summary>Visually distinguishes Library > Folders from Library > Assets on the shared page.</summary>
+        internal void SetZoneFocus(string? zone)
+        {
+            bool focused = string.Equals((zone ?? "").Trim(), "folders", StringComparison.OrdinalIgnoreCase);
+            IsFoldersZoneFocused = focused;
+            ZoneFolders.Classes.Set("folders-focused", focused);
+            AssetBrowserSection.Classes.Set("folders-focused", focused);
+        }
+
+        /// <summary>"folders": paints the current folder, highlights the folders chip and browser section,
+        /// brings them into view after layout, focuses the first folder card, and glows the chip and preset picker
+        /// once (NavGlow gates motion). "assets" clears the folders highlight.</summary>
+        internal void ScrollToZone(string zone)
+        {
+            var trimmed = (zone ?? "").Trim();
+            if (string.Equals(trimmed, "assets", StringComparison.OrdinalIgnoreCase))
+            {
+                SetZoneFocus(null);
+                return;
+            }
+            if (!string.Equals(trimmed, "folders", StringComparison.OrdinalIgnoreCase)) return;
+            SetZoneFocus("folders");
+            PaintAssetsFolder();
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    TopLevel.GetTopLevel(this)?.UpdateLayout();
+                    AssetBrowserSection.BringIntoView();
+                    ZoneFolders.BringIntoView();
+                    var sage = Views.Controls.NavStripRules.Accent(Services.UI.NavSections.Library);
+                    NavGlow.Once(ZoneFolders, sage, why: "library.folders");
+                    NavGlow.Once(CmbAssetPresets, sage, why: "library.presets");
+                    FolderWall.FocusItem(0);
+                }
+                catch (Exception ex) { Log.Debug("Assets ScrollToZone: {E}", ex.Message); }
+            }, DispatcherPriority.Loaded);
+        }
+
+        /// <summary>The folder the app reads today, as one line; the full path is the tooltip.</summary>
+        internal void PaintAssetsFolder()
+        {
+            var path = CorePaths.EffectiveAssets ?? "";
+            TxtAssetsFolderPath.Text = path;
+            ToolTip.SetTip(TxtAssetsFolderPath, string.IsNullOrEmpty(path) ? null : path);
+        }
+
+        private async void BtnPickAssetsFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            BtnPickAssetsFolder.IsEnabled = false;
+            try
+            {
+                if (TopLevel.GetTopLevel(this) is Windows.MainShellWindow mw) await mw.RequestPickAssetsFolder();
+                PaintAssetsFolder();
+            }
+            catch (Exception ex) { Log.Debug("BtnPickAssetsFolder: {E}", ex.Message); }
+            finally { BtnPickAssetsFolder.IsEnabled = true; }
+        }
+
+        /// <summary>WPF ShowTab("assets"): RefreshAssetTree, InitializeAssetPresets, then the
+        /// AssetsFx entrance (the Media Log pulse when entries arrived since it was last opened).</summary>
+        internal void OnTabShown()
+        {
+            RefreshAssetTree();
+            InitializeAssetPresets();
+            PulseMediaLogIfUnseen();
+        }
+
+        private static AppSettings S => CoreSettings.Current;
+        private static string Rel(string file) => Path.GetRelativePath(CorePaths.EffectiveAssets, file).Replace('\\', '/');
+        private static bool IsMedia(string f) => MediaExtensions.Contains(Path.GetExtension(f).ToLowerInvariant());
+
+        private static List<string> MediaFiles(string dir)
+        {
+            try { return Directory.GetFiles(dir).Where(IsMedia).ToList(); }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or IOException) { return new List<string>(); }
+        }
+
+        // ---- Tree (MainWindow.Assets.cs:461-772) -------------------------------------------
+
+        internal void RefreshAssetTree()
+        {
+            // :467 one-time heal for extensionless media; the tree it just built predates the renames.
+            AssetExtensionRepair.RunOnceInBackground(_ => Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    // WPF MainWindow.Assets.cs:477: a tab torn down before the repair finished is left alone.
+                    if (!IsLoaded || VisualRoot == null) return;
+                    // WPF reloaded Flash/Video/BubbleCount here: the dealt queues predate the renames.
+                    InvalidateAssetPoolsAfterSelectionChange();
+                    RefreshAssetTree();
+                }
+                catch (Exception ex) { Log.Warning("AssetExtensionRepair: post-repair refresh failed: {Error}", ex.Message); }
+            }));
+
+            // WPF keeps the open folder across a rescan/preset switch; re-find it in the new tree.
+            var openFolder = _selectedFolder;
+            var openPath = openFolder?.FullPath;
+            _assetTree.Clear();
+            var assetsPath = CorePaths.EffectiveAssets;
+            // Files added to an unticked folder since it was unticked stay unticked (#1231).
+            if (AssetFolderExclusion.ExpandFromDisk(S, assetsPath) > 0) InvalidateAssetPoolsAfterSelectionChange();
+
+            foreach (var name in new[] { "images", "videos" })
+            {
+                var dir = Path.Combine(assetsPath, name);
+                if (!Directory.Exists(dir)) continue;
+                var node = BuildFolderTree(dir, name);
+                node.IsExpanded = true;
+                _assetTree.Add(node);
+            }
+            AddContentPacksNode();
+            UpdateAssetCounts();
+            AssetTreeItem? reopen = null;
+            if (openFolder is { IsPackFolder: true })
+                reopen = Everything(_assetTree).FirstOrDefault(n => n.IsPackFolder && KeyOf(n) == KeyOf(openFolder));
+            else if (!string.IsNullOrEmpty(openPath)) reopen = Find(_assetTree, openPath);
+            if (reopen != null) SelectFolder(reopen);
+            else GoHome();
+        }
+
+        private static AssetTreeItem? Find(IEnumerable<AssetTreeItem> nodes, string path)
+        {
+            foreach (var n in nodes)
+            {
+                if (string.Equals(n.FullPath, path, StringComparison.Ordinal)) return n;
+                if (Find(n.Children, path) is { } hit) return hit;
+            }
+            return null;
+        }
+
+        private static AssetTreeItem BuildFolderTree(string path, string name)
+        {
+            var node = new AssetTreeItem { Name = name, FullPath = path, IsChecked = true };
+            var files = MediaFiles(path);
+            node.FileCount = files.Count;
+            node.CheckedFileCount = files.Count(f => !S.DisabledAssetPaths.Contains(Rel(f)));
+            string[] subDirs;
+            try { subDirs = Directory.GetDirectories(path); }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or IOException) { subDirs = Array.Empty<string>(); }
+            // Windows lists folders by name; Linux gives them in the disk's own order.
+            Array.Sort(subDirs, StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in subDirs)
+            {
+                var child = BuildFolderTree(dir, Path.GetFileName(dir));
+                child.Parent = node;
+                node.Children.Add(child);
+            }
+            node.UpdateCheckState();
+            return node;
+        }
+
+        /// <summary>Shows a folder: its folders as cards, then its own pictures and videos.</summary>
+        internal void SelectFolder(AssetTreeItem folder)
+        {
+            _selectedFolder = folder;
+            ClearFiles();
+            ShowEmpty(null);
+            if (!TrySelectPackFolder(folder) && !string.IsNullOrEmpty(folder.FullPath)) LoadFolderThumbnails(folder.FullPath);
+            RecalculateFolderCheckState(folder);
+            if (folder.Children.Count > 0) ShowEmpty(null);   // its folders are there to see
+            ShowPlace();
+        }
+
+        private static void RecalculateFolderCheckState(AssetTreeItem folder)
+        {
+            if (IsPackLeaf(folder))
+            {
+                var files = ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>();
+                folder.CheckedFileCount = files.Count(f => !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, f)));
+            }
+            else if (!string.IsNullOrEmpty(folder.FullPath) && Directory.Exists(folder.FullPath))
+                folder.CheckedFileCount = MediaFiles(folder.FullPath).Count(f => !S.DisabledAssetPaths.Contains(Rel(f)));
+            foreach (var child in folder.Children) RecalculateFolderCheckState(child);
+            folder.UpdateCheckState();
+        }
+
+        private void ShowEmpty(string? key)
+        {
+            TxtThumbnailsEmpty.IsVisible = key != null;
+            if (key != null) TxtThumbnailsEmpty.Text = Loc.Get(key);
+        }
+
+        private void LoadFolderThumbnails(string folderPath)
+        {
+            if (!Directory.Exists(folderPath)) { ShowEmpty("label_folder_does_not_exist"); return; }
+            var files = MediaFiles(folderPath).OrderBy(Path.GetFileName).ToList();
+            if (files.Count == 0) { ShowEmpty("label_no_media_files_in_this_folder"); return; }
+            ShowFiles(files.Select(file =>
+            {
+                var rel = Rel(file);
+                return new AssetThumbnailViewModel(file, rel) { IsChecked = !S.DisabledAssetPaths.Contains(rel) };
+            }));
+        }
+
+        // ---- Checks (MainWindow.Assets.cs:1018-1404) ---------------------------------------
+
+        /// <summary>A folder's switch: the files in it and in every folder inside it, and whether files added later follow.
+        /// Click, not IsCheckedChanged, calls it (AssetsTabView.Wall.cs): only a member's own toggle writes the disabled
+        /// set, never a repaint (WPF's re-entrancy flag).</summary>
+        internal void SetFolderEnabled(AssetTreeItem folder, bool enabled) => SetFoldersEnabled(new[] { folder }, enabled);
+
+        private void SetFoldersEnabled(IEnumerable<AssetTreeItem> folders, bool enabled)
+        {
+            foreach (var folder in folders)
+            {
+                UpdateFolderFilesCheckState(folder, enabled);
+                MarkFolderExclusion(folder, enabled);
+                folder.SetCheckedRecursive(enabled);
+                folder.Parent?.UpdateCheckStateFromChildren();
+            }
+            RefreshThumbnailCheckboxes();
+            UpdateAssetCounts();
+            RepaintCards();
+            InvalidateAssetPoolsAfterSelectionChange();
+        }
+
+        private static void MarkFolderExclusion(AssetTreeItem folder, bool isChecked)
+        {
+            if (folder.IsPackFolder || string.IsNullOrEmpty(folder.FullPath)) return;
+            AssetFolderExclusion.MarkFolder(S.DisabledAssetFolders, Path.GetRelativePath(CorePaths.EffectiveAssets, folder.FullPath), isChecked);
+        }
+
+        private static void UpdateFolderFilesCheckState(AssetTreeItem folder, bool isChecked)
+        {
+            if (IsPackLeaf(folder))
+                foreach (var file in ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>())
+                {
+                    var key = ContentPackStore.SelectionKey(folder.PackId!, file);
+                    if (isChecked) S.DisabledAssetPaths.Remove(key);
+                    else S.DisabledAssetPaths.Add(key);
+                }
+            else if (Directory.Exists(folder.FullPath))
+                foreach (var file in MediaFiles(folder.FullPath))
+                {
+                    if (isChecked) S.DisabledAssetPaths.Remove(Rel(file));
+                    else S.DisabledAssetPaths.Add(Rel(file));
+                }
+            foreach (var child in folder.Children) UpdateFolderFilesCheckState(child, isChecked);
+        }
+
+        private void RefreshThumbnailCheckboxes()
+        {
+            foreach (var item in _currentFolderFiles) item.IsChecked = !S.DisabledAssetPaths.Contains(item.RelativePath);
+        }
+
+        private void ThumbnailCheckBox_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is Control { DataContext: AssetThumbnailViewModel file }) UpdateFileCheckState(file);
+        }
+
+        /// <summary>WPF ThumbnailItem_Click: double-click previews, single click toggles.</summary>
+        private void ThumbnailItem_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (sender is not Control { DataContext: AssetThumbnailViewModel file } c) return;
+            if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2) { ToggleFile(file); OpenAssetPreview(file); e.Handled = true; return; }   // the first press had switched it
+            ToggleFile(file);
+        }
+
+        internal void ToggleFile(AssetThumbnailViewModel file)
+        {
+            file.IsChecked = !file.IsChecked;
+            UpdateFileCheckState(file);
+        }
+
+        internal void UpdateFileCheckState(AssetThumbnailViewModel file)
+        {
+            if (file.IsChecked)
+            {
+                S.DisabledAssetPaths.Remove(file.RelativePath);
+                if (file.PackFile == null) AssetFolderExclusion.FileEnabled(S.DisabledAssetFolders, file.RelativePath);
+            }
+            else S.DisabledAssetPaths.Add(file.RelativePath);
+            InvalidateAssetPoolsAfterSelectionChange();
+            if (_selectedFolder != null)
+            {
+                _selectedFolder.CheckedFileCount = _currentFolderFiles.Count(f => f.IsChecked);
+                _selectedFolder.UpdateCheckState();
+            }
+            UpdateAssetCounts();
+            RepaintCards();
+        }
+
+        private void ThumbnailItem_Preview_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is Control { DataContext: AssetThumbnailViewModel file }) OpenAssetPreview(file);
+        }
+
+        private void ThumbnailItem_OpenInExplorer_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is Control { DataContext: AssetThumbnailViewModel file } && file.PackFile == null)
+                Platform.ExternalOpener.Reveal(file.FullPath);
+        }
+
+        internal Func<Windows.MiniPlayerWindow> CreateAssetPreview = () => new();
+
+        internal void OpenAssetPreview(AssetThumbnailViewModel file)
+        {
+            string? extracted = null;
+            Windows.MiniPlayerWindow? win = null;
+            try
+            {
+                var path = file.PackFile == null ? file.FullPath : file.PackStore?.GetPackFileTempPath(file.PackId!, file.PackFile);
+                extracted = file.PackFile != null ? path : null;
+                if (!File.Exists(path)) { Log.Warning("File not found for preview: {File}", path); return; }
+                win = CreateAssetPreview();
+                if (file.PackFile != null) win.Closed += (_, _) => file.PackStore?.DeleteTempFile(path!);
+                win.LoadFile(path!);
+                if (TopLevel.GetTopLevel(this) is Window owner)
+                {
+                    // WPF previewWindow.Closed: re-activate the main window, but only while our process
+                    // still owns the foreground (never steal it back from another app).
+                    var inFront = false;
+                    win.Closing += (_, _) => inFront = AppInFront();
+                    win.Closed += (_, _) => { if (inFront) owner.Activate(); };
+                    win.Show(owner);
+                }
+                else win.Show();
+                LastPreview = win;
+                extracted = null; // Closed owns the temporary file after the window is shown.
+            }
+            catch (Exception ex)
+            {
+                win?.Close();
+                Log.Error(ex, "Failed to open asset preview for {File}", file.Name);
+            }
+            finally { if (extracted != null) file.PackStore?.DeleteTempFile(extracted); }
+        }
+
+        /// <summary>The last preview opened (tests drive it).</summary>
+        internal Windows.MiniPlayerWindow? LastPreview { get; private set; }
+
+        /// <summary>WPF GetForegroundWindow + GetWindowThreadProcessId == our pid. Read as the preview closes
+        /// (ponytail: WPF reads it after Closed; at Closing the foreground is the same window or another
+        /// app's). Off Windows there is no portable foreground query: one of our windows being active
+        /// is the same answer. No foreground window at all counts as ours, as in WPF. Tests swap it.</summary>
+        internal static Func<bool> AppInFront = () => OperatingSystem.IsWindows()
+            ? Platform.EscapeClaim.CcpInFront(noForegroundCounts: true)
+            : Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d && d.Windows.Any(w => w.IsActive);
+
+        /// <summary>WPF InvalidateAssetPoolsAfterSelectionChange (MainWindow.Assets.cs:1318, #130). Flash
+        /// lists the disk per burst here (FlashOverlay.LoadPictures), so it has no cache to drop; the
+        /// mandatory-video and bubble-count schedulers deal from a queue refilled only when empty, so
+        /// it is dropped or an unticked clip keeps playing. DisabledAssetPaths is mutated in place, so
+        /// nothing autosaves: the explicit (debounced) save keeps the toggle across a restart.</summary>
+        internal static void InvalidateAssetPoolsAfterSelectionChange()
+        {
+            Overlays.FlashOverlay.ReloadAssets();
+            Overlays.MandatoryVideoOverlay.Instance.Scheduler.ReloadAssets();
+            Windows.BubbleCountHost.Instance.Scheduler.ReloadAssets();
+            CoreSettings.Save();
+        }
+
+        // All on, All off: the open folder only. For the whole library one press would wipe every tick made by hand, so
+        // both are away at home (ShowPlace); there each folder has its own switch.
+        private void BtnSelectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), true);
+
+        private void BtnDeselectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), false);
+
+        private IEnumerable<AssetTreeItem> Here() => _selectedFolder != null ? new[] { _selectedFolder } : Array.Empty<AssetTreeItem>();
+
+        /// <summary>WPF MainWindow.UiUpdates.cs:2391-2400: rescan every asset consumer so newly
+        /// added/removed files are picked up without a restart, then rebuild the tree and confirm.</summary>
+        private async void BtnRefreshAssets_Click(object? sender, RoutedEventArgs e)
+        {
+            Overlays.FlashOverlay.ReloadAssets();
+            Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
+            Windows.BubbleCountHost.Instance.Scheduler.RefreshVideosPath();
+            RefreshAssetTree();
+            await Inform(Loc.Get("title_success"), Loc.Get("msg_assets_refreshed"), MessageIcon.None);
+        }
+
+        private async void BtnGetPacks_Click(object? sender, RoutedEventArgs e)
+            => await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), DiscordLinks.PackCatalogue);
+
+        private (int Images, int Videos) _activeNow;
+
+        private void UpdateAssetCounts()
+        {
+            var (images, videos) = _activeNow = ActiveCounts(_assetTree);
+            TxtAssetCounts.Text = Loc.GetF("label_0_images_1_videos_active", images, videos);
+            PaintSourceLines();
+        }
+
+        /// <summary>CountAssetsRecursive's active half (MainWindow.Assets.cs:1983).</summary>
+        internal static (int Images, int Videos) ActiveCounts(IEnumerable<AssetTreeItem> items, bool all = false)
+        {
+            int images = 0, videos = 0;
+            foreach (var folder in items)
+            {
+                if (IsPackLeaf(folder))
+                {
+                    var files = ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>();
+                    var count = files.Count(f => all || !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, f)));
+                    if (folder.PackFileType == ContentPackStore.ImageType) images += count;
+                    else videos += count;
+                }
+                else if (Directory.Exists(folder.FullPath))
+                {
+                    string[] files;
+                    try { files = Directory.GetFiles(folder.FullPath); } catch { files = Array.Empty<string>(); }
+                    foreach (var file in files)
+                    {
+                        if (!all && S.DisabledAssetPaths.Contains(Rel(file))) continue;
+                        var ext = Path.GetExtension(file).ToLowerInvariant();
+                        if (CountImageExtensions.Contains(ext)) images++;
+                        if (CountVideoExtensions.Contains(ext)) videos++;
+                    }
+                }
+                var (ci, cv) = ActiveCounts(folder.Children, all);
+                images += ci; videos += cv;
+            }
+            return (images, videos);
+        }
+
+        // ---- Presets (MainWindow.Assets.cs:1406-1817) ---------------------------------------
+
+        internal void InitializeAssetPresets()
+        {
+            var presets = S.AssetPresets;
+            if (!presets.Any(p => p.IsDefault)) presets.Insert(0, AssetPreset.CreateDefault());
+            if (presets.FirstOrDefault(p => p.IsDefault) is { } def)
+                (def.EnabledImageCount, def.EnabledVideoCount) = ActiveCounts(_assetTree, all: true);
+            RefreshAssetPresetsComboBox();
+            UpdatePresetCountsFromCurrentState();
+            // WPF MainWindow.Assets.cs:1438: the media-source picker re-syncs on every visit here.
+            InitializeRemoteMediaPicker();
+        }
+
+        private static void UpdatePresetCountsFromCurrentState()
+        {
+            var basePath = CorePaths.EffectiveAssets;
+            foreach (var preset in S.AssetPresets.Where(p => !p.IsDefault))
+            {
+                AssetFolderExclusion.ExpandFromDisk(preset.DisabledAssetPaths, preset.DisabledAssetFolders, basePath);
+                int Count(string sub, string[] exts)
+                {
+                    var dir = Path.Combine(basePath, sub);
+                    if (!Directory.Exists(dir)) return 0;
+                    try
+                    {
+                        return Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count(f =>
+                            exts.Contains(Path.GetExtension(f).ToLowerInvariant())
+                            && preset.DisabledAssetPaths?.Contains(Rel(f)) != true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+                }
+                var images = Count("images", CountImageExtensions);
+                var videos = Count("videos", CountVideoExtensions);
+                if (ContentPackStore.Current is { } store)
+                    foreach (var id in store.GetActivePackIds())
+                        foreach (var file in store.GetPackFiles(id))
+                        {
+                            if (preset.DisabledAssetPaths?.Contains(ContentPackStore.SelectionKey(id, file)) == true) continue;
+                            if (file.FileType == ContentPackStore.ImageType) images++;
+                            else if (file.FileType == ContentPackStore.VideoType) videos++;
+                        }
+                if (preset.EnabledImageCount != images) preset.EnabledImageCount = images;
+                if (preset.EnabledVideoCount != videos) preset.EnabledVideoCount = videos;
+            }
+        }
+
+        internal void RefreshAssetPresetsComboBox()
+        {
+            _isLoadingPreset = true;
+            try
+            {
+                CmbAssetPresets.ItemsSource = null;
+                CmbAssetPresets.ItemsSource = S.AssetPresets;
+                CmbAssetPresets.SelectedItem = AssetPresetService.Find(S.AssetPresets, S.CurrentAssetPresetId)
+                    ?? S.AssetPresets.FirstOrDefault(p => p.IsDefault);
+            }
+            finally { _isLoadingPreset = false; }
+        }
+
+        private void CmbAssetPresets_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingPreset || CmbAssetPresets.SelectedItem is not AssetPreset preset) return;
+            ApplyAssetPresetAndRepaint(preset.Id);
+        }
+
+        internal void ApplyAssetPresetAndRepaint(string presetId)
+        {
+            var preset = AssetPresetService.Apply(S, presetId);
+            if (preset == null) return;
+            RefreshAssetTree();
+            RefreshThumbnailCheckboxes();
+            // WPF MainWindow.Assets.cs:1592: a preset can carry its own niches and media source (#1142).
+            RefreshRemoteMediaPicker();
+            InvalidateAssetPoolsAfterSelectionChange();
+            // WPF MainWindow.Assets.cs:1597: the Goon Game transfer cache re-plans against the new pool.
+            try { ConditioningControlPanel.Services.Transfer.TransferCompressionService.Instance.OnPresetChanged(preset.Id); }
+            catch (Exception ex) { Log.Debug("Transfer cache preset hook: {E}", ex.Message); }
+            Log.Information("Loaded asset preset: {Name}", preset.Name);
+        }
+
+        internal async Task SaveAssetPresetAsync()
+        {
+            var (images, videos) = ActiveCounts(_assetTree);
+            var name = await AskText(Loc.Get("title_save_asset_preset"), AssetPresetNameDialog.Prompt,
+                Loc.GetF("label_asset_preset_default_0", S.AssetPresets.Count));
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var disabled = S.DisabledAssetPaths.Count;
+            var preset = AssetPreset.FromCurrentSettings(name.Trim(), images, videos);
+            S.AssetPresets.Add(preset);
+            S.CurrentAssetPresetId = preset.Id;
+            CoreSettings.Save();
+            RefreshAssetPresetsComboBox();
+            InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
+            await Inform(Loc.Get("title_preset_saved"), Loc.GetF("msg_asset_preset_saved_0", preset.Name, images, videos, disabled), MessageIcon.Information);
+        }
+
+        internal async Task UpdateAssetPresetAsync()
+        {
+            if (CmbAssetPresets.SelectedItem is not AssetPreset preset)
+            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_update"), MessageIcon.Warning); return; }
+            if (preset.IsDefault)
+            { await Inform(Loc.Get("title_cannot_update_default"), Loc.Get("msg_cannot_update_the_default_all_assets_preset_n"), MessageIcon.Warning); return; }
+            if (!await Confirm(Loc.Get("title_update_preset"), Loc.GetF("msg_update_asset_preset_confirm_0", preset.Name), MessageIcon.Question)) return;
+            var (images, videos) = ActiveCounts(_assetTree);
+            var disabled = S.DisabledAssetPaths.Count;
+            preset.UpdateFromCurrentSettings(images, videos);
+            CoreSettings.Save();
+            RefreshAssetPresetsComboBox();
+            InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
+            await Inform(Loc.Get("title_preset_updated"), Loc.GetF("msg_asset_preset_updated_0", preset.Name, images, videos, disabled), MessageIcon.Information);
+        }
+
+        internal async Task DeleteAssetPresetAsync()
+        {
+            if (CmbAssetPresets.SelectedItem is not AssetPreset preset)
+            { await Inform(Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"), MessageIcon.Warning); return; }
+            if (preset.IsDefault)
+            { await Inform(Loc.Get("title_cannot_delete_default"), Loc.Get("msg_cannot_delete_the_default_all_assets_preset"), MessageIcon.Warning); return; }
+            if (!await ConfirmDelete(Loc.Get("title_delete_preset"), Loc.GetF("msg_delete_preset_confirm_0", preset.Name), MessageIcon.Warning)) return;
+            S.AssetPresets.Remove(preset);
+            S.CurrentAssetPresetId = S.AssetPresets.FirstOrDefault(p => p.IsDefault)?.Id;
+            CoreSettings.Save();
+            RefreshAssetPresetsComboBox();
+        }
+
+        private async void BtnSaveAssetPreset_Click(object? sender, RoutedEventArgs e) => await SaveAssetPresetAsync();
+        private async void BtnUpdateAssetPreset_Click(object? sender, RoutedEventArgs e) => await UpdateAssetPresetAsync();
+        private async void BtnDeleteAssetPreset_Click(object? sender, RoutedEventArgs e) => await DeleteAssetPresetAsync();
+
+        // ---- FX (MainWindow.AssetsFx.cs) -----------------------------------------------------
+
+        /// <summary>AssetsFx PulseMediaLogIfUnseen: three 0.45 s dips to 0.45 opacity and back,
+        /// only when the log grew since it was last opened. Finite; stopped on hide or click.</summary>
+        private void PulseMediaLogIfUnseen()
+        {
+            if ((App.MediaHistory?.Count ?? 0) <= _mediaLogSeenCount || !MotionAllowed() || MediaLogPulsing) return;
+            var cts = new CancellationTokenSource();
+            _mediaLogPulse = cts;
+            _ = MediaLogPulseAnimation().RunAsync(BtnMediaLog, cts.Token).ContinueWith(_ =>
+            {
+                if (ReferenceEquals(_mediaLogPulse, cts)) _mediaLogPulse = null;
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        /// <summary>WPF MainWindow.AssetsFx.cs:198-203: 1.0 to 0.45 over 0.45 s with a sine ease-in-out, auto-reversed,
+        /// three beats, so each half of a dip is eased on its own (six alternating 0.45 s runs).</summary>
+        internal static Animation MediaLogPulseAnimation() => new()
+        {
+            Duration = TimeSpan.FromSeconds(0.45),
+            IterationCount = new IterationCount(6),
+            PlaybackDirection = PlaybackDirection.Alternate,
+            Easing = new SineEaseInOut(),
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1.0) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.45) } },
+            },
+        };
+
+        private void StopMediaLogPulse(bool resetOpacity)
+        {
+            _mediaLogPulse?.Cancel();
+            _mediaLogPulse = null;
+            if (resetOpacity) BtnMediaLog.Opacity = 1.0;
+        }
+
+        /// <summary>
+        /// The Media Log. The one WPF handler in this file that is not a forward - it builds the
+        /// window itself - and the window is ported. Non-modal and owned, exactly as on WPF; an
+        /// owner is only set when there is a real TopLevel, because the render harness hosts this
+        /// view without a Window.
+        /// </summary>
+        private void BtnMediaLog_Click(object? sender, RoutedEventArgs e) => OpenMediaLog();
+
+        internal void OpenMediaLog()
+        {
+            try
+            {
+                // AssetsFx MediaLogButton_Clicked: opening the log marks it seen and ends the pulse.
+                _mediaLogSeenCount = App.MediaHistory?.Count ?? 0;
+                StopMediaLogPulse(resetOpacity: true);
+                var win = new Views.Windows.MediaHistoryWindow();
+                if (TopLevel.GetTopLevel(this) is Window owner) win.Show(owner);
+                else win.Show();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to open Media Log window");
+            }
+        }
+
+        /// <summary>
+        /// Opens the assets folder. WPF's MainWindow.Assets.cs:41 creates images/ and videos/ under
+        /// App.EffectiveAssetsPath and hands the path to explorer.exe; CorePaths.EffectiveAssets is
+        /// that path on this head and the Launcher is the portable shell open.
+        ///
+        /// <para>The "open_assets" bark fires first, exactly where WPF fires it, through
+        /// <see cref="CoreBark"/>, which Platform/BarkHead.cs seeds on this head (CoreBark.UiAction).</para>
+        /// </summary>
+        private async void BtnOpenAssetsFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                CoreBark.NotifyUiAction("open_assets");
+                var assets = CorePaths.EffectiveAssets;
+                Directory.CreateDirectory(Path.Combine(assets, "images"));
+                Directory.CreateDirectory(Path.Combine(assets, "videos"));
+                await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), assets);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to open the assets folder");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The hidden packs strip's placeholder cards (no pack cards are built from the seeded ContentPackService; the
+    /// section is IsVisible="False" in WPF too). The asset browser and presets are filled from
+    /// code-behind, not from here.
+    /// </summary>
+    public sealed class AssetsTabViewModel
+    {
+        public IReadOnlyList<PackCardViewModel> Packs { get; } = new[]
+        {
+            new PackCardViewModel { Name = "Starter Pack", Description = "A small first-run set: soft imagery and two short loops.", SizeDisplay = "42 MB", ImageCount = 120, VideoCount = 4, IsDownloaded = true },
+            new PackCardViewModel { Name = "Deep Focus", Description = "Slow spirals and long-form video for extended sessions.", SizeDisplay = "310 MB", ImageCount = 640, VideoCount = 22 },
+            new PackCardViewModel { Name = "Community Mix", Description = "Hosted off-site; download it yourself and drop it in.", SizeDisplay = "1.2 GB", ImageCount = 2100, VideoCount = 90, IsExternal = true },
+        };
+    }
+
+    /// <summary>One card in the (hidden) content-packs strip.</summary>
+    public sealed class PackCardViewModel : INotifyPropertyChanged
+    {
+        private bool _isDownloaded, _isDownloading;
+        private IImage? _previewImage;
+        private IReadOnlyList<IImage> _previewImages = Array.Empty<IImage>();
+        private int _currentPreviewIndex;
+
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string SizeDisplay { get; set; } = "";
+        public int ImageCount { get; set; }
+        public int VideoCount { get; set; }
+        public bool IsDownloaded { get => _isDownloaded; set { if (_isDownloaded == value) return; _isDownloaded = value; Raise(nameof(IsDownloaded)); Raise(nameof(ShowExternalButtons)); Raise(nameof(DownloadButtonText)); } }
+        public bool IsExternal { get; set; }
+        public bool IsDownloading { get => _isDownloading; set { if (_isDownloading == value) return; _isDownloading = value; Raise(nameof(IsDownloading)); Raise(nameof(IsNotDownloading)); } }
+        public double DownloadProgress { get; set; }
+        public List<string> PreviewUrls { get; set; } = new();
+
+        /// <summary>WPF used a MultiBinding with StringFormat "{0} images, {1} videos"; Avalonia has
+        /// no MultiBinding StringFormat, and the string was hardcoded English there too.</summary>
+        public string CountsDisplay => $"{ImageCount} images, {VideoCount} videos";
+
+        public bool ShowExternalButtons => IsExternal && !IsDownloaded;
+        public bool IsNotDownloading => !IsDownloading;
+        public string DownloadButtonText => IsDownloaded ? "Uninstall" : "Install";
+        public string ActivateButtonText => "Deactivate";
+
+        // WPF Models/ContentPack.cs:19-56: dynamic previews override static fallback.
+        public IImage? PreviewImage { get => _previewImage; set { if (ReferenceEquals(_previewImage, value)) return; _previewImage = value; Raise(nameof(PreviewImage)); Raise(nameof(HasAnyPreview)); } }
+        public IReadOnlyList<IImage> PreviewImages { get => _previewImages; set { _previewImages = value ?? Array.Empty<IImage>(); _currentPreviewIndex = 0; Raise(nameof(PreviewImages)); Raise(nameof(CurrentPreviewIndex)); Raise(nameof(CurrentPreviewImage)); Raise(nameof(HasPreviewImages)); Raise(nameof(HasAnyPreview)); } }
+        public int CurrentPreviewIndex { get => _currentPreviewIndex; set { if (_currentPreviewIndex == value) return; _currentPreviewIndex = value; Raise(nameof(CurrentPreviewIndex)); Raise(nameof(CurrentPreviewImage)); } }
+        public IImage? CurrentPreviewImage => _previewImages.Count > 0 && _currentPreviewIndex >= 0 && _currentPreviewIndex < _previewImages.Count ? _previewImages[_currentPreviewIndex] : null;
+        public bool HasPreviewImages => _previewImages.Count > 0;
+        public bool HasAnyPreview => _previewImages.Count > 0 || _previewImage != null;
+        public void AdvancePreviewImage() { if (_previewImages.Count > 0) CurrentPreviewIndex = (_currentPreviewIndex + 1) % _previewImages.Count; }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    /// <summary>One tile in the thumbnail grid (WPF Models/AssetFileItem, with an Avalonia bitmap).</summary>
+    public sealed class AssetThumbnailViewModel : INotifyPropertyChanged
+    {
+        internal static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv" };
+        private bool _isChecked;
+        private bool _isLoadingThumbnail;
+        private IImage? _thumbnail;
+
+        public AssetThumbnailViewModel(string fullPath, string relativePath)
+        {
+            FullPath = fullPath;
+            RelativePath = relativePath;
+            Name = Path.GetFileName(fullPath);
+            IsVideo = VideoExtensions.Contains(Path.GetExtension(fullPath).ToLowerInvariant());
+        }
+
+        public AssetThumbnailViewModel(ContentPackStore store, string packId, PackFileEntry file)
+        {
+            FullPath = "";
+            RelativePath = ContentPackStore.SelectionKey(packId, file);
+            Name = file.OriginalName;
+            IsVideo = file.FileType == ContentPackStore.VideoType;
+            PackStore = store;
+            PackId = packId;
+            PackFile = file;
+        }
+
+        internal ContentPackStore? PackStore { get; }
+        internal string? PackId { get; }
+        internal PackFileEntry? PackFile { get; }
+        public string FullPath { get; }
+        public string RelativePath { get; }
+        public string Name { get; }
+        public bool IsVideo { get; }
+        public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
+        public bool IsLoadingThumbnail { get => _isLoadingThumbnail; set => Set(ref _isLoadingThumbnail, value); }
+        public IImage? Thumbnail { get => _thumbnail; set => Set(ref _thumbnail, value); }
+
+        /// <summary>Near the window, or among the first of an opened folder. Read by the loaders off the UI thread.</summary>
+        internal bool Wanted { get => Volatile.Read(ref _wanted); set => Volatile.Write(ref _wanted, value); }
+        private bool _wanted;
+        /// <summary>The file gave no picture: its tile keeps the placeholder.</summary>
+        internal bool Failed { get; set; }
+
+        /// <summary>Lets the picture go; the tile asks again when it comes back. A pack's picture belongs to the pack cache.</summary>
+        internal void Drop()
+        {
+            var old = Thumbnail;
+            Thumbnail = null;
+            if (PackFile == null) (old as IDisposable)?.Dispose();
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+}

@@ -1,0 +1,257 @@
+// PORTED-IN-PART from ConditioningControlPanel/MainWindow/MainWindow.HeroFx.cs (789 lines), plus
+// the header writer it decorates: UpdateLevelDisplay (MainWindow.UiUpdates.cs:52), the bar half of
+// AnimateXpDisplay/FillXpBarTo (MainWindow.ChromeFx.cs:801-855), OnXPChanged/OnLevelUp
+// (MainWindow.xaml.cs:712,774) and the level-up flash (CelebrateLevelUp, MainWindow.EventFx.cs:249;
+// FlashOverlay, MainWindow.Companion.cs:115).
+//
+// LIVE: the LVL chip (LevelChip/TxtLevelLabel, the one level readout since eac44ef9f), the "xp / needed XP" readout and the XP bar
+// read CoreSettings.PlayerLevel/PlayerXP against Core's XpCurve and repaint on ProgressionBank's
+// Awarded and LevelUp. The bar tweens to its new width (0.6s QuadraticEaseOut, MotionFx.BarFill)
+// and a level-up flashes XPBarFlashOverlay (250ms up, auto-reversed), both off at MotionLevel Off.
+// The profile menu's Level/XP rail is painted from the same numbers.
+// XP readout and chip pop follow WPF on the existing shared beat (see below); WPF 7.4.5 has no meniscus.
+//
+// THE BANK counter hold, pot and flights live in MainShellWindow.BankFx.cs (includes #3538).
+// Level-up particles live in MainShellWindow.EventFx.cs (CelebrateLevelUp); HeroMoments calls it, one burst.
+// Save tick/ripple is live through BtnSave_Click (MainShellWindow.Settings.cs) -> FlashSaveAbsorb (HeroMoments.cs).
+// Sign-in, startup profile restore and logout repaint through UpdateQuickLoginUI
+// (MainShellWindow.Login.cs), and the login dialog's ProfileLoad is awaited before a repaint.
+
+using System;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.Media;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Windows
+{
+    public partial class MainShellWindow
+    {
+        // WPF 7.4.5 (MainWindow.xaml:1906-1909, XpBarTipTests): no bead and no meniscus ride the tip of the fill.
+        private double _xpFraction;
+        private Transitions? _xpFillTransition;
+
+        /// <summary>WPF ctor subscriptions to App.Progression.XPChanged/LevelUp; the events are static,
+        /// so they come off again when the window closes.</summary>
+        private void HookLevelDisplay()
+        {
+            Action<double, string> awarded = (_, source) => Dispatcher.UIThread.Post(() => { ArmBankHold(source); UpdateLevelDisplay(); });
+            Action<int> levelUp = level => Dispatcher.UIThread.Post(() => { StopBankFx(false); CelebrateHeroLevelUp(level); });
+            HookBankFx();
+            HookHeroXpFx();
+            HookHeroMoments();
+            ProgressionBank.Awarded += awarded;
+            ProgressionBank.LevelUp += levelUp;
+            Closed += (_, _) => { ProgressionBank.Awarded -= awarded; ProgressionBank.LevelUp -= levelUp; };
+            if (Named<Border>("XPBar")?.Parent is Control track)
+                track.SizeChanged += (_, _) => FillXpBar(animate: false);
+            // WPF XPBarTrack_ToolTipOpening (MainWindow.UiUpdates.cs:2897): the ambient-bubble daily
+            // budget, computed on open so it is never stale; read-only.
+            if (Named<Border>("XPBarTrack") is { } xpTrack)
+                xpTrack.AddHandler(ToolTip.ToolTipOpeningEvent, (_, _) => ToolTip.SetTip(xpTrack,
+                    ConditioningControlPanel.Localization.Loc.GetF("label_ambient_bubble_xp_budget",
+                        Services.AmbientBubbleXp.PaidToday(CoreSettings.Current), Services.AmbientBubbleXp.DailyXpCap)));
+            UpdateLevelDisplay();
+        }
+
+        /// <summary>WPF MainWindow.UpdateLevelDisplay's header half.</summary>
+        internal void UpdateLevelDisplay()
+        {
+            try
+            {
+                UpdateXPBarLoginState();
+                var s = CoreSettings.Current;
+                var level = s.PlayerLevel;
+                var xp = s.PlayerXP;
+                // WPF MainWindow.UiUpdates.cs:72-79: mod-aware rank thresholds.
+                if (Named<TextBlock>("TxtPlayerTitle") is { } title)
+                    title.Text = CoreMods.MakeModAware(level switch
+                    {
+                        < 20 => "BASIC BIMBO", < 50 => "DUMB AIRHEAD",
+                        < 100 => "SYNTHETIC BLOWDOLL", _ => "PERFECT FUCKPUPPET"
+                    });
+                var needed = XpCurve.GetXPForLevel(level, XpCurve.EpochOf(s));
+                if (Named<TextBlock>("TxtLevelLabel") is { } label) label.Text = $"LVL {level}";
+                if (!_bankHolding)
+                {
+                    if (Named<TextBlock>("TxtXP") is { } txt) AnimateXpReadout(txt, xp, needed, level);
+                    _xpFraction = Math.Min(1.0, needed > 0 ? xp / needed : 0);
+                    FillXpBar(animate: true);
+                }
+
+                // WPF RefreshProfileMenu (MainWindow.ProfileBubble.cs:315-326): same numbers as the bar.
+                if (Named<TextBlock>("ProfileMenuLevel") is { } menuLevel) menuLevel.Text = $"{Loc.Get("label_level")} {level}";
+                if (Named<TextBlock>("ProfileMenuXp") is { } menuXp) menuXp.Text = $"{xp:F0} / {needed:F0} {Loc.Get("label_xp")}";
+                if (Named<Grid>("ProfileMenuXpRail")?.ColumnDefinitions is { Count: 2 } cols)
+                {
+                    var pct = Math.Clamp(needed > 0 ? xp / needed : 0, 0.0, 1.0);
+                    cols[0].Width = new GridLength(pct, GridUnitType.Star);
+                    cols[1].Width = new GridLength(1.0 - pct, GridUnitType.Star);
+                }
+                // WPF UpdateLevelDisplay (MainWindow.UiUpdates.cs:81-82) ends with UpdateStatPills: every XP or level
+                // repaint also repaints the stat pills, the streak fire and the XP bar's bonus chips, so a skill bought
+                // or a streak that moved shows at once instead of on the 30 s backstop.
+                if (!_statPillsClosed) UpdateStatPills();
+            }
+            catch (Exception ex) { Log.Debug("UpdateLevelDisplay: {E}", ex.Message); }
+        }
+
+        /// <summary>FillXpBarTo: the fill is a fraction of the bar's parent grid (not the rounded track).</summary>
+        private void FillXpBar(bool animate)
+        {
+            if (Named<Border>("XPBar") is not { Parent: Control track } bar) return;
+            var available = track.Bounds.Width;
+            if (available <= 0) return;
+            if (AmbientFxCanvas.Env.PanelQuiet) animate = false;   // WPF MotionFx.AnimateBar: snaps while the panel is quiet
+            bar.Transitions = animate && AmbientFxCanvas.Env.AllowTransitions
+                ? _xpFillTransition ??= new Transitions
+                {
+                    new DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromSeconds(0.6), Easing = new QuadraticEaseOut() },
+                }
+                : null;
+            bar.Width = _xpFraction * available;
+        }
+
+        private BeatLoop? _xpOdometer, _levelChipPop;
+        private double _lastXpShown = double.NaN;
+        private int _lastXpLevelShown;
+        private string? _xpReadoutTarget;
+        private bool _heroClosed;
+        internal bool XpReadoutCounting => _xpOdometer?.IsRunning == true;
+        internal bool LevelChipPopping => _levelChipPop?.IsRunning == true;
+
+        private void HookHeroXpFx()
+        {
+            Opened += (_, _) =>
+            {
+                // Opened fires again on every tray Hide/Show: never stack the static subscription (P41).
+                AmbientFxCanvas.Env.MotionGateChanged -= RefreshHeroXpFx;
+                AmbientFxCanvas.Env.MotionGateChanged += RefreshHeroXpFx;
+                RefreshHeroXpFx();
+            };
+            PropertyChanged += (_, e) =>
+            {
+                if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) RefreshHeroXpFx();
+            };
+            Closed += (_, _) =>
+            {
+                _heroClosed = true;
+                AmbientFxCanvas.Env.MotionGateChanged -= RefreshHeroXpFx;
+                _xpOdometer?.Stop();
+                _levelChipPop?.Stop();
+            };
+        }
+
+        private void RefreshHeroXpFx()
+        {
+            ApplyStartHeroState();
+            if (!AmbientFxCanvas.Env.AllowTransitions || !IsVisible || WindowState == WindowState.Minimized) StopHeroOneShots();
+            if (AmbientFxCanvas.Env.AllowTransitions && IsVisible && WindowState != WindowState.Minimized) return;
+            _xpOdometer?.Stop();
+            if (_xpReadoutTarget != null && Named<TextBlock>("TxtXP") is { } txt) txt.Text = _xpReadoutTarget;
+            _levelChipPop?.Stop();
+            PaintLevelChipPop(1);
+            FillXpBar(animate: false);
+        }
+
+        // Adapted from parity/trunk 7b6f94800 (AnimateXpReadout); use the existing shared beat
+        // instead of importing the trunk's independent 16ms DispatcherTimer.
+        private void AnimateXpReadout(TextBlock txt, double xp, double needed, int level)
+        {
+            _bankStep?.Stop();
+            // WPF MainWindow.ChromeFx.cs:681 rounds the odometer; :690 truncates the snap path.
+            string target = xp.ToString("F0", System.Globalization.CultureInfo.CurrentCulture) + $" / {(int)needed} XP";
+            // Awarded and LevelUp can repaint the same total in one dispatcher turn. Keep the
+            // first count alive rather than snapping it to its own target on the second repaint.
+            if (_xpOdometer?.IsRunning == true && level == _lastXpLevelShown && xp == _lastXpShown
+                && target == _xpReadoutTarget && AmbientFxCanvas.Env.AllowTransitions && IsVisible) return;
+            double from = !double.IsNaN(_lastXpShown) && level == _lastXpLevelShown ? _lastXpShown : 0;
+            (_lastXpShown, _lastXpLevelShown) = (xp, level);
+            _xpOdometer?.Stop();
+            // WPF MainWindow.ChromeFx.cs:677 selects the text independently of visibility.
+            bool wpfCounts = AmbientFxCanvas.Env.AllowTransitions && Math.Abs(xp - from) >= 0.5;
+            _xpReadoutTarget = wpfCounts ? target : $"{(int)xp} / {(int)needed} XP";
+            // WPF MotionFx.Odometer (206eb40a0e): snaps instead of tweening per award while the panel is quiet.
+            if (_heroClosed || !AmbientFxCanvas.Env.AllowTransitions || AmbientFxCanvas.Env.PanelQuiet || !IsVisible
+                || WindowState == WindowState.Minimized || Math.Abs(xp - from) < 0.5)
+            {
+                txt.Text = _xpReadoutTarget;
+                return;
+            }
+            string tail = $" / {(int)needed} XP";
+            txt.Text = from.ToString("F0", System.Globalization.CultureInfo.CurrentCulture) + tail;
+            _xpOdometer = new BeatLoop(txt, seconds =>
+            {
+                double p = Math.Clamp(seconds / 0.7, 0, 1);
+                double eased = 1 - (1 - p) * (1 - p);
+                txt.Text = (from + (xp - from) * eased).ToString("F0", System.Globalization.CultureInfo.CurrentCulture) + tail;
+                if (p >= 1) _xpOdometer?.Stop();
+            }, pauseWhenInactive: false);
+            _xpOdometer.Start();
+        }
+
+        // WPF PopLevelChip: scale/tilt peak at 180ms, settle at 600ms. Plain transform writes on
+        // the shared beat avoid Animation.RunAsync's invalid Transform target cast.
+        internal void PopLevelChip()
+        {
+            if (_heroClosed || !AmbientFxCanvas.Env.AllowTransitions) return;
+            _levelChipPop?.Stop();
+            if (Named<Border>("LevelChip") is not { } chip) return;
+            _levelChipPop = new BeatLoop(chip, seconds =>
+            {
+                double p = Math.Clamp(seconds / 0.6, 0, 1);
+                PaintLevelChipPop(p);
+                if (p >= 1) _levelChipPop?.Stop();
+            }, pauseWhenInactive: false);
+            _levelChipPop.Start();
+        }
+
+        private void PaintLevelChipPop(double p)
+        {
+            if (Named<Border>("LevelChip")?.RenderTransform is not TransformGroup { Children.Count: 2 } group
+                || group.Children[0] is not ScaleTransform scale || group.Children[1] is not RotateTransform rotate) return;
+            double amount;
+            if (p <= 0.3)
+            {
+                double t = p / 0.3;
+                amount = 1 - (1 - t) * (1 - t);
+            }
+            else
+            {
+                double t = 1 - (p - 0.3) / 0.7;
+                amount = t * t * t - t * 0.6 * Math.Sin(t * Math.PI);
+            }
+            scale.ScaleX = scale.ScaleY = 1 + 0.35 * amount;
+            rotate.Angle = -4 * amount;
+        }
+
+        // WPF FlashSaveAbsorb (MainWindow.HeroFx.cs:104-109,702-754) lives in MainShellWindow.HeroMoments.cs
+        // on the shared beat, stopped by panic (shell-hero) and on close.
+
+        /// <summary>CelebrateLevelUp's FlashOverlay(XPBarFlashOverlay): 0 -> 1 over 250ms, auto-reversed.</summary>
+        private void FlashLevelUp()
+        {
+            if (!AmbientFxCanvas.Env.AllowTransitions || Named<Border>("XPBarFlashOverlay") is not { } overlay) return;
+            _ = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(250),
+                IterationCount = new IterationCount(2),
+                PlaybackDirection = PlaybackDirection.Alternate,
+                Easing = new QuadraticEaseOut(),
+                Children =
+                {
+                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0.0) } },
+                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 1.0) } },
+                },
+            }.RunAsync(overlay);
+        }
+    }
+}

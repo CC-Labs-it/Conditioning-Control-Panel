@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -48,7 +48,7 @@ public class EmiBookCardsTests
 
     private static Dictionary<string, string> English()
     {
-        var path = Path.Combine(AppDir(), "Localization", "Languages", "en.json");
+        var path = Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
         Assert.True(File.Exists(path), path);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -261,7 +261,7 @@ public class EmiBookCardsTests
     [Fact]
     public void Margin_faces_come_from_the_shipped_set()
     {
-        var lines = File.ReadAllText(Path.Combine(AppDir(), "Resources", "emi", "desk-lines.json"));
+        var lines = File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "emi", "desk-lines.json"));
         foreach (var c in EmiBookCards.All)
         {
             Assert.False(string.IsNullOrWhiteSpace(c.MarginFace));

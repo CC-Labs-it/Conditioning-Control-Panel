@@ -146,9 +146,9 @@ public class WordStylesV2Tests
         var line = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Services", "Compositor", "AfterglowLineLayer.cs"));
         Assert.Contains("fromX, fromY, style, Looks.WornWordStyle.Motion);", line);
         // Both draws keep the classic path for Classic.
-        var ag = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Services", "Super", "Draw", "AfterglowLineDraw.cs"));
+        var ag = File.ReadAllText(Path.Combine(root, "CCP.Core", "Super", "Draw", "AfterglowLineDraw.cs"));
         Assert.Contains("if (style != WordStyle.Classic) { DrawStyled(", ag);
-        var sw = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Services", "Super", "Draw", "SteamWordsDraw.cs"));
+        var sw = File.ReadAllText(Path.Combine(root, "CCP.Core", "Super", "Draw", "SteamWordsDraw.cs"));
         Assert.Contains("if (style == WordStyle.Classic) Lay(", sw);
         Assert.DoesNotContain("SaveLayer", sw);
     }
@@ -173,11 +173,12 @@ public class WordStylesV2Tests
     public void Only_the_ambient_tick_rests_the_card_and_the_word_still_leaves_its_ghost()
     {
         var src = File.ReadAllText(Path.Combine(Root(), "ConditioningControlPanel", "Services", "Subliminal", "SubliminalService.cs"));
-        var tick = Between(src, "private void Timer_Tick", "public void FlashSubliminal(");
-        Assert.Contains("FlashSubliminal(restCard: AfterglowRestsCard());", tick);
+        // Port: Core's scheduler ticks into FlashAmbient (App seeds CoreSubliminal.ShowProvider with it).
+        Assert.Contains("internal void FlashAmbient(string text) => FlashPhrase(text, AfterglowRestsCard());", src);
+        var tick = Between(src, "private static bool AfterglowRestsCard()", "public void FlashSubliminal(");
         Assert.Contains("App.CompositorEnabled", tick);   // no compositor, no ghost: the card stays
         Assert.Contains("AfterglowAlsoBase", tick);
-        var flash = Between(src, "public void FlashSubliminal(", "public void FlashSubliminalCustom(");
+        var flash = Between(src, "internal void FlashPhrase(", "public void FlashSubliminalCustom(");
         Assert.True(flash.IndexOf("AfterglowLineLayer.WordShown(text)", StringComparison.Ordinal) < flash.IndexOf("restCard", flash.IndexOf("WordShown", StringComparison.Ordinal), StringComparison.Ordinal));
         var custom = Between(src, "public void FlashSubliminalCustom(", "private int _deferredResetPending");
         Assert.DoesNotContain("restCard", custom);
@@ -201,7 +202,7 @@ public class WordStylesV2Tests
         var code = File.ReadAllText(Path.Combine(dir, "SubliminalFeatureControl.Afterglow.cs"));
         Assert.Contains("ChkAfterglowAlsoBase.IsChecked = s.AfterglowAlsoBase;", code);
         Assert.Contains("s.AfterglowAlsoBase = ChkAfterglowAlsoBase.IsChecked == true;", code);
-        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "ConditioningControlPanel", "Localization", "Languages"), "*.json"))
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "CCP.Core", "Localization", "Languages"), "*.json"))
         {
             var t = File.ReadAllText(f);
             Assert.Contains("\"super_afterglow_also_base\":", t);

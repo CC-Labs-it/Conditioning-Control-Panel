@@ -79,14 +79,16 @@ public sealed class FactoryResetExitTests
     [Fact]
     public void Seal_waits_out_a_write_in_flight_and_the_write_rechecks_it()
     {
-        var src = File.ReadAllText(Path.Combine(SourceRoot(), "Services", "Settings", "SettingsService.cs"));
+        // SettingsService lives in CCP.Core on the port (both heads share it).
+        var src = File.ReadAllText(Path.Combine(Path.GetDirectoryName(SourceRoot())!, "CCP.Core", "Services", "Settings", "SettingsService.cs"));
         int seal = src.IndexOf("public void SealForReset()", StringComparison.Ordinal);
         int sealEnd = src.IndexOf("public void UnsealAfterFailedReset()", seal, StringComparison.Ordinal);
         Assert.Contains("lock (_saveLock) { }", src.Substring(seal, sealEnd - seal));
 
-        int save = src.IndexOf("public void SaveImmediate(", StringComparison.Ordinal);
+        Assert.Contains("public void SaveImmediate(bool suppressCloudBackup = false) => TrySaveImmediate(suppressCloudBackup);", src);
+        int save = src.IndexOf("public bool TrySaveImmediate(", StringComparison.Ordinal);
         int writeLock = src.IndexOf("lock (_saveLock)", save, StringComparison.Ordinal);
-        int recheck = src.IndexOf("if (_sealed) return;", writeLock, StringComparison.Ordinal);
+        int recheck = src.IndexOf("if (_sealed) return false;", writeLock, StringComparison.Ordinal);
         int write = src.IndexOf("File.Move(tempPath, _settingsPath", writeLock, StringComparison.Ordinal);
         Assert.True(writeLock > save && recheck > writeLock && write > recheck, "the write re-checks the seal inside the lock");
     }

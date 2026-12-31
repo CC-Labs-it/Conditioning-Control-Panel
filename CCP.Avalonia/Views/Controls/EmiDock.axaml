@@ -1,0 +1,74 @@
+<!-- PORTED from ConditioningControlPanel/Controls/EmiDock.xaml.
+     Structure, x:Names and literals preserved. Deviations, all forced:
+
+       ControlTemplate <ContentPresenter/>  -> ContentPresenter Content="{TemplateBinding Content}"
+                                               (a bare presenter draws nothing on Avalonia)
+       Ring glow                           -> sibling Border BoxShadow, animated as a Visual
+       Text set from code (Loc.Get)         -> {loc:Str key}, same keys
+       ToolTip set from code                -> ToolTip.Tip="{loc:Str ...}"
+       Visibility="Collapsed"               -> IsVisible="False" -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:emi="clr-namespace:ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.EmiDock"
+             Margin="0,2,0,4">
+
+    <!--
+        THE DOCK CHIP. EMI's way in and out when she is not already out, pinned under the nav rail's
+        doors. Deliberately NOT a door medallion: no NavDoorMap row, no "you are here" ring.
+
+        The face and the ring are the button's CONTENT, not its template, so they are real fields on
+        this class: the live face binding needs an element it can address without a
+        FindName-through-the-template dance every time the rail rebuilds.
+    -->
+    <Grid Height="64" RowDefinitions="40,Auto,Auto">
+
+        <Button x:Name="BtnChip"
+                Grid.Row="0"
+                Width="40" Height="40"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="Transparent" BorderThickness="0" Padding="0"
+                Cursor="Hand" Focusable="False"
+                ToolTip.Tip="{loc:Str emi_desk_dock_tooltip}">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <ContentPresenter Content="{TemplateBinding Content}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Button.Template>
+            <Grid>
+                <Border x:Name="RingGlow" CornerRadius="20" Background="#0E0E1C"
+                        BoxShadow="0 0 0 0 #FF69B4" Opacity="0" IsHitTestVisible="False"/>
+                <!--
+                    THE KNOCK'S RING. The knock animates the stroke colour, the thickness and the
+                    glow. The face is NEVER animated: a live kaomoji pulsing reads as a glitch,
+                    not a knock. See EmiDock.axaml.cs.
+                -->
+                <Ellipse x:Name="Ring"
+                         Fill="#0E0E1C"
+                         StrokeThickness="2">
+                    <Ellipse.Stroke>
+                        <SolidColorBrush Color="#FF69B4"/>
+                    </Ellipse.Stroke>
+
+                </Ellipse>
+                <emi:EmiFace x:Name="MiniFace" Margin="7,8,7,8"/>
+            </Grid>
+        </Button>
+
+        <TextBlock x:Name="TxtName" Grid.Row="1"
+                   Text="{loc:Str emi_desk_dock_name}" Foreground="#FF69B4"
+                   FontSize="10.5" FontWeight="ExtraBold"
+                   HorizontalAlignment="Center" TextAlignment="Center"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                   MaxWidth="86" Margin="0,1,0,0"/>
+        <TextBlock x:Name="TxtMuted" Grid.Row="2"
+                   Text="{loc:Str emi_desk_dock_muted_pill}" IsVisible="False"
+                   Foreground="#9A8FB5" FontFamily="Press Start 2P, Consolas, monospace"
+                   FontSize="7" HorizontalAlignment="Center" TextAlignment="Center"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                   MaxWidth="86" Margin="0,1,0,0"/>
+    </Grid>
+</UserControl>

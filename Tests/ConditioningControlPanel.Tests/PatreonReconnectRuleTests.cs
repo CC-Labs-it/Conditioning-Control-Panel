@@ -296,7 +296,8 @@ public class PatreonReconnectRuleTests
     [Fact]
     public void ThePatreonService_KeepsTheFlag()
     {
-        var source = ReadSource("Services", "Account", "PatreonService.cs");
+        // The lifecycle moved to Core (ProviderSubscription); PatreonService delegates to it.
+        var source = SourceRoots.ReadProductFile("Services", "Account", "ProviderSubscription.cs");
 
         Assert.Contains("public bool GrantLooksDead { get; private set; }", source, StringComparison.Ordinal);
         Assert.Contains("PatreonGrantHealth.Classify", source, StringComparison.Ordinal);
@@ -404,8 +405,14 @@ public class PatreonReconnectRuleTests
     [Fact]
     public void TierGateRefusal_AsksTheRule()
     {
-        var source = ReadSource("Services", "TierGate.cs");
-        Assert.Contains("PatreonReconnectRule.Decide", source, StringComparison.Ordinal);
+        // TierGate moved to Core; the head's refusal handler is where the reconnect offer lives now.
+        var app = SourceRoots.ReadProductFile("App.xaml.cs");
+        var at = app.IndexOf("CoreEntitlement.ShowDeniedHandler", StringComparison.Ordinal);
+        Assert.True(at > 0, "the head's TierGate refusal handler has moved");
+        // The rule is seeded once as TierGate's provider (before the handler); the handler asks TierGate.
+        Assert.Contains("TierGate.ReconnectIsTheAnswerProvider = () => PatreonReconnectRule.Decide(", app, StringComparison.Ordinal);
+        var source = app.Substring(at, Math.Min(1500, app.Length - at));
+        Assert.Contains("TierGate.ReconnectIsTheAnswer()", source, StringComparison.Ordinal);
         Assert.Contains("tiergate_denied_reconnect", source, StringComparison.Ordinal);
         Assert.Contains("StartPatreonReconnectFromGate", source, StringComparison.Ordinal);
     }
@@ -444,7 +451,7 @@ public class PatreonReconnectRuleTests
     [Fact]
     public void TheNewKeysAreInAllNineLanguages()
     {
-        var dir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
 

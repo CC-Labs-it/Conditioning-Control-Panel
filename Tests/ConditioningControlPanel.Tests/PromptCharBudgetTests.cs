@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -40,6 +40,7 @@ public class PromptCharBudgetTests : IDisposable
     private readonly object? _priorSettings;
     private readonly object? _priorPersonality;
     private readonly object? _priorMods;
+    private readonly object? _priorCoreMods;
     private readonly AppSettings _settings = new();
     private readonly string _tempDir;
 
@@ -50,6 +51,7 @@ public class PromptCharBudgetTests : IDisposable
         _priorSettings = GetStatic("Settings");
         _priorPersonality = GetStatic("Personality");
         _priorMods = GetStatic("Mods");
+        _priorCoreMods = CoreModsService.GetValue(null);
 
         var service = (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService));
         SetBackingField(service, service.GetType(), "Current", _settings);
@@ -69,6 +71,7 @@ public class PromptCharBudgetTests : IDisposable
         SetStatic("Settings", _priorSettings);
         SetStatic("Personality", _priorPersonality);
         SetStatic("Mods", _priorMods);
+        CoreModsService.SetValue(null, _priorCoreMods);
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 
@@ -78,6 +81,7 @@ public class PromptCharBudgetTests : IDisposable
         var mods = (ModService)RuntimeHelpers.GetUninitializedObject(typeof(ModService));
         SetPrivate(mods, "_activeMod", new ModPackage(manifest, null, isBuiltIn: true));
         SetStatic("Mods", mods);
+        CoreModsService.SetValue(null, mods);   // BambiSprite (Core) reads CoreMods.Service, not App.Mods
 
         var pool = poolOverride ?? manifest.Browser?.DefaultVideoLinks;
         BambiSprite.VideoPoolProvider = () => pool;
@@ -311,6 +315,9 @@ public class PromptCharBudgetTests : IDisposable
 
     // ---------- reflection seams (same shape as PersonaWireFidelityTests) ----------
 
+    private static readonly FieldInfo CoreModsService = BackingField(typeof(ConditioningControlPanel.CoreMods), "Service",
+        BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+
     private static object? GetStatic(string name) =>
         BackingField(typeof(ConditioningControlPanel.App), name,
             BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).GetValue(null);
@@ -530,7 +537,7 @@ public class OversizeNoticeTests : IDisposable
 
     public void Dispose()
     {
-        PromptAssembler.NoticeDispatcherForTests = null;
+        PromptAssembler.NoticeSurface = null;
         PromptAssembler.ProviderForTests = null;
         PromptAssembler.ResetOversizeNoticeForTests();
     }
@@ -545,8 +552,7 @@ public class OversizeNoticeTests : IDisposable
     [InlineData(ConditioningControlPanel.Models.AiProviderType.OpenAiCompatible)]
     public void OffTheCloud_AnOversizePromptRaisesNoNotice(ConditioningControlPanel.Models.AiProviderType provider)
     {
-        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-        PromptAssembler.NoticeDispatcherForTests = () => dispatcher;
+        PromptAssembler.NoticeSurface = () => _ => { };
         PromptAssembler.ProviderForTests = () => provider;
 
         PromptAssembler.Compose(OverCapPrefix(), PromptAssembler.TailHeader + "\nAnswer in one short bubble.",
@@ -576,17 +582,7 @@ public class OversizeNoticeTests : IDisposable
         }
     }
 
-    private static string SourceLanguagesDir()
-    {
-        var dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 10 && !string.IsNullOrEmpty(dir); i++)
-        {
-            var candidate = Path.Combine(dir, "ConditioningControlPanel", "Localization", "Languages");
-            if (Directory.Exists(candidate)) return candidate;
-            dir = Path.GetDirectoryName(dir);
-        }
-        throw new DirectoryNotFoundException("Localization/Languages not found from " + AppContext.BaseDirectory);
-    }
+    private static string SourceLanguagesDir() => SourceRoots.LanguagesDirectory;
 
     private static string OverCapPrefix() =>
         SafetyComposer.Preamble
@@ -613,7 +609,7 @@ public class OversizeNoticeTests : IDisposable
     [Fact]
     public void WithNoUiToShowItOn_TheNoticeIsNotSpent()
     {
-        PromptAssembler.NoticeDispatcherForTests = () => null;
+        PromptAssembler.NoticeSurface = () => null;
         var prefix = OverCapPrefix();
 
         for (int i = 0; i < 5; i++)
@@ -631,8 +627,7 @@ public class OversizeNoticeTests : IDisposable
     [Fact]
     public void OnceThereIsAUi_TheNoticeIsRaisedExactlyOnce()
     {
-        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-        PromptAssembler.NoticeDispatcherForTests = () => dispatcher;
+        PromptAssembler.NoticeSurface = () => _ => { };
         var prefix = OverCapPrefix();
 
         for (int i = 0; i < 5; i++)
@@ -677,23 +672,8 @@ public class OversizeNoticeTests : IDisposable
 
     private static Dictionary<string, string> EnglishStrings()
     {
-        var dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
-        {
-            foreach (var relative in new[]
-                     {
-                         Path.Combine("Localization", "Languages", "en.json"),
-                         Path.Combine("ConditioningControlPanel", "Localization", "Languages", "en.json")
-                     })
-            {
-                var candidate = Path.Combine(dir, relative);
-                if (File.Exists(candidate))
-                    return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(candidate))
-                           ?? new Dictionary<string, string>();
-            }
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        throw new FileNotFoundException("en.json not found from " + AppContext.BaseDirectory);
+        var path = Path.Combine(SourceRoots.LanguagesDirectory, "en.json");
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path))
+               ?? new Dictionary<string, string>();
     }
 }

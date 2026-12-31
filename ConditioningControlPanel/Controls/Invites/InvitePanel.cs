@@ -305,7 +305,7 @@ public sealed class InvitePanel : Border
                 ToolTip = Loc.GetF("invites_ladder_unlocks", item.Name),
                 Opacity = reached ? 1 : 0.6,
             };
-            var piece = TrimToContent(WardrobeCatalog.GetImage(item.Id));
+            var piece = TrimToContent(WardrobeArt.GetImage(item.Id));
             if (piece != null)
             {
                 var pimg = new Image { Source = piece, Width = 22, Height = 22, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };

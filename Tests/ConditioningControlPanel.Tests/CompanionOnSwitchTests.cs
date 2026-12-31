@@ -29,7 +29,7 @@ public class CompanionOnSwitchTests
     }
 
     private static string ReadSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { AppDir() }.Concat(parts).ToArray()));
+        SourceRoots.ReadProductFile(parts);
 
     /// <summary>Whitespace-insensitive contains, so a reflow of the source never fails a tripwire.</summary>
     private static bool Mentions(string haystack, string needle)
@@ -82,8 +82,8 @@ public class CompanionOnSwitchTests
     [Fact]
     public void Quest_ding_follows_the_perk_opt_out()
     {
-        var quests = ReadSource("Services", "Progression", "QuestService.cs");
-        Assert.True(Mentions(quests, "if (!App.PerkNotificationsSuppressed) { SystemSounds.Exclamation.Play();"),
+        var app = ReadSource("App.xaml.cs");   // the port plays the ding behind Core's PlayCompletionEffectsProvider
+        Assert.True(Mentions(app, "if (!PerkNotificationsSuppressed) { SystemSounds.Exclamation.Play();"),
             "the Windows ding respects the same switch as the popup");
     }
 

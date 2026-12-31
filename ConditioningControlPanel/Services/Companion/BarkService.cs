@@ -1544,13 +1544,8 @@ namespace ConditioningControlPanel.Services
         /// collides with the manager's <c>Category:index</c> / GUID ids, so it shares
         /// <see cref="AppSettings.DisabledPhraseIds"/> / <see cref="AppSettings.RemovedPhraseIds"/>.
         /// </summary>
-        public static string BarkLineId(string ruleId, BarkVariant v)
-        {
-            var key = string.IsNullOrWhiteSpace(v.Audio)
-                ? "t_" + CompanionPhraseService.Slugify(v.Text)
-                : System.IO.Path.GetFileNameWithoutExtension(v.Audio);
-            return "Bark:" + ruleId + ":" + key;
-        }
+        public static string BarkLineId(string ruleId, BarkVariant v) =>
+            CompanionPhraseIds.BarkLineId(ruleId, v.Text, v.Audio);
 
         /// <summary>True unless the user disabled or hid this bark line in the Phrase Manager.</summary>
         private static bool IsBarkLineEnabled(string ruleId, BarkVariant v)
@@ -1560,10 +1555,6 @@ namespace ConditioningControlPanel.Services
             var id = BarkLineId(ruleId, v);
             return !s.DisabledPhraseIds.Contains(id) && !s.RemovedPhraseIds.Contains(id);
         }
-
-        /// <summary>One enumerable bark line, surfaced to the Phrase Manager.</summary>
-        public readonly record struct BarkLineInfo(
-            string LineId, string RuleId, string Trigger, string Text, string? AudioFileName, string? AudioFolder);
 
         /// <summary>
         /// All inline bark lines for the ACTIVE mod's loaded rule set, for display in the Phrase
@@ -1599,34 +1590,13 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public static string? ResolveModAudio(string? file) => ResolveBarkAudio(file);
 
-        // Last variant index served per voice-line rule, so PickVoiceLine avoids an immediate repeat.
-        private readonly Dictionary<string, int> _lastVoiceIdx = new(StringComparer.OrdinalIgnoreCase);
+        private VoiceLinePicker? _voiceLinePicker;
 
-        /// <summary>
-        /// Pick a variant (display text + resolved per-mod audio path) for the given rule id from the
-        /// ACTIVE mod's loaded ruleset, avoiding an immediate repeat. Lets inline voiced bubbles (the
-        /// "Hey Bambi" wake ack + voice-command confirmations) keep their text single-sourced in the
-        /// bark manifests so the spoken clip always matches the on-screen line. Null when the rule or
-        /// its pool is absent (caller falls back to its own text, unvoiced).
-        /// </summary>
+        /// <summary>Shared WPF/Avalonia manifest selection and immediate-repeat avoidance.</summary>
         public (string Text, string? Audio)? PickVoiceLine(string ruleId)
         {
-            if (string.IsNullOrWhiteSpace(ruleId)) return null;
-            BarkVariant? v;
             lock (_gate)
-            {
-                var rule = _rules.AllRules.FirstOrDefault(
-                    r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
-                var pool = rule?.VariantPool;
-                if (pool == null || pool.Count == 0) return null;
-
-                var idx = _rng.Next(pool.Count);
-                if (pool.Count > 1 && _lastVoiceIdx.TryGetValue(ruleId, out var last) && idx == last)
-                    idx = (idx + 1) % pool.Count;
-                _lastVoiceIdx[ruleId] = idx;
-                v = pool[idx];
-            }
-            return (v.Text, ResolveBarkAudio(v.Audio));
+                return (_voiceLinePicker ??= new VoiceLinePicker(_rng)).Pick(_rules, ruleId, ResolveBarkAudio);
         }
 
         /// <summary>

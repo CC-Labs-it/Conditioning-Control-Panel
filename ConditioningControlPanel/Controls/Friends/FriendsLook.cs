@@ -171,9 +171,7 @@ internal static class FriendsLook
 
     // ---- avatars ----------------------------------------------------------------------
 
-    private const string ProxyBase = "https://codebambi-proxy.vercel.app";
     private static readonly Dictionary<string, ImageSource> PhotoCache = new();
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     /// <summary>
     /// A round avatar: initials on the roster's deterministic gradient, replaced by the
@@ -255,11 +253,13 @@ internal static class FriendsLook
     {
         try
         {
-            var full = url.StartsWith("/", StringComparison.Ordinal) ? ProxyBase + url : url;
-            if (!full.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return;
-            if (!PhotoCache.TryGetValue(full, out var img))
+            var viewer = Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId;
+            var key = viewer + "|" + url;
+            if (!PhotoCache.TryGetValue(key, out var img))
             {
-                var bytes = await Http.GetByteArrayAsync(full).ConfigureAwait(true);
+                var bytes = await Services.Friends.FriendAvatar.FetchAsync(url, Services.BackRoom.BackRoomApi.BaseUrl,
+                    Services.BackRoom.BackRoomApi.AppIdentity);
+                if (viewer != Services.BackRoom.BackRoomApi.AppIdentity()?.UnifiedId) return;
                 var bmp = new BitmapImage();
                 using (var ms = new MemoryStream(bytes))
                 {
@@ -271,7 +271,7 @@ internal static class FriendsLook
                 }
                 bmp.Freeze();
                 img = bmp;
-                PhotoCache[full] = img;
+                PhotoCache[key] = img;
             }
             disc.Fill = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
             initials.Visibility = Visibility.Collapsed;

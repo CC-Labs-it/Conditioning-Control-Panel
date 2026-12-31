@@ -22,7 +22,7 @@ public class RowLabelColonTests
             dir = Path.GetDirectoryName(dir);
         Assert.NotNull(dir);
         var app = Path.Combine(dir!, "ConditioningControlPanel");
-        var languages = Directory.EnumerateFiles(Path.Combine(app, "Localization", "Languages"), "*.json")
+        var languages = Directory.EnumerateFiles(SourceRoots.LanguagesDirectory, "*.json")
             .Select(f => (Lang: Path.GetFileNameWithoutExtension(f), Strings: JObject.Parse(File.ReadAllText(f))))
             .ToList();
         Assert.Equal(10, languages.Count);

@@ -274,7 +274,7 @@ public class StudioModArtRenderTests
 
     private static string RepoRoot()
     {
-        // bin/Debug/net8.0 -> Tests/<proj> -> Tests -> repo root
+        // bin/Debug/net10.0 -> Tests/<proj> -> Tests -> repo root
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
             dir = dir.Parent;
@@ -283,7 +283,7 @@ public class StudioModArtRenderTests
     }
 
     private static string StudioTabViewCodeBehind() =>
-        Path.Combine(RepoRoot(), "ConditioningControlPanel", "Views", "Tabs", "StudioTabView.xaml.cs");
+        SourceRoots.FindProductFile("Views", "Tabs", "StudioTabView.xaml.cs");
 
     /// <summary>
     /// Every feature-page XAML that paints itself from a <c>Resources/features/</c> tile, wherever

@@ -57,6 +57,11 @@ namespace ConditioningControlPanel.Services.Season
         private static readonly object Gate = new();
         private static readonly Dictionary<string, WinterClip?> Clips = new(StringComparer.OrdinalIgnoreCase);
         private static readonly WinterSoundsMixer Mix = new();
+        private sealed class MixProvider : ISampleProvider
+        {
+            public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(WinterSoundsMixer.Rate, 2);
+            public int Read(float[] buffer, int offset, int count) => Mix.Read(buffer, offset, count);
+        }
         private static readonly Random Rng = new();
         private static WaveOutEvent? _out;
         private static bool _opening;
@@ -297,7 +302,7 @@ namespace ConditioningControlPanel.Services.Season
                     if (w == null) { lock (Gate) _retryAfter = DateTime.UtcNow.AddSeconds(30); return; }
                     w.DesiredLatency = 60;   // click to sound within about 60 ms (design section 9)
                     w.NumberOfBuffers = 3;
-                    w.Init(Mix);
+                    w.Init(new MixProvider());
                     w.PlaybackStopped += OnStopped;
                     w.Play();
                     lock (Gate) { _out = w; w = null; }

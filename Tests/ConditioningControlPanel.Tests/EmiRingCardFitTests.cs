@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -68,7 +68,7 @@ public class EmiRingCardFitTests
 
     private static IEnumerable<(string Lang, string Key, string Label)> AllLabels()
     {
-        var dir = App("Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         foreach (var path in Directory.EnumerateFiles(dir, "*.json").OrderBy(p => p, StringComparer.Ordinal))
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
@@ -102,7 +102,7 @@ public class EmiRingCardFitTests
     [Fact]
     public void The_shipped_pixel_font_advances_exactly_one_em_per_glyph()
     {
-        var ttf = App("Resources", "emi", "fonts", "PressStart2P-latin.ttf");
+        var ttf = Path.Combine(RepoRoot(), "Assets", "emi", "fonts", "PressStart2P-latin.ttf");
         Assert.True(File.Exists(ttf), "the bundled pixel font is gone: " + ttf);
 
         var face = new GlyphTypeface(new Uri(ttf));

@@ -341,7 +341,7 @@ public class PanicPolicyTests
     public void TheHookAsksTheSurfacesAfterTheHeldKeyFilterAndBeforeThePanic()
     {
         var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+            SourceRoots.RepoRoot, "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
         var start = source.IndexOf("private void OnGlobalKeyPressed(Key key)", StringComparison.Ordinal);
         Assert.True(start >= 0, "OnGlobalKeyPressed was renamed - update this test with it");
         var held = source.IndexOf("if (LeashHoldSwallows(key)) return;", start, StringComparison.Ordinal);
@@ -488,19 +488,9 @@ public class PanicPolicyTests
     // CAN be pinned is that the surfaces the brief lists are all named in it, and that the two
     // things it must NOT do stay out. Both regressions below were shipped once and caught in review.
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
-    }
-
     private static string PanicStopEverySurfaceBody()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
         var start = source.IndexOf("private void PanicStopEverySurface()", StringComparison.Ordinal);
         Assert.True(start >= 0, "PanicStopEverySurface was renamed - update this test with it");
         var end = source.IndexOf("        /// <summary>", start, StringComparison.Ordinal);
@@ -572,8 +562,7 @@ public class PanicPolicyTests
     [Fact]
     public void TheGameProbe_IsSampledBeforeTheStopPass()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
         var probe = source.IndexOf("bool gameOwnedTheScreen = AnyGameSurfaceOwnsTheScreen();", StringComparison.Ordinal);
         Assert.True(probe >= 0, "the pre-stop game probe is gone - the exit-tap guard cannot work without it");
         var stop = source.IndexOf("PanicStopEverySurface();", probe, StringComparison.Ordinal);
@@ -605,8 +594,7 @@ public class PanicPolicyTests
     [InlineData("intake", "Quiz.IntakeHostService.IsActive")]
     public void TheGameProbe_CoversEveryHandOffSurface(string surfaceId, string probeCall)
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
         var start = source.IndexOf("private static bool AnyGameSurfaceOwnsTheScreen()", StringComparison.Ordinal);
         Assert.True(start >= 0, "AnyGameSurfaceOwnsTheScreen was renamed - update this test with it");
         var end = source.IndexOf("        /// <summary>", start, StringComparison.Ordinal);
@@ -622,8 +610,7 @@ public class PanicPolicyTests
     /// <summary>The registry's own source. Anchors are single-line substrings, so this reads the
     /// same on a CRLF checkout as on an LF one.</summary>
     private static string GameSurfacesSource()
-        => File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "Services", "Safety", "GameSurfaces.cs"));
+        => SourceRoots.ReadProductFile("Services", "Safety", "GameSurfaces.cs");
 
     /// <summary>
     /// The legacy rung must not be a press that only CLOSES. Four of the surfaces it answers are
@@ -656,8 +643,7 @@ public class PanicPolicyTests
     /// agnostic - every anchor is a substring of one line.</summary>
     private static string LegacyGameRungBody()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+        var source = SourceRoots.ReadProductFile("MainWindow", "MainWindow.xaml.cs");
         var start = source.IndexOf("var liveSurfaces = Services.Safety.GameSurfaces.ActiveIds();",
             StringComparison.Ordinal);
         Assert.True(start >= 0, "the legacy game-surface rung is gone - update this test with it");
@@ -700,7 +686,7 @@ public class PanicPolicyTests
     public void ChessInFront_IsAGameInFrontForTheEscapePause()
     {
         var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+            SourceRoots.RepoRoot, "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
         var start = source.IndexOf("private bool TryRacePauseOnEscape()", StringComparison.Ordinal);
         Assert.True(start >= 0, "TryRacePauseOnEscape was renamed - update this test with it");
         var end = source.IndexOf("        /// <summary>", start, StringComparison.Ordinal);
@@ -811,7 +797,7 @@ public class PanicPolicyTests
     public void TheKeptEscape_IsPostedOnlyOnceThePressWasKept()
     {
         var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+            SourceRoots.RepoRoot, "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
         var start = source.IndexOf("private bool TryRacePauseOnEscape()", StringComparison.Ordinal);
         Assert.True(start >= 0, "TryRacePauseOnEscape was renamed - update this test with it");
         var end = source.IndexOf("private void HandlePanicKeyPress()", start, StringComparison.Ordinal);
@@ -843,7 +829,7 @@ public class PanicPolicyTests
     public void BreakoutInFront_IsAGameInFrontForTheEscapePause()
     {
         var source = File.ReadAllText(Path.Combine(
-            RepoRoot(), "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
+            SourceRoots.RepoRoot, "ConditioningControlPanel", "MainWindow", "MainWindow.xaml.cs"));
         var start = source.IndexOf("private bool TryRacePauseOnEscape()", StringComparison.Ordinal);
         var end = source.IndexOf("private void HandlePanicKeyPress()", start, StringComparison.Ordinal);
         var body = source[start..end];
@@ -854,7 +840,7 @@ public class PanicPolicyTests
     [Fact]
     public void ThePageListensForTheFrameTheHostPosts()
     {
-        var page = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web",
+        var page = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "Assets", "web",
             "piecebypiece", "ui", "host-escape.js"));
         Assert.Contains("export const HOST_ESCAPE = '"
             + ConditioningControlPanel.Services.PieceByPiece.PieceByPieceHostService.KeptEscapeType + "';", page);

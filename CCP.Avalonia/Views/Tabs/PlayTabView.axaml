@@ -1,0 +1,979 @@
+<!-- PORTED from ConditioningControlPanel/Views/Tabs/PlayTabView.xaml.
+     The Play door: the page frame, the zone rules, the one ambient loop, the shared card /
+     lockband vocabulary and one card per named Slot* Grid. Structure, order, spacing, every
+     x:Name and every resource key are preserved so the two files diff cleanly.
+
+     Documented deviations, all forced by real WPF/Avalonia differences:
+
+       <Style x:Key TargetType>        ->  <ControlTheme x:Key TargetType>   (Border/TextBlock/Grid
+                                           are untemplated, so property-only is safe - CLAUDE.md #4)
+       Style="{StaticResource X}"      ->  Theme="{StaticResource X}"
+       Style.Triggers IsMouseOver      ->  <Style Selector="^:pointerover"> inside the ControlTheme
+       Visibility="Collapsed"          ->  IsVisible="False"
+       Panel.ZIndex                    ->  ZIndex
+       ToolTip="…"                     ->  ToolTip.Tip="…"
+       ShadowDepth="0"                 ->  OffsetX="0" OffsetY="0"
+       gradient StartPoint/EndPoint    ->  percentages (a bare number is pixels in Avalonia)
+       Button.Resources Border style   ->  CornerRadius straight on the Button (Fluent's template
+                                           template-binds it, so the wrapper style is redundant)
+       Button Content="…"              ->  a <TextBlock> child (Avalonia parses "_" in Content as
+                                           an access key - CLAUDE.md trap 1)
+       helpers:EmojiTextBlock          ->  TextBlock          (Avalonia draws colour emoji natively)
+       Image + EmojiToImageSource      ->  TextBlock          (same reason - CLAUDE.md #3)
+       x:FieldModifier="internal"      ->  dropped; the x:Names are kept, and the code-behind
+                                           resolves what it touches with FindControl
+       Checked/Unchecked               ->  IsCheckedChanged   (Avalonia has one event)
+
+     The eleven hero plates are REAL. "this head ships no Resources/" was false: the csproj links
+     ../Assets/features/*.png and ../Assets/*.png as avares://CCP.Avalonia/Resources/..., and
+     Helpers.ModArt.TryLoad picks a mod's override over the shipped copy. Avalonia cannot x:Name a
+     brush (AVLN2000), so where WPF named the ImageBrush this names the Border that owns it
+     (Play*HeroPlate) and PlayTabView.axaml.cs paints it - see RefreshHeroArt, which also repaints
+     on CoreMods.ModChanged. Every scrim and card colour underneath stays exactly where it was:
+     that is the no-art fallback, and it is what draws if a plate fails to resolve.
+     The GAMES wall includes the Basic DTRH card. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView">
+
+  <UserControl.Resources>
+    <!-- ==================================================================
+         Card vocabulary. Mod-aware by construction: every colour is a
+         DynamicResource theme key, so the whole wall recolours with the
+         active mod. The 9px Margin IS the hover headroom - do not trim it.
+         ponytail: local copies of PlayTabView.xaml:PlayCard… - hoist into
+         Theme/Styles.xaml when a second view needs the card vocabulary.
+         ================================================================== -->
+    <ControlTheme x:Key="PlayCard" TargetType="Border">
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+      <!-- Polish 8: a 1 px glass outline on every card so it lifts off the washed page. -->
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="22"/>
+      <Setter Property="Margin" Value="9"/>
+      <Style Selector="^:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderHoverBrush}"/>
+      </Style>
+    </ControlTheme>
+    <!-- Tier livery variants: a tiered card wears its tier's metal PERMANENTLY - gold = Tier 1,
+         diamond = Tier 2 - so the wall reads free/T1/T2 at a glance even for an account that owns
+         everything. Own hover selector, because a derived theme's selector outranks the base one.
+         LIVING METAL: fx:TierFxBorder laps a travelling highlight along the stroke. RimThickness
+         must MATCH BorderThickness or the band misses the metal. The attached properties are set
+         on each Border rather than in the setter block - an attached-property Setter inside a
+         ControlTheme is the one shape this head has not proven out. -->
+    <ControlTheme x:Key="PlayCardT1" TargetType="Border" BasedOn="{StaticResource PlayCard}">
+      <Setter Property="BorderBrush" Value="{DynamicResource Tier1GoldBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Style Selector="^:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Tier1GoldHoverBrush}"/>
+      </Style>
+    </ControlTheme>
+    <ControlTheme x:Key="PlayCardT2" TargetType="Border" BasedOn="{StaticResource PlayCard}">
+      <Setter Property="BorderBrush" Value="{DynamicResource Tier2DiamondBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Style Selector="^:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Tier2DiamondHoverBrush}"/>
+      </Style>
+    </ControlTheme>
+    <!-- The badge stamped on a tiered card's art: top-right, tucked over the card's own corner
+         (the negative margins eat PlayCard's 22 Padding and 2px more). TierBadge derives Grid,
+         which is untemplated, so a property-only ControlTheme is safe here. -->
+    <ControlTheme x:Key="PlayTierBadge" TargetType="fx:TierBadge">
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="VerticalAlignment" Value="Top"/>
+      <Setter Property="Margin" Value="0,-24,-24,0"/>
+      <Setter Property="ZIndex" Value="9"/>
+    </ControlTheme>
+    <!-- The art plate every card header sits in. ONE height (138) for the whole wall. The negative
+         margin cancels PlayCard's 22px Padding on three sides so the art is full-bleed to the
+         card's rounded top; the 16 leaves the gap before the title. A card that overrides Height
+         (the wide TOGETHER pair) overrides ONLY Height. -->
+    <ControlTheme x:Key="PlayCardArtPlate" TargetType="Border">
+      <Setter Property="CornerRadius" Value="16,16,0,0"/>
+      <Setter Property="Height" Value="138"/>
+      <Setter Property="Margin" Value="-22,-22,-22,16"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+    </ControlTheme>
+    <!-- Readability pass (polish 8, 23c284a3c): the zone tag is the type scale's eyebrow. -->
+    <ControlTheme x:Key="PlayZoneTag" TargetType="TextBlock" BasedOn="{StaticResource Type.SectionHeader}">
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="0,0,14,0"/>
+    </ControlTheme>
+    <!-- The hairline that trails off to the right of a zone tag (polish 8): the section rule
+         through a static fade mask, so the four inline gradients are gone. -->
+    <ControlTheme x:Key="PlayZoneRule" TargetType="Border">
+      <Setter Property="Height" Value="1"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource SectionRuleBrush}"/>
+      <Setter Property="OpacityMask">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Color="Black" Offset="0"/>
+          <GradientStop Color="Transparent" Offset="1"/>
+        </LinearGradientBrush>
+      </Setter>
+    </ControlTheme>
+    <!-- Polish 8: card title / blurb on Type.CardTitle / Type.Body (the blurb carries meaning). -->
+    <ControlTheme x:Key="PlayCardTitle" TargetType="TextBlock" BasedOn="{StaticResource Type.CardTitle}">
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PlayCardBlurb" TargetType="TextBlock" BasedOn="{StaticResource Type.Body}">
+      <Setter Property="VerticalAlignment" Value="Top"/>
+    </ControlTheme>
+    <!-- NEW / BETA / SOON chip (polish 8): section ink on a card-surface plate inside the section
+         outline. The lock vocabulary below keeps its own colours. -->
+    <ControlTheme x:Key="PlayBadgePill" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="6,2"/>
+      <Setter Property="Margin" Value="9,0,0,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PlayBadgePillText" TargetType="TextBlock" BasedOn="{StaticResource Type.Label}">
+      <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+      <Setter Property="FontSize" Value="10"/>
+    </ControlTheme>
+    <!-- The small square emblem plate beside a title, kept for the Eyes cards and the two strips. -->
+    <ControlTheme x:Key="PlayTitleGlyphPlate" TargetType="Border">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Margin" Value="0,0,11,0"/>
+      <Setter Property="Background" Value="{DynamicResource AccentTintedBgBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </ControlTheme>
+    <!-- "Start tracking to play" / "…to enable". Hidden until the tracker painter reveals it. -->
+    <ControlTheme x:Key="PlayStatusPill" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource AccentTintedBgBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="IsVisible" Value="False"/>
+    </ControlTheme>
+
+    <!-- ==================================================================
+         TIER VOCABULARY - deliberately CONSTANT across mods.
+         gold padlock = Tier 1, violet beaker = Tier 2. This is a price tag, not decor,
+         so it does NOT take its colour from the mod chain.
+
+         Band contract, do not break it:
+           * IsVisible=False by default; the painter reveals it.
+           * IsHitTestVisible=False. The card underneath stays live, the click
+             reaches the real handler, and TierGate does the refusing.
+           * No clock. A lockband is a static state.
+         ================================================================== -->
+    <SolidColorBrush x:Key="PlayLockT1Brush" Color="#FFF0C24B"/>
+    <SolidColorBrush x:Key="PlayLockT2Brush" Color="#FFB47BFF"/>
+    <!-- A scrim, not a curtain: ~66% so the card art still reads through it. -->
+    <SolidColorBrush x:Key="PlayLockScrimBrush" Color="#A8120A1E"/>
+    <!-- Gold band = Tier 1. CornerRadius is PlayCard's 16 minus its 1px border. -->
+    <ControlTheme x:Key="PlayLockBand" TargetType="Border">
+      <Setter Property="IsVisible" Value="False"/>
+      <Setter Property="CornerRadius" Value="15"/>
+      <Setter Property="Background" Value="{StaticResource PlayLockScrimBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="{StaticResource PlayLockT1Brush}"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+    </ControlTheme>
+    <!-- Violet band = Tier 2. One attribute differs, exactly as on the rail. -->
+    <ControlTheme x:Key="PlayLockBandT2" TargetType="Border" BasedOn="{StaticResource PlayLockBand}">
+      <Setter Property="BorderBrush" Value="{StaticResource PlayLockT2Brush}"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PlayLockGlyph" TargetType="fx:IconGlyph">
+      <Setter Property="Size" Value="22"/>
+      <Setter Property="Variant" Value="Filled"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </ControlTheme>
+    <!-- One short line under the glyph. Trimmed rather than wrapped so a longer translation ends
+         in an ellipsis instead of pushing the band's content out of the card. -->
+    <ControlTheme x:Key="PlayLockTeaser" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{StaticResource PlayLockT1Brush}"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="TextWrapping" Value="NoWrap"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="10,6,10,0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PlayLockTeaserT2" TargetType="TextBlock" BasedOn="{StaticResource PlayLockTeaser}">
+      <Setter Property="Foreground" Value="{StaticResource PlayLockT2Brush}"/>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <Grid>
+    <ScrollViewer x:Name="WallScroll" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="20">
+
+        <!-- ============================== HEADER ============================== -->
+        <!-- No "Play" H1: the section breadcrumb above the page says it (WPF :336, nav rework 2026-10-06). -->
+        <TextBlock Text="{loc:Str pl6_play_subtitle}" Foreground="{DynamicResource TextDimBrush}"
+                   FontSize="12" Margin="0,0,0,16"/>
+
+        <!-- WPF PlayTabView.xaml:339-607: eight native games and the Web App door.
+             Breakout demo and Piece by Piece use the base hosts. Other native doors
+             remain disabled with the unavailable-build tooltip.
+             Declutter wave 2 (2026-11-15): the games zone is collapsed, not deleted. The games
+             live in the launcher (Games door); the names below stay for the code-behind. -->
+        <Grid x:Name="ZoneGames" Margin="2,4,2,8" ColumnDefinitions="Auto,*" IsVisible="False">
+          <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_games}" Theme="{StaticResource PlayZoneTag}"/>
+          <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
+        </Grid>
+        <UniformGrid x:Name="GamesGrid" Columns="3" IsVisible="False">
+          <Grid x:Name="SlotBreakoutDemo">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Image x:Name="PlayBreakoutDemoArt" Stretch="UniformToFill"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_breakoutdemo_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_breakoutdemo_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBreakoutDemo" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayBreakoutDemo_Click">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <Border Theme="{StaticResource PlayBadgePill}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-12,-12,0,0" ZIndex="10">
+                  <TextBlock Text="{loc:Str exclusives_badge_new}" Theme="{StaticResource PlayBadgePillText}"/>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotBreakout">
+            <Border Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Image x:Name="PlayBreakoutArt" Stretch="UniformToFill"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_breakout_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_breakout_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBreakout" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayBreakout_Click">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <Border x:Name="PlayLockBreakout" Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+                <Border Theme="{StaticResource PlayBadgePill}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-12,-12,0,0" ZIndex="10">
+                  <TextBlock Text="{loc:Str exclusives_badge_new}" Theme="{StaticResource PlayBadgePillText}"/>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotGoon">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid RowDefinitions="Auto,Auto,*,Auto">
+                <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                  <Border x:Name="PlayGoonHeroPlate" CornerRadius="16,16,0,0"/>
+                </Border>
+                <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_goon_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_goon_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                <!-- Enabled and tooltip come from SetGameDoor: Goon is registered (Views/Games/GameWindow.Goon.cs). -->
+                <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayGoon" Click="BtnPlayGoon_Click" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                        ToolTip.ShowOnDisabled="True">
+                  <TextBlock Text="{loc:Str launcher_play}"/>
+                </Button>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- Piece by Piece: free for everyone (owner, 2026-09-27). -->
+          <Grid x:Name="SlotPieceByPiece">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayChessHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_piecebypiece_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_piecebypiece_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayChess" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayChess_Click">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <Border Theme="{StaticResource PlayBadgePill}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-12,-12,0,0" ZIndex="10">
+                  <TextBlock Text="{loc:Str exclusives_badge_new}" Theme="{StaticResource PlayBadgePillText}"/>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- WPF PlayTabView.xaml:467-607: native game hosts remain unavailable; preserve WPF card order and explain disabled doors. -->
+          <Grid x:Name="SlotBackRoom">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayBackRoomHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_backroom_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_backroom_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBackRoom" Click="BtnPlayBackRoom_Click" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotDtrh">
+            <Border Theme="{StaticResource PlayCardT1}"
+                    fx:TierFxBorder.Tier="1" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayDtrhHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_dtrh_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_dtrh_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayDtrh" Cursor="Hand" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13" Click="BtnPlayDtrh_Click">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <Border x:Name="PlayLockDtrh" Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge x:Name="PlayBadgeDtrh" Theme="{StaticResource PlayTierBadge}" Tier="1"/>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotArcademy">
+            <Border Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayArcademyHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_arcademy_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_arcademy_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayArcademy" Click="BtnPlayArcademy_Click"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <Border x:Name="PlayLockArcademy" Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge x:Name="PlayBadgeArcademy" Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotRacingThoughts">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayRacingThoughtsHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_race_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_race_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRacingThoughts" Click="BtnPlayRacingThoughts_Click"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13">
+                    <TextBlock Text="{loc:Str launcher_play}"/>
+                  </Button>
+                </Grid>
+                <!-- WPF PlayTabView.xaml:574-580. -->
+                <Border x:Name="PlayLockRacingThoughts" Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge x:Name="PlayBadgeRacingThoughts" Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotRacingThoughtsClassic">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid RowDefinitions="Auto,Auto,*,Auto">
+                <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                  <Border x:Name="PlayRacingThoughtsClassicHeroPlate" CornerRadius="16,16,0,0"/>
+                </Border>
+                <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_raceclassic_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_raceclassic_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRacingThoughtsClassic" Click="BtnPlayRacingThoughtsClassic_Click"
+                        HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                        Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                        BorderThickness="0" FontWeight="Bold" FontSize="13">
+                  <TextBlock Text="{loc:Str launcher_play}"/>
+                </Button>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotWebApp">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Border x:Name="PlayWebAppHeroPlate" CornerRadius="16,16,0,0"/>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str nav_door_webapp}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str play_card_webapp_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayWebApp" Click="BtnPlayWebApp_Click"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+              </Grid>
+            </Border>
+          </Grid>
+        </UniformGrid>
+
+        <!-- ===================== ZONE: TOGETHER =====================
+             Remote Control and VR (WPF :640), each a half-width card. -->
+        <Grid Margin="2,4,2,8" ColumnDefinitions="Auto,*">
+          <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_together}" Theme="{StaticResource PlayZoneTag}"/>
+          <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
+        </Grid>
+        <!-- Column counts are FIXED on every zone, deliberately: an explicit Columns keeps each
+             card the width it was authored at even while a neighbour is hidden. -->
+        <UniformGrid Rows="1" Columns="2">
+          <Grid x:Name="SlotRemoteControl">
+            <Border Theme="{StaticResource PlayCardT1}"
+                    fx:TierFxBorder.Tier="1" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}" Height="168">
+                    <Grid>
+                      <Border x:Name="PlayRemoteHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str tab_remote_control}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_remote}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <!-- Navigation only. The waiver, the login check and the deferred revert all live
+                       on that page; a second enable path here would be a second gate. -->
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayRemoteControl" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayRemoteControl_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <!-- The tier badge sits ABOVE the lockband on purpose: the band is the price TAG
+                     for an account that cannot open the card, the badge is the price, and every
+                     account wears it - so it must not go dim behind the scrim. -->
+                <fx:TierBadge x:Name="PlayBadgeRemote"
+                              Theme="{StaticResource PlayTierBadge}" Tier="1"/>
+                <Border x:Name="PlayLockRemote"
+                        Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- VR (WPF PlayTabView.xaml:721, 2026-12-10): the Quest headset's remote, Prime. The empty half of this row
+               was free, so the card costs the wall no height. Opens the VR page, which keeps every choice visible
+               below Prime under its own Prime card. -->
+          <Grid x:Name="SlotVr">
+            <Border Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}" Height="168">
+                    <Grid>
+                      <Border x:Name="PlayVrHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str vr_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_vr}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayVr" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayVr_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <Border x:Name="PlayLockVr" Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+              </Grid>
+            </Border>
+          </Grid>
+        </UniformGrid>
+
+        <!-- ===================== ZONE: EYES =====================
+             All THREE webcam features, under the one webcam chip. -->
+        <Grid x:Name="ZoneEyes" Margin="2,18,2,8" ColumnDefinitions="Auto,*">
+          <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_eyes}" Theme="{StaticResource PlayZoneTag}"/>
+          <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
+        </Grid>
+        <!-- Read-only webcam status chip. Settings → Devices owns the camera; this is DISPLAY
+             ONLY. Three named parts, painted by UpdateWebcamStatusChips, which paints THREE
+             surfaces from one method - rename any of these and the other two go with it. -->
+        <Grid x:Name="SlotWebcamChip">
+          <Border x:Name="WebcamStatusChipPlay" CornerRadius="14" Margin="9,4,9,12" Padding="16,13"
+                  Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Ellipse Grid.Column="0" x:Name="WebcamStatusChipPlayDot" Width="9" Height="9"
+                       Fill="{DynamicResource TextMutedBrush}" Margin="0,0,11,0" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{loc:Str set2_webcam_chip_label}" Foreground="{DynamicResource TextLightBrush}"
+                           FontWeight="Bold" FontSize="14"/>
+                <TextBlock x:Name="TxtWebcamStatusChipPlay" Text="{loc:Str rf_webcam_stopped}"
+                           Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11"/>
+              </StackPanel>
+              <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnOpenDeviceSettings"
+                      Padding="12,6" CornerRadius="8" VerticalAlignment="Center" Cursor="Hand"
+                      Background="Transparent" Foreground="{DynamicResource PinkBrush}"
+                      BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" FontSize="11" FontWeight="SemiBold"
+                      Click="BtnOpenDeviceSettings_Click">
+                <TextBlock Text="{loc:Str set2_configure_in_settings}"/>
+              </Button>
+            </Grid>
+          </Border>
+        </Grid>
+        <UniformGrid Rows="1" Columns="3">
+          <Grid x:Name="SlotGaze">
+            <!-- PlayGazeCard / PlayGazeNeedsTracker are written by UpdateLabTrackerUi off the
+                 tracker-state event. Tracker dimming and the tier band are two independent states
+                 and they stack: an unentitled account with the camera off sees both. -->
+            <Border x:Name="PlayGazeCard" Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayGazeHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                    <Border Theme="{StaticResource PlayTitleGlyphPlate}">
+                      <fx:IconGlyph Kind="Target" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="{loc:Str label_gaze_minigame}" Theme="{StaticResource PlayCardTitle}"/>
+                    <Border Theme="{StaticResource PlayBadgePill}">
+                      <TextBlock Text="{loc:Str label_beta_2}" Theme="{StaticResource PlayBadgePillText}"/>
+                    </Border>
+                    <!-- Same registry entry ("GazeMinigame"), same popover. -->
+                    <Button x:Name="HelpBtnPlayGazeMinigame" Theme="{StaticResource HelpButtonStyle}"
+                            Tag="GazeMinigame" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBlock Grid.Row="2" Text="{loc:Str label_gaze_minigame_description}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <StackPanel Grid.Row="3">
+                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayGazeMinigame"
+                            ToolTip.Tip="{loc:Str tooltip_gaze_minigame_open}" HorizontalAlignment="Left"
+                            Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                            BorderThickness="0" FontWeight="Bold" FontSize="13" Cursor="Hand"
+                            Click="BtnGazeMinigame_Click">
+                      <TextBlock Text="{loc:Str btn_open}"/>
+                    </Button>
+                    <Border x:Name="PlayGazeNeedsTracker"
+                            Theme="{StaticResource PlayStatusPill}" Margin="0,12,0,0">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Start tracking to play" Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Grid>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+                <Border x:Name="PlayLockGaze"
+                        Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- Focus Gaze is a separate card from the Gaze Minigame (separate handler, separate
+               art, separate needs-tracker band). It is NOT part of SlotGaze. -->
+          <Grid x:Name="SlotFocusGaze">
+            <Border x:Name="PlayFocusCard" Theme="{StaticResource PlayCardT2}"
+                    fx:TierFxBorder.Tier="2" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayFocusHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                    <Border Theme="{StaticResource PlayTitleGlyphPlate}">
+                      <fx:IconGlyph Kind="Sparkle" Variant="Filled" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="{loc:Str label_focus_gaze}" Theme="{StaticResource PlayCardTitle}"/>
+                    <Button x:Name="HelpBtnPlayFocusGaze" Theme="{StaticResource HelpButtonStyle}"
+                            Tag="FocusGaze" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBlock Grid.Row="2" Text="{loc:Str label_focus_gaze_description}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,12"/>
+                  <StackPanel Grid.Row="3">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{loc:Str btn_enable}" Foreground="{DynamicResource TextLightBrush}" FontSize="14" VerticalAlignment="Center"/>
+                      <!-- The ONE Focus Gaze switch. ChkFocusGaze_Changed reads this control and
+                           writes TxtPlayFocusGazeStatus below. WPF's Checked + Unchecked pair is
+                           one IsCheckedChanged here. -->
+                      <CheckBox Grid.Column="1" x:Name="ChkPlayFocusGaze" Theme="{StaticResource ToggleStyle}"
+                                ToolTip.Tip="{loc:Str tooltip_focus_gaze_toggle}" VerticalAlignment="Center"
+                                IsCheckedChanged="ChkFocusGaze_Changed"/>
+                    </Grid>
+                    <TextBlock x:Name="TxtPlayFocusGazeStatus" Text=""
+                               Foreground="{DynamicResource SuccessGreenBrush}" FontSize="11" Margin="0,6,0,0"
+                               TextWrapping="Wrap"/>
+                    <Border x:Name="PlayFocusNeedsTracker"
+                            Theme="{StaticResource PlayStatusPill}" Margin="0,12,0,0">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Start tracking to enable" Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas, Courier New" FontSize="11" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Grid>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+                <Border x:Name="PlayLockFocusGaze"
+                        Theme="{StaticResource PlayLockBandT2}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="Beaker" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t2}" Theme="{StaticResource PlayLockTeaserT2}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- Blink Trainer: an EYES card, Tier 1, and it keeps its own page's gate - this card
+               only navigates. It does NOT take the tracker-dimming treatment its two neighbours
+               do: the Blink Trainer page starts its own camera. -->
+          <Grid x:Name="SlotBlinkTrainer">
+            <Border Theme="{StaticResource PlayCardT1}"
+                    fx:TierFxBorder.Tier="1" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayBlinkHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                    <Border Theme="{StaticResource PlayTitleGlyphPlate}">
+                      <fx:IconGlyph Kind="Eye" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="{loc:Str tab_blink_trainer}" Theme="{StaticResource PlayCardTitle}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_blink}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayBlinkTrainer" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnLabBlinkTrainerOpenNew_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="1"/>
+                <Border x:Name="PlayLockBlink"
+                        Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+        </UniformGrid>
+
+        <!-- ===================== ZONE: SESSIONS =====================
+             Three ways to commit to a run: sit the evaluation, scroll until you can't, or hand
+             over the keys on a timer. -->
+        <Grid x:Name="ZoneSessions" Margin="2,18,2,8" ColumnDefinitions="Auto,*">
+          <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_sessions}" Theme="{StaticResource PlayZoneTag}"/>
+          <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
+        </Grid>
+        <!-- Columns FIXED at 3, but Rows deliberately UNSET here, unlike its neighbours. This zone
+             is the one whose card count varies: Just Drop is hidden until the server opens it, and
+             UniformGrid gives a hidden child no cell. With Rows unset it derives ceil(visible / 3). -->
+        <UniformGrid Columns="3">
+          <!-- Four gate states, not two (Premium / Available / Spent / NeedsLogin). The card
+               carries the band; the PAGE keeps RefreshGradedIntakeGate and the launch. Every state
+               navigates - a Spent user has to be able to read why. -->
+          <Grid x:Name="SlotGradedIntake">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayIntakeHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str tab_gradedintake}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_intake}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,10"/>
+                  <StackPanel Grid.Row="3">
+                    <!-- The state line: written by RefreshPlayCards from the SAME
+                         IntakePassService.State that RefreshGradedIntakeGate reads. Premium sees
+                         nothing here at all - patrons must never learn the free weekly pass exists. -->
+                    <TextBlock x:Name="TxtPlayIntakeState" Text=""
+                               Foreground="{DynamicResource PinkBrush}" FontFamily="Consolas, Courier New" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,0,0,12" IsVisible="False"/>
+                    <StackPanel Orientation="Horizontal">
+                      <!-- Every state navigates. Refusing the click here would hide the
+                           explanation the page's four-state gate exists to give. -->
+                      <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayGradedIntake" Cursor="Hand"
+                              Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                              BorderThickness="0" FontWeight="Bold" FontSize="13"
+                              Click="BtnPlayGradedIntake_Click">
+                        <TextBlock Text="{loc:Str btn_open}"/>
+                      </Button>
+                      <!-- The pass is handed out by the Home logo tile's flip ceremony, so "where
+                           do I get one" has exactly one honest answer. Shown only when Available. -->
+                      <Button Theme="{StaticResource Aero2Button}" x:Name="BtnPlayIntakePassHome"
+                              Cursor="Hand" IsVisible="False"
+                              Margin="10,0,0,0" Padding="14,8" CornerRadius="9" Background="Transparent"
+                              Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}"
+                              BorderThickness="1" FontWeight="SemiBold" FontSize="12"
+                              Click="BtnPlayIntakePassHome_Click">
+                        <TextBlock Text="{loc:Str pl6_intake_pass_home}"/>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+                <!-- Gold, and the "Weekly pass" teaser rather than "Patron only": this is not a
+                     tier question. A free account holding this week's pass is entitled, and
+                     RefreshPlayCards reads the pass, not the tier. -->
+                <Border x:Name="PlayLockIntake"
+                        Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_pass}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- For You is a window, not a tab: the card must call ShowTab("fyp"), which ShowTab
+               intercepts into OpenFypFeed (the shared, gated launch path). Never call
+               FypHostService.Launch() from here. -->
+          <Grid x:Name="SlotFyp">
+            <Border Theme="{StaticResource PlayCardT1}"
+                    fx:TierFxBorder.Tier="1" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayFypHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str tab_fyp}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_fyp}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayFyp" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayFyp_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <fx:TierBadge x:Name="PlayBadgeFyp"
+                              Theme="{StaticResource PlayTierBadge}" Tier="1"/>
+                <Border x:Name="PlayLockFyp"
+                        Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+          <!-- Navigates to ShowTab("lockdown"). The activation double-warning and
+               App.Lockdown.Activate stay on that page; nothing here re-implements them. -->
+          <Grid x:Name="SlotLockdown">
+            <Border Theme="{StaticResource PlayCardT1}"
+                    fx:TierFxBorder.Tier="1" fx:TierFxBorder.RimThickness="3">
+              <Grid>
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                  <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                    <Grid>
+                      <Border x:Name="PlayLockdownHeroPlate" CornerRadius="16,16,0,0"/>
+                      <Border CornerRadius="16,16,0,0">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
+                            <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                            <GradientStop Color="Transparent" Offset="0.9"/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <TextBlock Grid.Row="1" Text="{loc:Str tab_lockdown_mode}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                  <TextBlock Grid.Row="2" Text="{loc:Str pl6_card_blurb_lockdown}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                  <!-- Navigation only. The duration dial, the double warning and
+                       App.Lockdown.Activate stay on that page - this card must not be a second way
+                       to take someone's keys away for an hour. -->
+                  <Button Theme="{StaticResource Aero2Button}" Grid.Row="3" x:Name="BtnPlayLockdown" Cursor="Hand"
+                          HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                          Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                          BorderThickness="0" FontWeight="Bold" FontSize="13"
+                          Click="BtnPlayLockdown_Click">
+                    <TextBlock Text="{loc:Str btn_open}"/>
+                  </Button>
+                </Grid>
+                <fx:TierBadge Theme="{StaticResource PlayTierBadge}" Tier="1"/>
+                <Border x:Name="PlayLockLockdown"
+                        Theme="{StaticResource PlayLockBand}" Margin="-22">
+                  <StackPanel VerticalAlignment="Center">
+                    <fx:IconGlyph Kind="LockClosed" Foreground="{DynamicResource IconTier1Brush}" Theme="{StaticResource PlayLockGlyph}"/>
+                    <TextBlock Text="{loc:Str hm3_rail_lock_t1}" Theme="{StaticResource PlayLockTeaser}"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+        </UniformGrid>
+
+        <!-- ===================== ZONE: MORE =====================
+             Full-width STRIPS rather than third-width cards. The strip form is the honest one for
+             what this row does: Loom is a signpost to another door, not a launch. -->
+        <Grid Margin="2,18,2,8" ColumnDefinitions="Auto,*">
+          <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_more}" Theme="{StaticResource PlayZoneTag}"/>
+          <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
+        </Grid>
+        <!-- Loom NAVIGATES, it does not launch: ShowTab("studio") + FocusRackEntry("spiral"),
+             through OpenStudioModule. A second Launch() button here would be the duplicate-editor
+             failure the restructure forbids. -->
+        <Grid x:Name="SlotLoom">
+          <!-- Padding 0 overrides PlayCard's 22 so the art bleeds to the strip's rounded left
+               edge; the copy carries its own inset instead. -->
+          <Border Theme="{StaticResource PlayCard}" Padding="0" MinHeight="118">
+            <Grid ColumnDefinitions="216,*,Auto">
+              <!-- features/loom.png. The scrim Border on top of it is the same bottom-to-top fade
+                   every card hero carries, turned 90°. -->
+              <Border Grid.Column="0" CornerRadius="15,0,0,15" ClipToBounds="True">
+                <Grid>
+                  <Border x:Name="PlayLoomHeroPlate" CornerRadius="15,0,0,15"/>
+                  <Border CornerRadius="15,0,0,15">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
+                        <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+                        <GradientStop Color="Transparent" Offset="0.85"/>
+                      </LinearGradientBrush>
+                    </Border.Background>
+                  </Border>
+                </Grid>
+              </Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,20,20,20">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <Border Theme="{StaticResource PlayTitleGlyphPlate}">
+                    <fx:IconGlyph Kind="Link" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="{loc:Str pl6_loom_title}" Theme="{StaticResource PlayCardTitle}"/>
+                </StackPanel>
+                <TextBlock Text="{loc:Str pl6_loom_blurb}" Theme="{StaticResource PlayCardBlurb}" MaxWidth="560" HorizontalAlignment="Left"/>
+              </StackPanel>
+              <Button Theme="{StaticResource Aero2Button}" Grid.Column="2" x:Name="BtnPlayLoom" Cursor="Hand"
+                      VerticalAlignment="Center" Margin="0,0,24,0" Padding="18,9" CornerRadius="9"
+                      Background="Transparent" Foreground="{DynamicResource PinkBrush}"
+                      BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1" FontWeight="SemiBold" FontSize="12"
+                      Click="BtnPlayLoom_Click">
+                <TextBlock Text="{loc:Str pl6_open_in_studio}"/>
+              </Button>
+            </Grid>
+          </Border>
+        </Grid>
+
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -1,0 +1,223 @@
+<!-- PORTED from ConditioningControlPanel/Features/BouncingTextFeatureControl.xaml (7.4.5, Readable Rows).
+     Order, every x:Name and every loc key are preserved; the layout is the roomy page of 2026-12-24, as
+     FlashFeatureControl.axaml. Deviations, all forced by real WPF/Avalonia differences:
+       Style="{StaticResource X}"        ->  Theme="{StaticResource X}" (OptionRow, RowComboBoxStyle too)
+       {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
+       ToolTip="..."                     ->  ToolTip.Tip="..."
+       helpers:EmojiTextBlock            ->  TextBlock
+       Visibility="Collapsed"            ->  IsVisible="False"
+       Content="{loc:Str ...}" on Button ->  a <TextBlock> child (trap 1)
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
+       feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
+       all event handlers                ->  wired in code-behind (porting convention) -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
+             xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.BouncingTextFeatureControl"
+             rows:RowHue.TintSliders="True">
+
+    <!-- Roomy page (owner 2026-12-24), the same look as Flash Images: Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml.
+         The root stays a Panel: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
+
+        <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="bouncingtext" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:StrBare label_bouncing_text}" ToolTip.Tip="{loc:Str tooltip_dvd_screensaver_style_bouncing_text_customiza}"/>
+
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+                <StackPanel>
+                    <!-- ONE dense controls card: the three dials, the colour mode, then the switches. -->
+                    <Border Theme="{StaticResource SettingCardStyle}">
+                        <Grid>
+                            <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                            <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                    Background="{StaticResource SectionHueStudioBrush}"/>
+                            <StackPanel Margin="14,6,12,8">
+
+                                <!-- What a bounce pays (it was the old title's second line). -->
+                                <DockPanel Margin="0,6,0,0" TextElement.Foreground="{StaticResource TextMutedBrush}">
+                                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Money" Size="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{loc:StrBare label_10_xp_per_bounce}" FontSize="11.5" TextWrapping="Wrap"/>
+                                </DockPanel>
+
+                                <feat:OptionSection Key="bouncingtext.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                                <rows:RowColumns>
+                                <!-- Speed -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_bounce_speed_1_slow_10_fast}">
+                                    <rows:RowLabel Text="{loc:Str setting_speed}" Emblem="Fast"/>
+                                    <Slider x:Name="SliderSpeed" feat:OptionSection.Setting="BouncingTextSpeed" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="5"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtSpeed" Text="5"/>
+                                </rows:RowCell>
+
+                                <!-- Size -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_text_size_50_small_100_normal_300_huge}">
+                                    <rows:RowLabel Text="{loc:Str setting_size}" Emblem="Big"/>
+                                    <Slider x:Name="SliderSize" feat:OptionSection.Setting="BouncingTextSize" sessionLock:SessionLock.Owned="True" Minimum="50" Maximum="300" Value="100"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtSize" Text="100%"/>
+                                </rows:RowCell>
+
+                                <!-- Opacity -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_bouncing_text_opacity_10_ghostly_100_solid}">
+                                    <rows:RowLabel Text="{loc:Str setting_opacity}" Emblem="Clear"/>
+                                    <Slider x:Name="SliderOpacity" feat:OptionSection.Setting="BouncingTextOpacity" Minimum="10" Maximum="100" Value="100"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtOpacity" Text="100%"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="bouncingtext.look" Title="{loc:Str studio_section_look}" Theme="Look">
+                                <rows:RowColumns>
+                                <!-- Colour mode -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_random_rerolls_every_bounce_fixed_keeps_one_c}">
+                                    <rows:RowLabel Text="{loc:Str setting_color_mode}" Emblem="Colour"/>
+                                    <ComboBox x:Name="CmbColorMode" feat:OptionSection.Setting="BouncingTextColorMode" Width="180" VerticalAlignment="Center"
+                                              Theme="{StaticResource RowComboBoxStyle}">
+                                        <ComboBoxItem Content="{loc:Str option_color_random}"/>
+                                        <ComboBoxItem Content="{loc:Str option_color_fixed}"/>
+                                        <ComboBoxItem Content="{loc:Str option_color_rainbow}"/>
+                                    </ComboBox>
+                                </rows:RowCell>
+
+                                <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_bouncing_font_any_installed}">
+                                    <rows:RowLabel Text="{loc:Str label_font}" Emblem="Words"/>
+                                    <ComboBox x:Name="CmbFont" feat:OptionSection.Setting="BouncingTextFont" Width="180" VerticalAlignment="Center"
+                                              Theme="{StaticResource RowComboBoxStyle}"/>
+                                </rows:RowCell>
+
+                                <!-- Shown by code-behind only while "fixed" is the colour mode. -->
+                                <Grid x:Name="PanelFixedColor" rows:RowColumns.Wide="True" MinHeight="46" IsVisible="False" ColumnDefinitions="Auto,Auto">
+                                    <TextBlock Grid.Column="0" Text="{loc:Str setting_text_color}" Margin="0,0,12,0" MaxWidth="180" TextWrapping="Wrap"
+                                               FontFamily="{x:Static rows:RowFonts.Nunito}" FontSize="{x:Static rows:RowFonts.LabelSize}" FontWeight="Bold"
+                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="ColorSwatch" Width="24" Height="24" CornerRadius="6"
+                                                BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                                                Background="#FF69B4" Margin="0,0,8,0"/>
+                                        <Button x:Name="BtnChooseColor" Theme="{StaticResource SmallPinkButton}">
+                                            <TextBlock Text="{loc:Str btn_choose_color}"/>
+                                        </Button>
+                                        <Button x:Name="BtnResetColor" Theme="{StaticResource SmallPinkButton}"
+                                                Margin="6,0,0,0">
+                                            <TextBlock Text="{loc:Str btn_reset}"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="bouncingtext.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                                <rows:RowColumns>
+                                <!-- Second text -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_second_independent_bouncing_text}">
+                                    <rows:RowLabel Text="{loc:Str setting_second_text}" Emblem="Words"
+                                                   IsOn="{Binding #ChkSecondText.IsChecked}"/>
+                                    <CheckBox x:Name="ChkSecondText"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+
+                                <!-- Show over videos -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_keep_bouncing_text_visible_on_top_of_fullscre}">
+                                    <rows:RowLabel Text="{loc:Str setting_show_over_videos}" Emblem="Layers"
+                                                   IsOn="{Binding #ChkAlwaysOnTop.IsChecked}"/>
+                                    <CheckBox x:Name="ChkAlwaysOnTop"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Effects: its own card, same row grammar. -->
+                    <Border Theme="{StaticResource SettingCardStyle}"
+                            ToolTip.Tip="{loc:Str tooltip_bouncing_text_effects_combine_freely}">
+                        <Grid>
+                            <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                            <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                    Background="{StaticResource SectionHueStudioBrush}"/>
+                            <StackPanel Margin="14,6,12,8">
+                                <feat:OptionSection Key="bouncingtext.effects" Title="{loc:Str studio_section_effects}" Theme="Look">
+                                <rows:RowColumns>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_breathing}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxBreathing.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxBreathing"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_wobble}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxWobble.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxWobble"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_spin}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxSpin.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxSpin"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_squash}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxSquash.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxSquash"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_corner_burst}" Emblem="Corners"
+                                                   IsOn="{Binding #ChkFxCornerBurst.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxCornerBurst"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_outline}" Emblem="Colour"
+                                                   IsOn="{Binding #ChkOutline.IsChecked}"/>
+                                    <CheckBox x:Name="ChkOutline"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_velocity_tilt}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxVelocityTilt.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxVelocityTilt"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Button x:Name="BtnEditPhrases" Theme="{DynamicResource OutlineButton}" HorizontalAlignment="Stretch">
+                        <fx:IconLabel Key="btn_edit_phrases"/>
+                    </Button>
+
+                    <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                    <super:SuperBox x:Name="SuperBoxMain" Kind="Scrawl"/>
+                </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
+
+        <!-- LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): a small whole desktop where the effect plays with fake content.
+             It stands still while the options scroll. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="bouncingtext" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
+
+    </rows:RoomyPage>
+</UserControl>

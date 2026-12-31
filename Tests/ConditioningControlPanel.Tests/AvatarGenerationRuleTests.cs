@@ -16,11 +16,7 @@ public class AvatarGenerationRuleTests
 {
     private static string RepoRoot()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
+        return SourceRoots.RepoRoot;
     }
 
     private static string App(string rel) => Path.Combine(RepoRoot(), "ConditioningControlPanel", rel);
@@ -80,17 +76,18 @@ public class AvatarGenerationRuleTests
     [Fact]
     public void Registry_KeepsTheOldSetRows_AndReadsTheV2RowsApart()
     {
-        var (sets, generations) = AvatarGenerationRule.ParseRegistry(File.ReadAllText(App("Resources/avatar_emotes_registry.json")));
+        var (sets, generations) = AvatarGenerationRule.ParseRegistry(File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "Assets", "avatar_emotes_registry.json")));
 
         Assert.Equal(new[] { 1, 2, 3, 4 }, sets.Where(s => s.modId == BuiltInMods.LockedId).Select(s => s.set).OrderBy(x => x));
         foreach (var mod in new[] { BuiltInMods.BambiSleepId, BuiltInMods.SissyHypnoId, BuiltInMods.CCPDefaultId })
         {
             Assert.Equal(new[] { (mod, 1, "avatar0_emotes") }, sets.Where(s => s.modId == mod).ToArray());
-            Assert.Equal(new[] { (mod, "v2", "rain_emotes") }, generations.Where(g => g.modId == mod).ToArray());
+            // Owner 2026-12-08: the new 3D avatar takes the V2 slot; Rain's clips stay in the tree, unregistered.
+            Assert.Equal(new[] { (mod, "v2", "avatar3d_emotes") }, generations.Where(g => g.modId == mod).ToArray());
         }
         // Locked's Circe has no V2; a generation row is never an avatar set.
         Assert.DoesNotContain(generations, g => g.modId == BuiltInMods.LockedId);
-        Assert.DoesNotContain(sets, s => s.folder == "rain_emotes");
+        Assert.DoesNotContain(sets, s => s.folder == "rain_emotes" || s.folder == "avatar3d_emotes");
     }
 
     [Fact]

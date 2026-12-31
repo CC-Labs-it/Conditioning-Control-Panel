@@ -392,6 +392,7 @@ public class LeashUiTests
         var keys = new HashSet<string>();
         var sources = Directory.GetFiles(Path.Combine(root, "ConditioningControlPanel", "Controls", "Leash"), "*.cs").ToList();
         sources.Add(Path.Combine(root, "ConditioningControlPanel", "MainWindow", "MainWindow.Leash.cs"));
+        sources.Add(SourceRoots.FindProductFile("Services", "Leash", "LeashUiRules.cs")); // moved to CCP.Core
         foreach (var f in sources)
             foreach (Match m in Regex.Matches(File.ReadAllText(f), "\"(leash_[a-z0-9_]*[a-z0-9])\""))
                 keys.Add(m.Groups[1].Value);
@@ -409,7 +410,7 @@ public class LeashUiTests
         foreach (var p in LeashUiRules.Praise) keys.Add("leash_praise_" + p);
         Assert.True(keys.Count > 120, "found only " + keys.Count);
 
-        var dir = Path.Combine(root, "ConditioningControlPanel", "Localization", "Languages");
+        var dir = Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!;
         foreach (var lang in new[] { "en", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "zh-CN" })
         {
             var raw = File.ReadAllBytes(Path.Combine(dir, lang + ".json"));

@@ -128,7 +128,9 @@ public class EmiLockerOutfitTests
         // page's clamp lives in the file that writes the key, so a blob carrying a garment nobody
         // bought would otherwise dress her anyway. If the two maps drift, one of the clamps is
         // guarding a prize that does not exist.
-        var locker = Read("Resources", "web", "arcademy", "shell", "locker.js");
+        // Web assets are shared bytes at the repo-root /Assets tree, not under the head.
+        var locker = File.ReadAllText(Path.Combine(
+            RepoRoot(), "Assets", "web", "arcademy", "shell", "locker.js"));
         var host = Read("Services", "Arcademy", "ArcademyHostService.cs");
 
         foreach (var outfit in EmiChains.Outfits)

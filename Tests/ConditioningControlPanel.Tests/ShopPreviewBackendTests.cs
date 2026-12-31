@@ -24,7 +24,7 @@ public class ShopPreviewBackendTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources"))) dir = dir.Parent;
         Assert.NotNull(dir);
-        var path = Path.Combine(dir!.FullName, "ConditioningControlPanel", "Resources", "web", "prizecounter", "mock", "state.sample.json");
+        var path = Path.Combine(dir!.FullName, "Assets", "web", "prizecounter", "mock", "state.sample.json");
         return JObject.Parse(File.ReadAllText(path));
     }
 

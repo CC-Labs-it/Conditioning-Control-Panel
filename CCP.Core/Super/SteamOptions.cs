@@ -30,10 +30,16 @@ public static class SteamOptions
     /// <summary><see cref="Level(double,double)"/> scaled by the reach, the starting rim included (owner
     /// 2026-11-18, tier-2 round: the old curve held only the creep back, so the bottom still kept the
     /// 0.45 rim, a band a fifth of the screen deep). Now 10 percent is a thin faint line at the very
-    /// edges, 25 about a tenth of the height, 100 the fog as shipped. The creep still covers the same
+    /// edges, 25 about an eighth of the height, 100 the fog as shipped. The creep still covers the same
     /// share of the way in the same time, so a low reach is a slow rim, never a fog that stops dead.</summary>
     public static double Level(double ageSeconds, double creepSeconds, int reachPct)
-        => Level(ageSeconds, creepSeconds) * ClampReach(reachPct) / 100.0;
+    {
+        // SteamField measures distance as a fraction of the half-height. The stock
+        // level overshoots 1 for full opacity at the centre only at full reach.
+        var reach = ClampReach(reachPct);
+        var level = Level(ageSeconds, creepSeconds);
+        return reach == ReachMax ? level : level / 1.5 * (reach / 100.0);
+    }
 
     /// <summary>The filter opacity (0..1) at which the fog is as thick as it shipped (the filter's own default, 10 percent).</summary>
     public const double StrengthPivot = 0.10;

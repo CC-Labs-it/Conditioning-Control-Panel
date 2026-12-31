@@ -95,7 +95,8 @@ public class TickStepTests
     [Theory]
     [InlineData("Services/AttentionCheckService.cs", "_dwellMs += TickMs")]
     [InlineData("Lab/GazeMinigame/GazeMinigameWindow.xaml.cs", "_correctMs += tickMs")]
-    [InlineData("Windows/WebcamCalibrationWindow.xaml.cs", "dwellMs += TickMs")]
+    [InlineData("../CCP.Core/Services/Webcam/BubbleAccuracyTest.cs", "DwellMs += TickMs")]   // the port: both heads' calibration dwell
+    [InlineData("../CCP.Avalonia/Views/Lab/GazeMinigame/GazeMinigameWindow.axaml.cs", "_correctMs += tickMs")]
     public void Gaze_dwells_count_real_time(string file, string oldCount)
     {
         var src = ReadSource(file.Split('/'));

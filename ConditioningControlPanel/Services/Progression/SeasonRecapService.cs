@@ -17,11 +17,6 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public static class SeasonRecapService
     {
-        private static string SnapshotDir => Path.Combine(App.UserDataPath, "season-recaps");
-
-        private static string PathFor(string seasonKey) =>
-            Path.Combine(SnapshotDir, $"{seasonKey}.json");
-
         /// <summary>
         /// Current season key, "yyyy-MM". The season boundary is SERVER-authoritative: the
         /// server rotates the season (and fires the level_reset) on its own schedule, which is
@@ -32,16 +27,7 @@ namespace ConditioningControlPanel.Services
         /// So prefer the server's CurrentSeason; fall back to wall-clock only when it's unknown
         /// (not logged in / invite users) or not in yyyy-MM form.
         /// </summary>
-        public static string CurrentSeasonKey
-        {
-            get
-            {
-                var server = App.Settings?.Current?.CurrentSeason;
-                if (!string.IsNullOrWhiteSpace(server) && LooksLikeMonthKey(server!))
-                    return server!;
-                return DateTime.UtcNow.ToString("yyyy-MM");
-            }
-        }
+        public static string CurrentSeasonKey => EnhancementAnalytics.CurrentSeasonKey(App.Settings?.Current, DateTime.UtcNow);
 
         /// <summary>
         /// True when <see cref="CurrentSeasonKey"/> is the SERVER's key rather than the wall-clock
@@ -69,10 +55,7 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>True if the string is a "yyyy-MM" month key (so it's safe to compare/order with our keys).</summary>
-        internal static bool LooksLikeMonthKey(string k) =>
-            k.Length == 7 && k[4] == '-'
-            && int.TryParse(k.Substring(0, 4), out _)
-            && int.TryParse(k.Substring(5, 2), out _);
+        internal static bool LooksLikeMonthKey(string k) => ProfileAdopt.LooksLikeMonthKey(k);
 
         /// <summary>
         /// Whether a season key just handed to us by the server should replace the local
@@ -89,14 +72,8 @@ namespace ConditioningControlPanel.Services
         /// stale read, and taking it would let the recap fire a second time for a season already
         /// recapped, or roll the live stats bucket backwards.
         /// </summary>
-        internal static bool ShouldAdoptServerSeason(string? serverSeason, string? localSeason)
-        {
-            if (string.IsNullOrWhiteSpace(serverSeason) || !LooksLikeMonthKey(serverSeason!))
-                return false;
-            if (string.IsNullOrWhiteSpace(localSeason) || !LooksLikeMonthKey(localSeason!))
-                return true;
-            return string.CompareOrdinal(serverSeason!, localSeason!) > 0;
-        }
+        internal static bool ShouldAdoptServerSeason(string? serverSeason, string? localSeason) =>
+            ProfileAdopt.ShouldAdoptServerSeason(serverSeason, localSeason);
 
         /// <summary>
         /// Whether this install should take the server's season key QUIETLY: write it down, roll
@@ -327,12 +304,7 @@ namespace ConditioningControlPanel.Services
             App.Logger?.Information("SeasonRecap: rolled season counters to {Season}", newSeasonKey);
         }
 
-        public static int PercentileFor(int rank, int total)
-        {
-            if (rank <= 0 || total <= 0) return 0;
-            var pct = (int)Math.Ceiling((double)rank / total * 100);
-            return Math.Min(99, Math.Max(1, pct));
-        }
+        public static int PercentileFor(int rank, int total) => EnhancementAnalytics.PercentileFor(rank, total);
 
         public static bool HasMeaningfulData(SeasonRecapSnapshot s) =>
             s.SeasonMinutes > 0 || s.SessionCount > 0 || s.FeatureUse.Count > 0
@@ -340,63 +312,13 @@ namespace ConditioningControlPanel.Services
 
         // ---------- persistence / re-view ----------
 
-        public static void Save(SeasonRecapSnapshot snapshot)
-        {
-            try
-            {
-                Directory.CreateDirectory(SnapshotDir);
-                var json = JsonConvert.SerializeObject(snapshot, Formatting.Indented);
-                File.WriteAllText(PathFor(snapshot.SeasonKey), json);
-                App.Logger?.Information("SeasonRecap: saved snapshot for {Season}", snapshot.SeasonKey);
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning(ex, "SeasonRecap: failed to save snapshot for {Season}", snapshot.SeasonKey);
-            }
-        }
-
-        public static SeasonRecapSnapshot? Load(string seasonKey)
-        {
-            try
-            {
-                var path = PathFor(seasonKey);
-                if (!File.Exists(path)) return null;
-                return JsonConvert.DeserializeObject<SeasonRecapSnapshot>(File.ReadAllText(path));
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning(ex, "SeasonRecap: failed to load snapshot {Season}", seasonKey);
-                return null;
-            }
-        }
-
+        // Persistence lives in Core (SeasonRecapStore) so both heads read the same snapshots.
+        public static void Save(SeasonRecapSnapshot snapshot) => SeasonRecapStore.Save(snapshot);
+        public static SeasonRecapSnapshot? Load(string seasonKey) => SeasonRecapStore.Load(seasonKey);
         /// <summary>Most recently completed season's snapshot, or null if none exist yet.</summary>
-        public static SeasonRecapSnapshot? LoadLatest()
-        {
-            var keys = ListSeasonKeys();
-            return keys.Count == 0 ? null : Load(keys[0]);
-        }
-
+        public static SeasonRecapSnapshot? LoadLatest() => SeasonRecapStore.LoadLatest();
         /// <summary>Available snapshot season keys, newest first.</summary>
-        public static List<string> ListSeasonKeys()
-        {
-            try
-            {
-                if (!Directory.Exists(SnapshotDir)) return new List<string>();
-                return Directory.GetFiles(SnapshotDir, "*.json")
-                    .Select(Path.GetFileNameWithoutExtension)
-                    .Where(k => !string.IsNullOrEmpty(k))
-                    .OrderByDescending(k => k, StringComparer.Ordinal)
-                    .Cast<string>()
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning(ex, "SeasonRecap: failed to list snapshots");
-                return new List<string>();
-            }
-        }
-
-        public static bool HasAnySnapshot() => ListSeasonKeys().Count > 0;
+        public static List<string> ListSeasonKeys() => SeasonRecapStore.ListSeasonKeys();
+        public static bool HasAnySnapshot() => SeasonRecapStore.HasAnySnapshot();
     }
 }

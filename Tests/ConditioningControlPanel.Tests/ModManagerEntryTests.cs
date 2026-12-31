@@ -160,7 +160,9 @@ public class ModManagerEntryTests
     [Fact]
     public void TheNewCopyShipsInEveryLanguageAndNoLongerPointsAtTheTitleBar()
     {
-        var langDir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        // The catalogue lives in CCP.Core in this tree; SourceRoots probes every product root so
+        // this keeps pinning the same nine files wherever they sit.
+        var langDir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(langDir, "*.json");
         Assert.Equal(10, files.Length);
 

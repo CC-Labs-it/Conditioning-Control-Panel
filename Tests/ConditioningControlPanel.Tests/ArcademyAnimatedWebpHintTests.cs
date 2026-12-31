@@ -141,7 +141,7 @@ public class ArcademyAnimatedWebpHintTests
     }
 
     private static string ReadWebSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "ConditioningControlPanel", "Resources", "web", "arcademy" }
+        File.ReadAllText(Path.Combine(new[] { RepoRoot(), "Assets", "web", "arcademy" }
             .Concat(parts).ToArray()));
 
     /// <summary>Every page-side "does this url cost a decoder and a clock" test, by file. They are
@@ -206,8 +206,7 @@ public class ArcademyAnimatedWebpHintTests
         // The extension cannot say which lane a webp belongs to, so it is a candidate for both
         // and the probe decides. Dropping it back out of the loop lane would leave an
         // animated-webp-only library with an empty loop pool and a dead-looking wall.
-        var host = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel",
-            "Services", "Arcademy", "ArcademyHostService.cs"));
+        var host = SourceRoots.ReadProductFile("Services", "Arcademy", "ArcademyHostService.cs");
         var loop = Regex.Match(host, @"LocalLoopExts\s*=\s*\{(?<body>[^}]*)\}");
         Assert.True(loop.Success, "LocalLoopExts is no longer an array initialiser");
         Assert.Contains("\".webp\"", loop.Groups["body"].Value, StringComparison.Ordinal);

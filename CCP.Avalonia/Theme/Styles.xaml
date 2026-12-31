@@ -1,0 +1,1761 @@
+<!-- PORTED from ConditioningControlPanel/Resources/Theme/MainWindow.xaml - keep the values in step.
+
+     Unlike Colors.xaml and Brushes.xaml, this one is NOT a straight copy. WPF's keyed
+     `<Style x:Key TargetType>` has no direct Avalonia equivalent: Avalonia's `Style` is
+     selector-based and implicit, so a *keyed, reusable* style is a `ControlTheme`. The setters
+     inside are otherwise identical.
+
+     Consequence at the call site: WPF's  Style="{StaticResource SectionPanel}"
+     becomes Avalonia's        Theme="{StaticResource SectionPanel}"
+
+     That one substitution is the bulk of the work in porting a view, which is why it is worth
+     writing down here rather than rediscovering it 193 times.
+
+     Shared themes used by the ported views live here. MainWindow.xaml still has unported
+     keyed session/art/emote themes; see theme-main-window
+     in docs/avalonia-parity.html for the named follow-up lane.
+     Controls.xaml keys are shared here, including the three Deeper button themes.
+     Action/Secondary/Outline carry WPF's 80ms press / 150ms BackEase(0.3) release.
+     SecondaryButton/PinkButton include opt-in HudPlank depth. The ToggleStyle spark exit fades
+     through ToggleSpark (restack b179). -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+                    xmlns:theme="clr-namespace:ConditioningControlPanel.Avalonia.Theme"
+                    xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows">
+
+  <!-- MainWindow.xaml:525 -->
+  <ControlTheme x:Key="SectionPanel" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="Margin" Value="0,0,0,8"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+  </ControlTheme>
+
+  <!-- Readability pass (polish 8, MainWindow.xaml baff475e4 / 4f22d0478): THE TYPE SCALE. Six levels,
+       one shared theme each: 26 / 18 / 13.5 / 13 / 11.5 / 11. WPF "/Fonts/#Fredoka" is not packed
+       on this head, so the family falls back by name (as ChaosHudWindow does). -->
+  <ControlTheme x:Key="Type.PageTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+    <Setter Property="FontSize" Value="26"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="TextWrapping" Value="NoWrap"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.PageSubtitle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.SectionHeader" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="Consolas, Courier New"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+    <Setter Property="Margin" Value="0,0,0,6"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.CardTitle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="18"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.Body" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.Label" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+  </ControlTheme>
+  <ControlTheme x:Key="Type.Caption" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:606. Polish 8: the eyebrow of the type scale (11 Bold Consolas in the section
+       ink, was 14 SemiBold PinkSoft); every SectionHeader user follows. -->
+  <ControlTheme x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource Type.SectionHeader}">
+    <Setter Property="Margin" Value="0,0,0,8"/>
+  </ControlTheme>
+
+  <!-- WPF MainWindow.xaml:621 (Readable Rows): the title of a Settings card wears the look of an
+       OptionSection fold header (22 SemiBold Fredoka) so it leads its 16 px Bold rows. The card
+       still sets its own hue as Foreground. -->
+  <ControlTheme x:Key="SettingsCardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
+    <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </ControlTheme>
+
+  <!-- WPF MainWindow.xaml:22: one implicit tooltip theme. No Effect/offscreen layer;
+       the framework's owner placement defaults to Pointer (WPF Mouse).
+       What a WPF player sees: the style sets HasDropShadow False (MainWindow.xaml:31, the layered-popup deadlock fix,
+       App.xaml:36-42), and a ToolTip without a drop shadow is hosted in a NON-layered popup, which draws the
+       template's CornerRadius 6 as square corners (Inputs.xaml:25-26), with no shadow and no fade (WPF animates
+       only a transparent popup). So the head's tip is square, shadowless and appears at once. -->
+  <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,6"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ToolTip">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Current WPF Resources/Theme/MainWindow.xaml:739: 22px help chrome and owner tooltip delays.
+       Ordinary help expires after 60 seconds; interactive HelpPopover keeps its own lifetime. -->
+  <ControlTheme x:Key="HelpButtonStyle" TargetType="Button">
+    <Setter Property="Width" Value="22"/>
+    <Setter Property="Height" Value="22"/>
+    <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource SecondaryBrush}"/>
+    <Setter Property="Cursor" Value="Help"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="fx:ToolTipLifetime.Duration" Value="60000"/>
+    <Setter Property="ToolTip.ShowDelay" Value="100"/>
+    <Setter Property="ToolTip.BetweenShowDelay" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="11" Width="{TemplateBinding Width}" Height="{TemplateBinding Height}">
+          <TextBlock Text="?" FontSize="13" FontWeight="SemiBold" Margin="0,-1,0,0"
+                     Foreground="{TemplateBinding Foreground}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:16. Lives here rather than Brushes.xaml because SettingCardStyle references
+       it as a same-dictionary StaticResource, which the WPF original comments on explicitly. -->
+  <LinearGradientBrush x:Key="VelvetCardBorderBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Color="#66FF7E6B" Offset="0"/>
+    <GradientStop Color="#22FF7E6B" Offset="0.45"/>
+    <GradientStop Color="#55FF69B4" Offset="1"/>
+  </LinearGradientBrush>
+
+  <!-- Controls.xaml:25. Used by 38 view sites. -->
+  <ControlTheme x:Key="SettingCardStyle" TargetType="Border">
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource VelvetCardBorderBrush}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Margin" Value="0,0,0,10"/>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:550. Used by 36 view sites. -->
+  <ControlTheme x:Key="SettingLabel" TargetType="TextBlock" BasedOn="{StaticResource Type.Body}">
+    <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+    <Setter Property="TextWrapping" Value="NoWrap"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </ControlTheme>
+
+  <!-- Controls.xaml:60-87: press scales to 0.97 over 80ms (linear), release returns over 150ms
+       with BackEase EaseOut Amplitude 0.3. Avalonia has no Enter/ExitActions, so the direction is
+       chosen by which Transitions the Border carries: :pressed swaps in the 80ms set. -->
+  <Transitions x:Key="PressReleaseTransitions">
+    <TransformOperationsTransition Property="{x:Static Visual.RenderTransformProperty}" Duration="0:0:0.15">
+      <TransformOperationsTransition.Easing>
+        <theme:BackEaseOutAmplitude Amplitude="0.3"/>
+      </TransformOperationsTransition.Easing>
+    </TransformOperationsTransition>
+  </Transitions>
+  <Transitions x:Key="PressDownTransitions">
+    <TransformOperationsTransition Property="{x:Static Visual.RenderTransformProperty}" Duration="0:0:0.08"/>
+  </Transitions>
+
+  <!-- The default Button: Fluent's, but with WPF's content alignment. WPF's stock Button style sets
+       Horizontal/VerticalContentAlignment Center, so a fixed-Width button (InputDialog Cancel/OK,
+       KnowledgeLinkEditor Cancel/Add, New Enhancement Cancel) centres its label; Fluent leaves it
+       Stretch and the label sat at the left. WPF also leaves the button itself Stretch, so a fixed-Width
+       button centres in its slot (HapticsSetup cards) and an unsized one fills it (Chaos FALL IN);
+       Fluent pins it Left. Keyed as the type's own theme so `BasedOn {x:Type Button}`
+       sites inherit it too; the BasedOn here still resolves to Fluent's (this key is not added yet). -->
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
+    <!-- Aero2's button border is square; Fluent rounds it 4px (ChatShortcutCapture Reset/Cancel). -->
+    <Setter Property="CornerRadius" Value="0"/>
+  </ControlTheme>
+
+  <!-- WPF's stock Aero2 Button template, for a WPF button that keeps it and only adds a Style trigger
+       (RoadmapDiaryDialog.xaml:33/125/139, RoadmapStepPopup.xaml:68). The template's own IsMouseOver and
+       IsPressed triggers set the inner border by TargetName, which beats the button's Background, so a
+       WPF player sees Aero2's blue plate on hover and press whatever the trigger sets; a Foreground
+       trigger still shows. Colours are Aero2's Button.* resources (PresentationFramework.Aero2). -->
+  <ControlTheme x:Key="Aero2Button" TargetType="Button">
+    <Setter Property="Background" Value="#FFDDDDDD"/>
+    <Setter Property="BorderBrush" Value="#FF707070"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Foreground" Value="Black"/>
+    <Setter Property="Padding" Value="1"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <!-- CornerRadius: a WPF <Style TargetType="Border"> in Button.Resources rounds Aero2's border
+             (QuizWindow.xaml:428-432); CornerRadius on the button is that here. -->
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}">
+          <ContentPresenter x:Name="contentPresenter" Margin="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="#FFBEE6FD"/>
+      <Setter Property="BorderBrush" Value="#FF3C7FB1"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#border">
+      <Setter Property="Background" Value="#FFC4E5F6"/>
+      <Setter Property="BorderBrush" Value="#FF2C628B"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#border">
+      <Setter Property="Background" Value="#FFF4F4F4"/>
+      <Setter Property="BorderBrush" Value="#FFADB2B5"/>
+    </Style>
+    <Style Selector="^:disabled /template/ ContentPresenter#contentPresenter">
+      <Setter Property="Foreground" Value="#FF838383"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- The one-off WPF dialog button: a <Button.Style> with a Border "border" (CornerRadius, Padding)
+       around a centred ContentPresenter and an IsMouseOver trigger only (RoadmapConfirmDialog.xaml:43,
+       RoadmapStartDialog.xaml:50, WelcomeDialog.xaml:83, ...). No pressed or disabled look, unlike
+       Fluent's Button, which greys and shrinks to 0.98 on press. Views set Background, CornerRadius,
+       Padding and font on the button and keep their own ":pointerover /template/ Border#border" rule. -->
+  <ControlTheme x:Key="WpfFaceButton" TargetType="Button">
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Controls.xaml:36. The press-feedback Storyboards (scale 0.97 in, BackEase out) become a
+       :pressed RenderTransform plus the direction-specific Transitions above.
+       WPF's bare <ContentPresenter/> also has to name what it presents on Avalonia. -->
+  <ControlTheme x:Key="ActionButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="15,8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                Background="{TemplateBinding Background}"
+                RenderTransformOrigin="50%,50%">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource DarkPinkBrush}"/>
+    </Style>
+    <Style Selector="^ /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressReleaseTransitions}"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressDownTransitions}"/>
+      <Setter Property="RenderTransform" Value="scale(0.97)"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:95. Same shape as ActionButton, different palette. -->
+  <ControlTheme x:Key="SecondaryButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Grid>
+          <Border x:Name="DepthDrop" VerticalAlignment="Bottom" Height="5" Margin="6,0,6,-5"
+                  CornerRadius="0,0,7,7" Background="{DynamicResource DepthDropBand}"
+                  IsHitTestVisible="False" IsVisible="False"/>
+          <Grid x:Name="DepthFace">
+            <Border x:Name="border" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}"
+                    RenderTransformOrigin="50%,50%">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Border x:Name="DepthSheen" CornerRadius="8" Background="{DynamicResource DepthRaisedSheen}"
+                    IsHitTestVisible="False" IsVisible="False"/>
+            <Border x:Name="DepthBevel" CornerRadius="8" BorderThickness="1"
+                    BorderBrush="{DynamicResource DepthRaisedBevel}"
+                    IsHitTestVisible="False" IsVisible="False"/>
+          </Grid>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthDrop">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthSheen">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthBevel">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^ /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressReleaseTransitions}"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=None]:pressed /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressDownTransitions}"/>
+      <Setter Property="RenderTransform" Value="scale(0.97)"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:372. The hover trigger sets Background on the Button itself, which the
+       template picks up through the TemplateBinding - so no /template/ selector here. -->
+  <ControlTheme x:Key="DangerButton" TargetType="Button">
+    <Setter Property="Background" Value="#FF4757"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="#E84050"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:396. Trigger order is preserved because it is load-bearing: the plain
+       :pointerover rule follows :checked, and the MultiTrigger equivalent (:pointerover:checked)
+       comes last so a hovered checked box is DarkPink, exactly as in WPF. -->
+  <ControlTheme x:Key="ItemCheckBox" TargetType="CheckBox">
+    <Setter Property="Template">
+      <ControlTemplate TargetType="CheckBox">
+        <Grid>
+          <Border x:Name="border" Width="20" Height="20" CornerRadius="5"
+               Background="{DynamicResource PanelAccentBrush}" BorderThickness="0"/>
+          <Path x:Name="checkmark" Width="12" Height="12"
+             Stretch="Uniform" Fill="White" IsVisible="False"
+             Data="M9.86 3.14a.5.5 0 0 1 0 .72L4.5 9.22 1.64 6.36a.5.5 0 1 1 .72-.72L4.5 7.78l4.64-4.64a.5.5 0 0 1 .72 0z"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:checked /template/ Path#checkmark">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
+    </Style>
+    <Style Selector="^:pointerover:checked /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource DarkPinkBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- WPF Controls.xaml:257-267,295-303: ToggleKnob owns one transition per thumb,
+       updating timing before the target so reversals snapshot the visible position.
+       ToggleSpark owns the spark (restack b179, #3773 #3989; WPF Controls.xaml:272-290,295-314):
+       every ON restarts the growth at 0.4 with the 450ms opacity decay; OFF snapshots the
+       visible opacity and fades it over 80ms, leaving the scale where it is. -->
+  <ControlTheme x:Key="ToggleStyle" TargetType="CheckBox">
+    <!-- The spark grows to 36px around x = 33, past the 44x22 box. An Avalonia CheckBox clips
+         to its bounds, which cut WPF's soft round halo into a hard-edged square (measured in
+         the headless render); WPF never clips here. The halo also plays when a toggle loads
+         checked, as WPF's EnterActions do when the trigger is already true at template apply. -->
+    <Setter Property="ClipToBounds" Value="False"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="CheckBox">
+        <Grid x:Name="toggleRoot">
+          <Border x:Name="track" Width="44" Height="22" CornerRadius="11" Cursor="Hand"
+                  Background="{DynamicResource PanelAccentBrush}"
+                  BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"/>
+          <!-- The ON skin, faded in over the OFF one. Same geometry as the track. -->
+          <Border x:Name="trackOn" Width="44" Height="22" CornerRadius="11" Cursor="Hand"
+                  Opacity="0"
+                  Background="{DynamicResource PinkBrush}"
+                  BorderBrush="{DynamicResource TransparentPink40Brush}" BorderThickness="1">
+            <Border.Transitions>
+              <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.28"/>
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+          <!-- WPF Controls.xaml:262-264: resting travel is 22 DIP. -->
+          <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8"
+                  Background="White" HorizontalAlignment="Left" Margin="3,0,0,0"
+                  RenderTransform="translateX(0px)" theme:ToggleKnob.IsOn="{TemplateBinding IsChecked}"/>
+          <!-- Spark: parked invisible at the ON edge (centre x = 33, where the knob
+               lands). Scales from its own centre, so it never moves anything. -->
+          <Ellipse x:Name="spark" Width="12" Height="12" Fill="White"
+                   HorizontalAlignment="Left" VerticalAlignment="Center"
+                   Margin="27,0,0,0" Opacity="0" IsHitTestVisible="False"
+                   RenderTransformOrigin="50%,50%"
+                   RenderTransform="scale(0.4)" theme:ToggleSpark.IsOn="{TemplateBinding IsChecked}">
+            <Ellipse.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.45">
+                  <TransformOperationsTransition.Easing>
+                    <QuadraticEaseOut/>
+                  </TransformOperationsTransition.Easing>
+                </TransformOperationsTransition>
+              </Transitions>
+            </Ellipse.Transitions>
+          </Ellipse>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+
+    <Style Selector="^:checked /template/ Border#trackOn">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <!-- The spark's 0.4 -> 3 growth stays a TransformOperationsTransition driven from ToggleSpark:
+         Avalonia ships no keyframe animator for RenderTransform, and an <Animation> touching it
+         dies at TEMPLATE APPLY time. Only Opacity is keyframed there. -->
+
+    <!-- A locked toggle used to be pixel-identical to a live one (users read the two as "a bit
+         lost graphically"), because nothing here reacted to IsEnabled. Dim the whole template
+         root rather than the individual parts: trackOn's Opacity is driven by the :checked state
+         above, so a per-part setter would be fighting it on exactly the ON state that most needs
+         the cue. -->
+    <Style Selector="^:disabled /template/ Grid#toggleRoot">
+      <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#track">
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#trackOn">
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- ============================================================================================
+       Shared keys the next batch of ported views bind to. Measured across AppSettings, Companion,
+       Dialogs and Features: these twelve were used there and missing here. Sources named per key.
+       Trigger machinery maps as elsewhere in this file: Trigger -> pseudo-class selector,
+       Storyboard scale -> RenderTransform setter, DropShadowEffect -> dropped (no Effect on
+       Avalonia Border; see ToggleStyle's note above).
+       Every templated-control theme here carries a Template. A property-only ControlTheme on a
+       templated control REPLACES its theme and leaves Template null - it draws nothing (trap 4).
+       ============================================================================================ -->
+
+  <!-- Inputs.xaml:32. Lives beside DarkComboBoxStyle, its only consumer here. -->
+  <SolidColorBrush x:Key="InputHoverBorderBrush" Color="{DynamicResource PinkColor}" Opacity="0.6"/>
+
+  <!-- Controls.xaml:429 -->
+  <ControlTheme x:Key="OutlineButton" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Padding" Value="15,8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="Transparent"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="8" Padding="{TemplateBinding Padding}"
+                RenderTransformOrigin="50%,50%">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource TransparentPinkBrush}"/>
+    </Style>
+    <Style Selector="^ /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressReleaseTransitions}"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressDownTransitions}"/>
+      <Setter Property="RenderTransform" Value="scale(0.97)"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:342 -->
+  <ControlTheme x:Key="PinkButton" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Padding" Value="20,10"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="BorderBrush" Value="White"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Grid>
+          <Border x:Name="DepthDrop" VerticalAlignment="Bottom" Height="5" Margin="6,0,6,-5"
+                  CornerRadius="0,0,7,7" Background="{DynamicResource DepthDropBand}"
+                  IsHitTestVisible="False" IsVisible="False"/>
+          <Grid x:Name="DepthFace">
+            <Border x:Name="border" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"/>
+            <Border x:Name="DepthSheen" CornerRadius="8" Background="{DynamicResource DepthRaisedSheen}"
+                    IsHitTestVisible="False" IsVisible="False"/>
+            <Border x:Name="DepthBevel" CornerRadius="8" BorderThickness="1"
+                    BorderBrush="{DynamicResource DepthRaisedBevel}"
+                    IsHitTestVisible="False" IsVisible="False"/>
+            <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="Transparent"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Grid>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource DarkPinkBrush}"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthDrop">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthSheen">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#DepthBevel">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Plank] /template/ Border#border">
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Chunky] /template/ Border#DepthDrop">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Chunky] /template/ Border#DepthSheen">
+      <Setter Property="IsVisible" Value="True"/>
+      <Setter Property="Background" Value="{DynamicResource DepthPlankSheen}"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Chunky] /template/ Border#DepthBevel">
+      <Setter Property="IsVisible" Value="True"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource DepthPlankBevel}"/>
+    </Style>
+    <Style Selector="^[(fx|HudPlank.Kind)=Chunky] /template/ Border#border">
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:122 -->
+  <ControlTheme x:Key="SmallPinkButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" CornerRadius="6" Padding="{TemplateBinding Padding}"
+                Background="{TemplateBinding Background}"
+                RenderTransformOrigin="50%,50%">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource PinkButtonHoveredBrush}"/>
+    </Style>
+    <Style Selector="^ /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressReleaseTransitions}"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#border">
+      <Setter Property="Transitions" Value="{StaticResource PressDownTransitions}"/>
+      <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}"/>
+      <Setter Property="RenderTransform" Value="scale(0.97)"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:153. Background is set per instance (it IS the colour swatch). -->
+  <ControlTheme x:Key="ColorButton" TargetType="Button">
+    <Setter Property="Width" Value="40"/>
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="6"/>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Controls.xaml:337. BasedOn is what keeps the Template (trap 4). -->
+  <ControlTheme x:Key="ColorButtonLarge" TargetType="Button" BasedOn="{StaticResource ColorButton}">
+    <Setter Property="Height" Value="40"/>
+  </ControlTheme>
+
+  <!-- Controls.xaml:310 -->
+  <ControlTheme x:Key="DotCheckBoxStyle" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="CheckBox">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Border x:Name="dot" Width="16" Height="16" CornerRadius="8" Margin="0,0,10,0"
+                  Background="#3A3A48" BorderBrush="#5A5A6A" BorderThickness="1"
+                  VerticalAlignment="Center"/>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalAlignment="Center"/>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked /template/ Border#dot">
+      <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#dot">
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:639. Readable Rows (owner 2026-11-24): the height of an option row Grid that holds
+       a Controls/Rows RowLabel (34 px emblem, 16 px label, 19 px number with a unit under it). MinHeight,
+       never a fixed Height, so a long label or a two-line value can still grow. A Grid is not templated,
+       so property-only: Theme="{StaticResource OptionRow}" on the row Grid (WPF Style=...). -->
+  <ControlTheme x:Key="OptionRow" TargetType="Grid">
+    <Setter Property="MinHeight" Value="46"/>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:557. TextBlock is not templated, so property-only is safe here. -->
+  <ControlTheme x:Key="ValueLabel" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:314-394. Keep Fluent's editing/IME/scroll parts and replace the chrome.
+       The implicit style is applied in App.axaml; a locally authored Theme still wins. -->
+  <ControlTheme x:Key="InputTextBoxTheme" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="8,5"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource PinkBrush}"/>
+    <!-- Avalonia paints SelectionBrush at full strength; WPF applies SelectionOpacity 0.4. -->
+    <Setter Property="SelectionBrush" Value="{DynamicResource SelectionPinkBrush}"/>
+    <Setter Property="DragDrop.AllowDrop" Value="True"/>
+    <Setter Property="fx:InputFx.IsEnabled" Value="True"/>
+    <Setter Property="fx:InputFx.GlowColor" Value="{DynamicResource PinkColor}"/>
+    <!-- WPF insets the text by Padding twice: Inputs.xaml:347 puts Margin="{TemplateBinding Padding}"
+         on PART_ContentHost, and the TextBox applies its Padding inside that host again. Fluent's
+         template applies it once (PART_InnerDockPanel), so every box was 2 x Padding shorter than
+         WPF's (KnowledgeLink 33 vs 49px, DisplayName 40 vs 60px). -->
+    <Style Selector="^ /template/ ScrollViewer#PART_ScrollViewer">
+      <Setter Property="Margin" Value="{Binding Padding, RelativeSource={RelativeSource TemplatedParent}}"/>
+    </Style>
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InputHoverBorderBrush}"/>
+    </Style>
+    <Style Selector="^:focus-within">
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="BorderThickness" Value="{Binding BorderThickness, RelativeSource={RelativeSource TemplatedParent}}"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+      <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+    </Style>
+  </ControlTheme>
+  <!-- Inputs.xaml:218-309 CheckBox: the house 18px dot, white core when checked, 40% accent fill for
+       the three-state middle value, 140ms check-pop. A Grid, not a StackPanel, so wrapping content wraps.
+       Keyed switches (ToggleStyle etc.) set Theme locally and never reach this. -->
+  <ControlTheme x:Key="InputCheckBoxTheme" TargetType="CheckBox">
+    <!-- The checked dot's glow (WPF DropShadowEffect) falls outside the 18px box; clipped, it drew a square. -->
+    <Setter Property="ClipToBounds" Value="False"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="CheckBox">
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <Panel x:Name="DotHost" Width="18" Height="18" VerticalAlignment="Center" RenderTransformOrigin="50%,50%">
+            <Border x:Name="Dot" CornerRadius="9" BorderThickness="1"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="8"/>
+            <Ellipse x:Name="Core" Width="7" Height="7" Fill="White" IsVisible="False"/>
+          </Panel>
+          <!-- Hidden without content: a content-less box carries no 8px gap (WPF Content=null trigger). -->
+          <ContentPresenter x:Name="PART_ContentPresenter" Grid.Column="1" Margin="8,0,0,0"
+                            RecognizesAccessKey="True"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            IsVisible="{TemplateBinding Content, Converter={x:Static theme:WpfContentConverters.HasContent}}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Dot">
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:indeterminate /template/ Border#Dot">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:checked /template/ Border#Dot">
+      <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="fx:InputFx.GlowOpacity" Value="0.5"/>
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#Core">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <!-- check-pop: 1 -> 1.18 -> 1 over 140ms (WPF linear keyframes). -->
+    <Style Selector="^:checked /template/ Panel#DotHost">
+      <Style.Animations>
+        <Animation Duration="0:0:0.14">
+          <KeyFrame Cue="0%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1"/>
+            <Setter Property="ScaleTransform.ScaleY" Value="1"/>
+          </KeyFrame>
+          <KeyFrame Cue="50%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1.18"/>
+            <Setter Property="ScaleTransform.ScaleY" Value="1.18"/>
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="ScaleTransform.ScaleX" Value="1"/>
+            <Setter Property="ScaleTransform.ScaleY" Value="1"/>
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- The default RadioButton. WPF has no house RadioButton chrome: every radio without a keyed
+       template (Workshop awareness intensity, Deeper sort/media type, perk picker, Goon test modes)
+       draws the stock Aero2 one - a 12px white circle, grey rim, dark dot, text 4px to the right.
+       Fluent's is a 20px circle, MinHeight 32 and a Windows-blue dot. Keyed here as the type's own
+       theme so `BasedOn {x:Type RadioButton}` call sites (CmpIntensityRadioStyle) inherit it, like
+       their WPF styles inherit Aero2. Colours are Aero2's RadioButton.* resources. -->
+  <ControlTheme x:Key="{x:Type RadioButton}" TargetType="RadioButton">
+    <Setter Property="Background" Value="#FFFFFFFF"/>
+    <Setter Property="BorderBrush" Value="#FF707070"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="4,-1,0,0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="RadioButton">
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <Border x:Name="radioButtonBorder" CornerRadius="100" Margin="1,1,2,1"
+                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                  Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}">
+            <Panel Margin="2">
+              <Ellipse x:Name="optionMark" Fill="#FF212121" MinWidth="6" MinHeight="6" Opacity="0"/>
+            </Panel>
+          </Border>
+          <ContentPresenter x:Name="PART_ContentPresenter" Grid.Column="1"
+                            Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#radioButtonBorder">
+      <Setter Property="Background" Value="#FFF3F9FF"/>
+      <Setter Property="BorderBrush" Value="#FF5593FF"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#radioButtonBorder">
+      <Setter Property="Background" Value="#FFD9ECFF"/>
+      <Setter Property="BorderBrush" Value="#FF3C77DD"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#radioButtonBorder">
+      <Setter Property="Background" Value="#FFE6E6E6"/>
+      <Setter Property="BorderBrush" Value="#FFBCBCBC"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Ellipse#optionMark">
+      <Setter Property="Fill" Value="#FF707070"/>
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#optionMark">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="^:indeterminate /template/ Ellipse#optionMark">
+      <Setter Property="Opacity" Value="0.56"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:394-431 ListBoxItem: kills the stock accent selection. Handed over by the implicit
+       ListBox style (App.axaml) as ItemContainerTheme, so a list's own ItemContainerTheme wins. -->
+  <ControlTheme x:Key="InputListBoxItemTheme" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="4,3"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <!-- StyleTrigger priority overrides Fluent inline template foregrounds. -->
+    <Style Selector="^[IsVisible=True] /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+    </Style>
+    <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+    </Style>
+    <Style Selector="^:selected">
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:441-469: retain Fluent's scrolling and item presenter while replacing
+       the surface. Local ContextMenu properties and themes retain precedence. -->
+  <ControlTheme x:Key="InputContextMenuTheme" TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink20Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="4"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MaxWidth" Value="Infinity"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ContextMenu">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                            KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:441-469: WPF TextBox Cut/Copy/Paste and dropdown menus are ContextMenus;
+       Avalonia presents them through MenuFlyoutPresenter, so it takes the same surface. -->
+  <ControlTheme x:Key="InputMenuFlyoutPresenterTheme" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource {x:Type MenuFlyoutPresenter}}">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink20Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="4"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MaxWidth" Value="Infinity"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="MenuFlyoutPresenter">
+        <Border Name="LayoutRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                            KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:580-602: the menu-bar dropdown shell. Fluent sets the popup border in its
+       template, which styles cannot override, so the template is replaced with Fluent's parts. -->
+  <ControlTheme x:Key="InputTopLevelMenuItemTheme" TargetType="MenuItem" BasedOn="{StaticResource FluentTopLevelMenuItem}">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_LayoutRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+          <Panel>
+            <ContentPresenter Name="PART_HeaderPresenter" Content="{TemplateBinding Header}"
+                              ContentTemplate="{TemplateBinding HeaderTemplate}"
+                              VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="{TemplateBinding Padding}"/>
+            <Popup Name="PART_Popup" WindowManagerAddShadowHint="False"
+                   MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                   IsLightDismissEnabled="True" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
+                   Placement="BottomEdgeAlignedLeft" OverlayInputPassThroughElement="{Binding $parent[Menu]}">
+              <Border Name="PART_DropdownShell" Background="{DynamicResource ElevatedSurfaceBrush}"
+                      BorderBrush="{DynamicResource TransparentPink20Brush}" BorderThickness="1"
+                      CornerRadius="10" Padding="4" Margin="0,4,0,0">
+                <ScrollViewer Theme="{StaticResource FluentMenuScrollViewer}">
+                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                  Grid.IsSharedSizeScope="True"/>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Panel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:695-709: the keyed menu divider. Standalone and local styles stay separate. -->
+  <ControlTheme x:Key="InputSeparatorTheme" TargetType="Separator">
+    <Setter Property="Background" Value="{DynamicResource GlassBorderBrush}"/>
+    <Setter Property="Height" Value="1"/>
+    <Setter Property="Margin" Value="6,4"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Separator">
+        <Border Background="{TemplateBinding Background}" Height="{TemplateBinding Height}"/>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:675-688: implicit standalone divider. -->
+  <ControlTheme x:Key="InputStandaloneSeparatorTheme" TargetType="Separator" BasedOn="{StaticResource InputSeparatorTheme}">
+    <Setter Property="Margin" Value="0,6"/>
+  </ControlTheme>
+
+  <ControlTheme x:Key="FocusGlowTextBox" TargetType="TextBox" BasedOn="{StaticResource InputTextBoxTheme}"/>
+
+  <!-- MainWindow.xaml:280. The WPF template replaced wholesale, and so does this one: a
+       ControlTheme's Resources are NOT in the DynamicResource lookup path of the templated parts,
+       and a `/template/ Thumb` setter loses to Fluent's own thumb theme (both measured: the thumb
+       stayed Fluent blue either way). So the template is our own - Track + two RepeatButtons +
+       Thumb, the same parts WPF's has. 3px groove, pink fill, 14px white thumb. -->
+  <!-- The two RepeatButtons are themed, not inline-templated: an inline template nested inside
+       the Slider's template painted nothing under headless Skia (measured), the theme form does. -->
+  <ControlTheme x:Key="SliderFillButton" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="RepeatButton">
+        <Border Background="{TemplateBinding Background}" Height="{TemplateBinding Height}"
+                CornerRadius="{TemplateBinding CornerRadius}" VerticalAlignment="Center"/>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="PinkSlider" TargetType="Slider">
+    <Setter Property="Minimum" Value="0"/>
+    <Setter Property="Maximum" Value="100"/>
+    <Setter Property="Height" Value="18"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Slider">
+        <Grid>
+          <Border x:Name="TrackGroove" Height="3" Background="{TemplateBinding Background}" CornerRadius="1.5" VerticalAlignment="Center"/>
+          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+            <Track.DecreaseButton>
+              <!-- Readable Rows: the fill wears rows:RowHue.SliderFill (an opted-in section's hue,
+                   WPF MainWindow.xaml:291); unset = the slider's Foreground (PinkBrush). -->
+              <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource SliderFillButton}"
+                            Height="3" CornerRadius="1.5">
+                <RepeatButton.Background>
+                  <MultiBinding Converter="{x:Static rows:RowHue.FirstBrush}">
+                    <Binding Path="(rows:RowHue.SliderFill)" RelativeSource="{RelativeSource TemplatedParent}"/>
+                    <Binding Path="Foreground" RelativeSource="{RelativeSource TemplatedParent}"/>
+                  </MultiBinding>
+                </RepeatButton.Background>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}"
+                            Background="Transparent" Height="3"/>
+            </Track.IncreaseButton>
+            <Thumb x:Name="SliderThumb" Width="14" Height="14" Cursor="Hand">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Border x:Name="ThumbBody" Width="14" Height="14" CornerRadius="7" Background="White"
+                          BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"/>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <!-- A disabled slider must LOOK disabled (WPF comment kept): dim groove, fill and thumb. -->
+    <Style Selector="^:disabled /template/ Border#TrackGroove"><Setter Property="Opacity" Value="0.35"/></Style>
+    <Style Selector="^:disabled /template/ RepeatButton#PART_DecreaseButton"><Setter Property="Opacity" Value="0.28"/></Style>
+    <Style Selector="^:disabled /template/ Thumb#SliderThumb"><Setter Property="Opacity" Value="0.35"/></Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:350-407. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
+       thumb with a white ring and 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82). -->
+  <ControlTheme x:Key="BlinkTrainerGradientSlider" TargetType="Slider">
+    <Setter Property="ClipToBounds" Value="False"/>
+    <Setter Property="MinHeight" Value="22"/>
+    <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Slider">
+        <Grid Height="22" ClipToBounds="False">
+          <Border Height="6" CornerRadius="3" Background="#22FFFFFF" VerticalAlignment="Center"/>
+          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="False"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+            <Track.DecreaseButton>
+              <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource SliderFillButton}" Height="6" CornerRadius="3">
+                <RepeatButton.Background>
+                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                    <GradientStop Color="{DynamicResource NeonPurpleColor}" Offset="1"/>
+                  </LinearGradientBrush>
+                </RepeatButton.Background>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}" Background="Transparent" Height="6"/>
+            </Track.IncreaseButton>
+            <Thumb x:Name="SliderThumb" Width="16" Height="16" Cursor="Hand" ClipToBounds="False">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Border x:Name="ThumbBody" Width="16" Height="16" CornerRadius="8" ClipToBounds="False"
+                          Background="{DynamicResource PinkBrush}" BorderBrush="White" BorderThickness="1.5"
+                          fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="8" fx:InputFx.GlowOpacity="0.8"/>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:341. The implicit Slider: every slider that names no theme is a PinkSlider
+       (Height 18 / Margin 0 already folded into PinkSlider above). -->
+  <ControlTheme x:Key="{x:Type Slider}" TargetType="Slider" BasedOn="{StaticResource PinkSlider}"/>
+
+  <!-- MainWindow.xaml:409-500. The app-wide ScrollBar: 8px, a faint PanelAccent track, a
+       neutral thumb that turns pink under the pointer and while dragged, no arrow buttons.
+       The two track halves are WPF's LineUp/LineDown commands, so they are named as Avalonia's
+       line buttons (a click steps one SmallChange, not a page). The thumb paints its own
+       Background so a window-local ScrollBar style (ChaosHudWindow) can still tint it. -->
+  <ControlTheme x:Key="InvisibleRepeatButton" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="RepeatButton">
+        <Border Background="Transparent"/>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="SimpleCuteThumb" TargetType="Thumb">
+    <Setter Property="MinWidth" Value="6"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Thumb">
+        <Border x:Name="Bd" Opacity="0.9" Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"/>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover"><Setter Property="Background" Value="{DynamicResource PinkBrush}"/></Style>
+    <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Opacity" Value="0.85"/></Style>
+    <Style Selector="^:pressed"><Setter Property="Background" Value="{DynamicResource PinkBrush}"/></Style>
+    <Style Selector="^:pressed /template/ Border#Bd"><Setter Property="Opacity" Value="1"/></Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ScrollBar">
+        <Grid Background="{TemplateBinding Background}">
+          <Border x:Name="TrackBg" Background="{DynamicResource PanelAccentBrush}" CornerRadius="4"
+                  Opacity="0.2" Margin="1"/>
+          <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+            <Track.DecreaseButton>
+              <RepeatButton x:Name="PART_LineUpButton" Theme="{StaticResource InvisibleRepeatButton}"/>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton x:Name="PART_LineDownButton" Theme="{StaticResource InvisibleRepeatButton}"/>
+            </Track.IncreaseButton>
+            <Thumb x:Name="ThumbElement" Theme="{StaticResource SimpleCuteThumb}"/>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:horizontal"><Setter Property="Height" Value="8"/></Style>
+    <Style Selector="^:horizontal /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="False"/></Style>
+    <Style Selector="^:horizontal /template/ Thumb#ThumbElement">
+      <Setter Property="MinWidth" Value="30"/>
+      <Setter Property="MinHeight" Value="6"/>
+    </Style>
+    <Style Selector="^:vertical"><Setter Property="Width" Value="8"/></Style>
+    <Style Selector="^:vertical /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="True"/></Style>
+    <Style Selector="^:disabled /template/ Border#TrackBg"><Setter Property="Opacity" Value="0.1"/></Style>
+  </ControlTheme>
+
+  <!-- WPF Resources/Theme/MainWindow.xaml:502-522. Pixel scrolling, both axes Auto,
+       no extra focus stop. The shared ScrollBar theme supplies the existing pink chrome. -->
+  <ControlTheme x:Key="{x:Type TreeView}" TargetType="TreeView">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="TreeView">
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}">
+          <ScrollViewer x:Name="PART_ScrollViewer" Focusable="False"
+                        Padding="{TemplateBinding Padding}"
+                        HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:152-208, the implicit ComboBoxItem: r6 row, 5px accent dot on the
+       selected row, pink 20% hover / 40% selected. Own template: Fluent's item theme repaints its
+       presenter for every state. Declared first: a same-dictionary StaticResource resolves at parse time. -->
+  <ControlTheme x:Key="DarkComboBoxItem" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="8,6"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="fx:InputFx.FocusOnPointerEntry" Value="True"/>
+    <!-- Inputs.xaml:168-171: rows take the owner's content alignment; the popup is outside the owner's visual tree, so walk the logical tree. -->
+    <Setter Property="HorizontalContentAlignment" Value="{ReflectionBinding HorizontalContentAlignment, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, Tree=Logical}}"/>
+    <Setter Property="VerticalContentAlignment" Value="{ReflectionBinding VerticalContentAlignment, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, Tree=Logical}}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="Bd" CornerRadius="6" Margin="0,1"
+                Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+          <Grid ColumnDefinitions="5,*">
+            <Ellipse x:Name="SelDot" Width="5" Height="5" HorizontalAlignment="Left" VerticalAlignment="Center"
+                     Fill="{DynamicResource PinkBrush}" Opacity="0"/>
+            <ContentPresenter x:Name="PART_ContentPresenter" Grid.Column="1" Margin="7,0,0,0"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:focus">
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:focus /template/ Border#Bd">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+    </Style>
+    <Style Selector="^:selected">
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ Border#Bd">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ Ellipse#SelDot">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Inputs.xaml:42-150, the implicit ComboBox (applied app-wide in App.axaml; a local Theme wins):
+       r8 dark field, 22px arrow column holding a hand-drawn chevron, text in column 0 only so long
+       text stops at the arrow, 10,0 padding, MinHeight 28, accent border on hover and while open,
+       elevated popup (square and still: see PART_Popup). The template is our own because Fluent's reserves a 32px glyph column and
+       its own 14px chrome; the parts kept are the ones ComboBox needs (PART_Popup + an ItemsPresenter).
+       No ToggleButton: Avalonia's ComboBox opens itself on click. HorizontalAlignment stays Stretch
+       like WPF (Fluent's theme sets Left, which collapsed unsized combos to a chevron stub). -->
+  <ControlTheme x:Key="InputComboBoxTheme" TargetType="ComboBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="Padding" Value="10,0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="MaxDropDownHeight" Value="504"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource TextMutedBrush}"/>
+    <Setter Property="ItemContainerTheme" Value="{StaticResource DarkComboBoxItem}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ComboBox">
+        <Grid ColumnDefinitions="*,Auto">
+          <Border x:Name="Background" Grid.ColumnSpan="2" CornerRadius="{TemplateBinding CornerRadius}"
+                  Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="10"/>
+          <Panel x:Name="ArrowHost" Grid.Column="1">
+            <Path x:Name="Arrow" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Stroke="{DynamicResource TextSecondaryBrush}" StrokeLineCap="Round" StrokeJoin="Round"/>
+          </Panel>
+          <TextBlock x:Name="PlaceholderTextBlock" Grid.Column="0" Margin="{TemplateBinding Padding}"
+                     Text="{TemplateBinding PlaceholderText}" Foreground="{TemplateBinding PlaceholderForeground}"
+                     HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                     VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                     IsVisible="{TemplateBinding SelectionBoxItem, Converter={x:Static ObjectConverters.IsNull}}"/>
+          <ContentPresenter x:Name="ContentPresenter" Grid.Column="0" IsHitTestVisible="False" ClipToBounds="True"
+                            Margin="{TemplateBinding Padding}"
+                            Content="{TemplateBinding SelectionBoxItem}"
+                            ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          <!-- What a WPF 7.4.5 player sees, not what Inputs.xaml:122-126 says: App.xaml.cs:2171-2191 de-layers EVERY
+               ComboBox popup on Loaded (p.AllowsTransparency = false; p.PopupAnimation = PopupAnimation.None; the
+               render-thread deadlock guard), so the dropdown opens with no animation, square corners and no shadow. -->
+          <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
+                 IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                 MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                 PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
+            <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="0" Padding="4"
+                    Background="{DynamicResource ElevatedSurfaceBrush}"
+                    BorderBrush="{DynamicResource TransparentPink20Brush}" BorderThickness="1">
+              <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                            HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                            VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
+                <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <!-- Arrow geometry lives in plain theme styles, not the template, so DarkComboBoxStyle can
+         restate it (a value written in the template outranks a non-trigger style). -->
+    <!-- Inputs.xaml:147-149: an empty list still opens a 28px popup. -->
+    <Style Selector="^:empty /template/ Border#PopupBorder">
+      <Setter Property="MinHeight" Value="28"/>
+    </Style>
+    <Style Selector="^ /template/ Panel#ArrowHost">
+      <Setter Property="Width" Value="22"/>
+    </Style>
+    <Style Selector="^ /template/ Path#Arrow">
+      <Setter Property="Margin" Value="0,0,9,0"/>
+      <Setter Property="Data" Value="M 0 0 L 4 4 L 8 0"/>
+      <Setter Property="StrokeThickness" Value="1.6"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{DynamicResource InputHoverBorderBrush}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Path#Arrow">
+      <Setter Property="Stroke" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:dropdownopen /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+      <Setter Property="fx:InputFx.GlowOpacity" Value="0.35"/>
+    </Style>
+    <Style Selector="^:dropdownopen /template/ Path#Arrow">
+      <Setter Property="Stroke" Value="{DynamicResource PinkBrush}"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:1389-1420: compact rows omit the implicit selected dot. -->
+  <ControlTheme x:Key="CompactComboBoxItem" TargetType="ComboBoxItem" BasedOn="{StaticResource DarkComboBoxItem}">
+    <Setter Property="Padding" Value="8,5"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="Bd" CornerRadius="6" Margin="0,1" Background="{TemplateBinding Background}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:1234, the COMPACT variant of the implicit ComboBox above for dense rows: 11px,
+       MinHeight 24, an 18px arrow column with a smaller chevron, text at 8,2,2,2 and a popup capped
+       at 240px. Same template; the old 32px Fluent glyph column cut "Default (follow multi-monitor)"
+       at Width 180 (Pink Filter, Spiral). Several code-behind sites resolve this key by name. -->
+  <ControlTheme x:Key="DarkComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource InputComboBoxTheme}">
+    <Setter Property="ItemContainerTheme" Value="{StaticResource CompactComboBoxItem}"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="MinHeight" Value="24"/>
+    <Setter Property="Padding" Value="8,2,2,2"/>
+    <Setter Property="MaxDropDownHeight" Value="240"/>
+    <Style Selector="^ /template/ Panel#ArrowHost">
+      <Setter Property="Width" Value="18"/>
+    </Style>
+    <Style Selector="^ /template/ Path#Arrow">
+      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Data" Value="M 0 0 L 3.5 3.5 L 7 0"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:1446. Readable Rows (7.4 desk run): the ComboBox of a rows-look option row shows its
+       value in the row's own face, 14 Bold Nunito in TextLight, beside the 16 Bold labels. Only rows opt in
+       (Theme="{StaticResource RowComboBoxStyle}"), so every other DarkComboBoxStyle keeps its compact look.
+       Never set a local FontSize on a ComboBox wearing it: a local value beats the theme. 7.4 review wave 6:
+       the box grows to its longest value (any language, items from code too), at most 60% of its row; past
+       that the value ends in an ellipsis with the whole value in the tool tip (Controls/Rows/RowComboFit.cs). -->
+  <ControlTheme x:Key="RowComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource DarkComboBoxStyle}">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="rows:RowComboFit.Fit" Value="True"/>
+  </ControlTheme>
+
+  <!-- The default Expander = WPF's stock Aero2 one, which every unstyled WPF Expander wears (webcam
+       Advanced, Gaze "Advanced settings", the prompt editor sections, Takeover, Personality Studio):
+       no card, a 19px white circle with a dark chevron left of the header text, content straight
+       below. Fluent drew a full-width bordered header bar with the chevron on the right (~60px a
+       row) and its chevron rotation caught mid-flight read as a broken corner. ExpandDirection Down
+       only, as in every WPF use. Colours are Aero2's Expander.* resources. -->
+  <ControlTheme x:Key="AeroExpanderHeader" TargetType="ToggleButton">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="ToggleButton">
+        <Border Padding="{TemplateBinding Padding}" Background="Transparent">
+          <Grid ColumnDefinitions="19,*" Background="Transparent">
+            <Ellipse x:Name="circle" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Fill="#FFFFFFFF" Stroke="#FF333333" StrokeThickness="1"/>
+            <Path x:Name="arrow" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Data="M 1,1.5 L 4.5,5 L 8,1.5" Stroke="#FF333333" StrokeThickness="2"/>
+            <ContentPresenter x:Name="PART_ContentPresenter" Grid.Column="1" Margin="4,0,0,0"
+                              HorizontalAlignment="Left" VerticalAlignment="Center"
+                              RecognizesAccessKey="True"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked /template/ Path#arrow">
+      <Setter Property="Data" Value="M 1,4.5 L 4.5,1 L 8,4.5"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Ellipse#circle">
+      <Setter Property="Stroke" Value="#FF5593FF"/>
+      <Setter Property="Fill" Value="#FFF3F9FF"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Path#arrow">
+      <Setter Property="Stroke" Value="#FF000000"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Ellipse#circle">
+      <Setter Property="Stroke" Value="#FF3C77DD"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+      <Setter Property="Fill" Value="#FFD9ECFF"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Ellipse#circle">
+      <Setter Property="Stroke" Value="#FFBCBCBC"/>
+      <Setter Property="Fill" Value="#FFE6E6E6"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Path#arrow">
+      <Setter Property="Stroke" Value="#FF707070"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Expander}" TargetType="Expander">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Expander">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3">
+          <DockPanel>
+            <ToggleButton x:Name="PART_toggle" DockPanel.Dock="Top" Margin="1" MinWidth="0" MinHeight="0"
+                          Theme="{StaticResource AeroExpanderHeader}"
+                          Padding="{TemplateBinding Padding}"
+                          Foreground="{TemplateBinding Foreground}"
+                          Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                          IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"/>
+            <ContentPresenter x:Name="PART_ContentPresenter" Margin="{TemplateBinding Padding}"
+                              IsVisible="{TemplateBinding IsExpanded}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </DockPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:1366. Gradient-border card with a left accent strip and a chevron that
+       rotates on expand. Expander's IsExpanded drives the content; the chevron rotation is a
+       :expanded selector rather than a Storyboard. The outer border holds the accent glow. -->
+  <ControlTheme x:Key="CollapsibleCard" TargetType="Expander">
+    <Setter Property="IsExpanded" Value="True"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Expander">
+        <Border x:Name="CardGlow" CornerRadius="10" Margin="0,0,0,10"
+                fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="15" fx:InputFx.GlowOpacity="0.15">
+        <Border CornerRadius="10" BorderThickness="1" ClipToBounds="True">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+              <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
+              <GradientStop Color="#252548" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+          <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+              <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+              <GradientStop Color="{DynamicResource PatreonPurple}" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.BorderBrush>
+          <Grid RowDefinitions="Auto,Auto">
+            <ToggleButton Grid.Row="0" x:Name="PART_toggle" Cursor="Hand"
+                          IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+              <!-- Own template: Fluent's ToggleButton paints its :checked state accent-blue,
+                   and an expanded card is always :checked. WPF's header is a bare Border. -->
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border Background="Transparent" Padding="12,10">
+                    <ContentPresenter Content="{TemplateBinding Content}"/>
+                  </Border>
+                </ControlTemplate>
+              </ToggleButton.Template>
+              <Grid ColumnDefinitions="3,8,*,Auto">
+                <Rectangle Grid.Column="0" RadiusX="1.5" RadiusY="1.5">
+                  <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                      <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                      <GradientStop Color="{DynamicResource PatreonPurple}" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Rectangle.Fill>
+                </Rectangle>
+                <ContentPresenter Grid.Column="2" Content="{TemplateBinding Header}"
+                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                  VerticalAlignment="Center"/>
+                <!-- WPF draws "&#x25B8;" (14 Bold). Not every Linux face has U+25B8, and the fallback
+                     glyph came out about twice the size; the filled caret is the same small triangle. -->
+                <fx:IconGlyph x:Name="Chevron" Grid.Column="3" Kind="CaretRight" Variant="Filled" Size="8"
+                              Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center" Margin="8,0,4,0"
+                              RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+                  <fx:IconGlyph.Transitions>
+                    <Transitions>
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2"/>
+                    </Transitions>
+                  </fx:IconGlyph.Transitions>
+                </fx:IconGlyph>
+              </Grid>
+            </ToggleButton>
+            <ContentPresenter x:Name="PART_ContentPresenter" Grid.Row="1" Margin="15,0,15,15"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              IsVisible="{TemplateBinding IsExpanded}"/>
+          </Grid>
+        </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:expanded /template/ fx|IconGlyph#Chevron">
+      <Setter Property="RenderTransform" Value="rotate(90deg)"/>
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_toggle:pointerover fx|IconGlyph#Chevron">
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- The title-bar buttons (Resources/Theme/MainWindow.xaml): the shell and the launcher. -->
+  <ControlTheme x:Key="WindowControlButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+          <ControlTemplate TargetType="Button">
+              <Border x:Name="bd" Background="{TemplateBinding Background}" Padding="0">
+                  <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Foreground="{TemplateBinding Foreground}"/>
+              </Border>
+          </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#bd">
+          <Setter Property="Background" Value="{DynamicResource TransparentWhiteBrush}"/>
+      </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="WindowCloseButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+          <ControlTemplate TargetType="Button">
+              <Border x:Name="bd" Background="{TemplateBinding Background}" Padding="0">
+                  <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Foreground="{TemplateBinding Foreground}"/>
+              </Border>
+          </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#bd">
+          <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+      </Style>
+  </ControlTheme>
+
+  <!-- WPF TabButton/TabButtonActive, reused from the existing quest view port. -->
+  <ControlTheme x:Key="TabButton" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="6,6"/>
+    <Setter Property="MinWidth" Value="65"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="Transparent"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="TabButtonActive" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="6,6"/>
+    <Setter Property="MinWidth" Value="65"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="bg" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#bg">
+      <Setter Property="Background" Value="{DynamicResource PinkButtonHoveredBrush}"/>
+    </Style>
+  </ControlTheme>
+
+        <!-- WPF Controls.xaml:563. Standard body button, 8px corners; Background / BorderBrush /
+             Padding stay TemplateBound so every inline setter at the call sites keeps working. -->
+        <ControlTheme x:Key="DeeperRoundButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" CornerRadius="8"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.85"/>
+            </Style>
+            <Style Selector="^:pressed /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.70"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.40"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- WPF Controls.xaml:597. Icon-only buttons, 6px corners, no size defaults. -->
+        <ControlTheme x:Key="DeeperRoundIconButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" CornerRadius="6"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.85"/>
+            </Style>
+            <Style Selector="^:pressed /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.70"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.40"/>
+            </Style>
+        </ControlTheme>
+
+
+  <!-- WPF Controls.xaml:629. The creator lock's checked plate is six-pixel rounded. -->
+  <ControlTheme x:Key="DeeperRoundIconToggleButton" TargetType="ToggleButton">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="bd" CornerRadius="6" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked /template/ Border#bd">
+      <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Opacity" Value="0.85"/></Style>
+  </ControlTheme>
+
+        <ControlTheme x:Key="DlgHeader" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource PinkBrush}"/>
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </ControlTheme>
+
+        <ControlTheme x:Key="DlgHeaderLarge" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource PinkBrush}"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </ControlTheme>
+
+</ResourceDictionary>

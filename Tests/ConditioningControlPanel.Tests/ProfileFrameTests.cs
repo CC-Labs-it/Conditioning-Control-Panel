@@ -75,7 +75,7 @@ public class ProfileFrameTests
     [Fact]
     public void Page_and_desktop_draw_the_same_frames()
     {
-        var path = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "prizecounter", "tests", "fixtures", "frame-probes.json");
+        var path = Path.Combine(RepoRoot(), "Assets", "web", "prizecounter", "tests", "fixtures", "frame-probes.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var count = 0;
         foreach (var e in doc.RootElement.EnumerateArray())
@@ -264,7 +264,7 @@ public class ProfileFrameTests
         var dir = Environment.GetEnvironmentVariable("CCP_FRAME_DUMP");
         if (string.IsNullOrEmpty(dir)) return;
         Directory.CreateDirectory(dir);
-        var portraitPath = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "prizecounter", "assets", "preview", "profile", "profile.avatar.rain-portrait.png");
+        var portraitPath = Path.Combine(RepoRoot(), "Assets", "web", "prizecounter", "assets", "preview", "profile", "profile.avatar.rain-portrait.png");
         Sta(() =>
         {
             BitmapImage? portrait = null;

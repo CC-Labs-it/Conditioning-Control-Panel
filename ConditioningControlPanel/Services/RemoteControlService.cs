@@ -51,12 +51,12 @@ namespace ConditioningControlPanel.Services
         private const string ProxyBaseUrl = "https://codebambi-proxy.vercel.app";
         // 5s gives comfortable headroom under the server's 40/min per-user poll cap
         // (12/min steady-state) while keeping perceived latency negligible.
-        private const double PollIntervalSeconds = 5.0;
+        private const double PollIntervalSeconds = RemoteRelay.PollIntervalSeconds;
         // Status pushes are throttled — the controller UI doesn't need 3s-fresh status.
         // Push immediately on command execution or controller-connected state change.
-        private const double StatusPushIntervalSeconds = 15.0;
+        private const double StatusPushIntervalSeconds = RemoteRelay.StatusPushIntervalSeconds;
         // When a status push hits 429, skip subsequent pushes for this long.
-        private const double StatusBackoffSeconds = 60.0;
+        private const double StatusBackoffSeconds = RemoteRelay.StatusBackoffSeconds;
 
         private readonly HttpClient _httpClient;
         private DispatcherTimer? _pollTimer;
@@ -172,7 +172,7 @@ namespace ConditioningControlPanel.Services
             try
             {
                 // Generate a random 4-digit PIN for controller authentication
-                var pin = _pinRng.Next(0, 10000).ToString("D4");
+                var pin = RemoteRelay.NewPin(_pinRng);
 
                 var body = JsonConvert.SerializeObject(new { unified_id = unifiedId, tier, connect_pin = pin });
                 using var response = await AuthPostAsync($"{ProxyBaseUrl}/v2/remote/start", body);
@@ -418,11 +418,11 @@ namespace ConditioningControlPanel.Services
         private DateTime _lastHealthLog = DateTime.MinValue;
         private DateTime _sessionStartTime = DateTime.MinValue;
         private double _currentPollInterval = PollIntervalSeconds;
-        private const double MaxBackoffSeconds = 60.0;
+        private const double MaxBackoffSeconds = RemoteRelay.MaxBackoffSeconds;
         private const int HealthLogIntervalSeconds = 30;
         private DateTime? _controllerIdleSince;
         private bool _controllerAutoDisconnected;
-        private const double IdleAutoDisconnectSeconds = 120.0; // 2 minutes
+        private const double IdleAutoDisconnectSeconds = RemoteRelay.IdleAutoDisconnectSeconds;
         private DateTime _lastStatusPushUtc = DateTime.MinValue;
         private DateTime _statusBackoffUntil = DateTime.MinValue;
         // Debounce window for SendEmoteAsync to swallow accidental double-clicks
@@ -953,6 +953,10 @@ namespace ConditioningControlPanel.Services
         private void StopAllRemoteEffects(RemoteEndCause cause)
         {
             var force = cause == RemoteEndCause.Panic;
+            if (force) MainWindow.CancelPendingAi();   // a remote panic cancels pending AI follow-ups too
+            // Circe's tab: a controller's trigger_panic is a way out like the key, so it opens the same
+            // ten-minute safety hold (port 7.2 fix wave; main armed it on key, voice and fallback only).
+            if (force) { try { App.Chaster?.NoteSafetyExit(); } catch (Exception ex) { Diag.Swallowed(ex); } }
             // The controller's panic is a panic: Trigger Mode and keyword triggers stay quiet and
             // the Lockdown keeper holds the engine, as after the panic key (PanicAftermath). It only
             // ever refuses; no pause mark, so the controller may still resume (owner, 2026-10-19).

@@ -1,5 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -30,23 +34,71 @@ public class UiThreadStackCaptureTests
     }
 
     [Fact]
-    public void ASelfSnapshotYieldsTheCallingThreadsManagedFrames()
+    public void ASnapshotYieldsAParkedThreadsManagedFrames()
     {
-        var sw = Stopwatch.StartNew();
-        var text = UiThreadStacks.CaptureWithBudget(Environment.CurrentManagedThreadId, 90_000);
-        sw.Stop();
+        // The target is parked in a kernel wait BEFORE the capture starts, the shape the watchdog
+        // sees (another thread snapshotting a UI thread that is not moving). This used to snapshot
+        // the calling thread itself, which is still running while the worker takes the snapshot:
+        // caught in native code with no transition frame (MRES.Wait's spin phase), the DAC walk
+        // starts at the next explicit frame and every frame above RuntimeMethodHandle.InvokeMethod
+        // vanished. That failed twice on loaded Windows runners (flakes.md, 2026-10-13).
+        using var release = new ManualResetEvent(false);
+        using var entered = new ManualResetEvent(false);
+        uint osThreadId = 0;
+        var parked = new Thread(() => ParkedInAKnownFrame(release, entered, ref osThreadId)) { IsBackground = true, Name = "ParkedTarget" };
+        parked.Start();
+        try
+        {
+            var deadline = Stopwatch.StartNew();
+            Assert.True(entered.WaitOne(10_000), "target never entered the named frame");
+            using var process = Process.GetCurrentProcess();
+            while (true)
+            {
+                // WaitSleepJoin is set before the native wait transition is complete. It can also
+                // describe startup/JIT waits before our method. Require entry AND an OS kernel wait,
+                // so the DAC never sees a moving transition with an incomplete managed frame chain.
+                process.Refresh();
+                using var native = process.Threads.Cast<ProcessThread>().First(t => t.Id == osThreadId);
+                if ((parked.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0
+                    && native.ThreadState == System.Diagnostics.ThreadState.Wait) break;
+                Assert.True(deadline.ElapsedMilliseconds < 10_000, "target thread never parked in the kernel");
+                Thread.Yield();
+            }
 
-        // This test method's own frame must appear: that is a managed stack walk having worked,
-        // not a placeholder string. Every report in the freeze family is missing exactly this.
-        Assert.Contains(nameof(ASelfSnapshotYieldsTheCallingThreadsManagedFrames), text);
-        Assert.Contains("UI thread", text);
+            var sw = Stopwatch.StartNew();
+            var text = UiThreadStacks.CaptureWithBudget(parked.ManagedThreadId, 90_000);
+            sw.Stop();
 
-        // The watchdog runs this on a process that is already in trouble. Measured at ~100ms; the
-        // assert is loose because it shares a machine with the rest of the suite, but a capture
-        // that took seconds would mean the snapshot route regressed into something unshippable.
-        Assert.True(sw.ElapsedMilliseconds < 60_000,
-            $"stack capture took {sw.ElapsedMilliseconds}ms");
+            // The parked method's own frame must appear: that is a managed stack walk having
+            // worked, not a placeholder string. Every report in the freeze family is missing this.
+            Assert.Contains(nameof(ParkedInAKnownFrame), text);
+            Assert.Contains("UI thread", text);
+
+            // The watchdog runs this on a process that is already in trouble. Measured at ~100ms; the
+            // assert is loose because it shares a machine with the rest of the suite, but a capture
+            // that took seconds would mean the snapshot route regressed into something unshippable.
+            Assert.True(sw.ElapsedMilliseconds < 60_000,
+                $"stack capture took {sw.ElapsedMilliseconds}ms");
+        }
+        finally
+        {
+            release.Set();
+            parked.Join();
+        }
     }
+
+    // NoInlining: the assertion names this frame, so the JIT must not fold it into the lambda.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ParkedInAKnownFrame(ManualResetEvent release, ManualResetEvent entered, ref uint osThreadId)
+    {
+        osThreadId = GetCurrentThreadId();
+        entered.Set();
+        release.WaitOne();
+        GC.KeepAlive(entered); // preserve a continuation after the wait, not a tail-call-shaped wrapper
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 
     [Fact]
     public void AnUnknownThreadIdDegradesInsteadOfThrowing()

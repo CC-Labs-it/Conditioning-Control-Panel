@@ -49,6 +49,9 @@ namespace CCP.Core.Vr
         /// the connection is made only when every address it gives is public; those same addresses are connected to.</summary>
         public static async ValueTask<Stream> ConnectPublicAsync(DnsEndPoint endPoint, CancellationToken ct)
         {
+            // No default proxy on this client (UseProxy = false below), so the CCP_USERDATA_DIR sandbox is kept here,
+            // before any DNS lookup: the upstream only ever reaches public addresses, so a sandbox refuses all of it.
+            if (ConditioningControlPanel.Services.SandboxNet.Active) throw new HttpRequestException("refused: sandbox");
             var host = endPoint.Host.Trim('[', ']');
             IPAddress[] addresses = IPAddress.TryParse(host, out var literal)
                 ? new[] { literal }
@@ -75,7 +78,7 @@ namespace CCP.Core.Vr
         {
             AllowAutoRedirect = false,
             UseCookies = false,
-            UseProxy = false,
+            UseProxy = false, // SandboxNet: ConnectPublicAsync refuses every upstream connect in a sandbox
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),

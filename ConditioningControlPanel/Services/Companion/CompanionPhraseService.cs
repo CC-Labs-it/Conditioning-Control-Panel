@@ -54,38 +54,8 @@ namespace ConditioningControlPanel.Services
         /// scan both roots (bundled install + downloaded pack) can go through
         /// <see cref="ContentLocator.EnumerateFiles"/>.
         /// </summary>
-        private static (string Absolute, string? Relative) ResolveVoiceLineFolder()
-        {
-            string? modVoiceDir = null;
-            var modPath = App.Mods?.ActiveMod?.InstalledPath;
-            if (modPath != null)
-            {
-                modVoiceDir = Path.Combine(modPath, "resources", "sounds", "flashes_audio");
-                if (Directory.Exists(modVoiceDir))
-                    return (modVoiceDir, null);
-            }
-            // Built-in mods (no InstalledPath) may ship their own idle voicelines embedded per-mod,
-            // mirroring how bark_rules.json / avatar_manifest.json resolve. Lets Sissy play its own
-            // idle "giggle" lines (in the bark voice) instead of the shared old ones.
-            var modId = App.Mods?.ActiveModId;
-            string? perModRel = null;
-            if (!string.IsNullOrEmpty(modId))
-            {
-                perModRel = Path.Combine(CompanionAudioRelativeDir, "mods", modId, "flashes_audio");
-                if (ContentLocator.DirectoryExists(perModRel))
-                    return (ContentLocator.ResolveDirectory(perModRel), perModRel);
-            }
-
-            // The shared folder is not a neutral fallback — it is BambiSleep's own recorded VO, and
-            // FlashService prints each clip's file name in the companion's speech bubble as it plays.
-            // Only the mods it belongs to may speak with it (see
-            // CompanionContentResolver.OwnsBaselineVoiceLines); anyone else points at their OWN
-            // (possibly empty) folder and simply has no voice lines, instead of borrowing Bambi's.
-            if (Companion.CompanionContentResolver.OwnsBaselineVoiceLines(modId))
-                return (ContentLocator.ResolveDirectory(VoiceLineRelativeDir), VoiceLineRelativeDir);
-            if (modVoiceDir != null) return (modVoiceDir, null);
-            return (ContentLocator.ResolveDirectory(perModRel!), perModRel);
-        }
+        private static (string Absolute, string? Relative) ResolveVoiceLineFolder() =>
+            Companion.CompanionVoiceLines.ResolveFolder();
 
         /// <summary>
         /// Per-mod folder for EVENT-COMMENT audio (filename = <see cref="Slugify"/> of the spoken line).
@@ -120,18 +90,7 @@ namespace ConditioningControlPanel.Services
         /// collapse every non-alphanumeric run to a single space, trim. e.g. "*giggles* You clicked it~"
         /// -> "giggles you clicked it"; "LEVEL UP! Good girl!~" -> "level up good girl".
         /// </summary>
-        public static string Slugify(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            var noTokens = System.Text.RegularExpressions.Regex.Replace(text, @"\{[^}]*\}", " ");
-            var sb = new System.Text.StringBuilder(noTokens.Length);
-            foreach (var ch in noTokens.ToLowerInvariant())
-            {
-                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) sb.Append(ch);
-                else sb.Append(' ');
-            }
-            return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
-        }
+        public static string Slugify(string text) => CompanionPhraseIds.Slugify(text);
 
         /// <summary>
         /// Full path to the event-comment audio for a spoken line in the active mod, or null if the mod
@@ -147,7 +106,7 @@ namespace ConditioningControlPanel.Services
             return File.Exists(path) ? path : null;
         }
 
-        public const string VoiceLineCategory = "VoiceLine";
+        public const string VoiceLineCategory = CompanionPhraseIds.VoiceLineCategory;
 
         /// <summary>
         /// Literal text the voiceline generator bakes into FILENAMES wherever a
@@ -231,29 +190,8 @@ namespace ConditioningControlPanel.Services
                 }
             }
 
-            // Voice line phrases (from flashes_audio/ folder - filename is the phrase)
-            var voiceLines = GetVoiceLineFiles();
-            MigrateLegacyVoiceLineIds(voiceLines);
-            foreach (var file in voiceLines)
-            {
-                var id = VoiceLineId(file);
-                if (removedIds.Contains(id)) continue;
-
-                var fileName = Path.GetFileName(file);
-                var text = Path.GetFileNameWithoutExtension(file);
-
-                result.Add(new CompanionPhrase
-                {
-                    Id = id,
-                    Text = text,
-                    Category = VoiceLineCategory,
-                    IsBuiltIn = true,
-                    IsEnabled = !disabledIds.Contains(id),
-                    AudioFileName = fileName,
-                    // The listing can span both roots, so anchor each row on its OWN folder.
-                    AudioFolder = Path.GetDirectoryName(file) ?? VoiceLineFolder
-                });
-            }
+            // Shared catalogue applies stable IDs, migration, disabled/removed status and per-row audio roots.
+            result.AddRange(Companion.CompanionVoiceLines.GetRows(settings ?? new AppSettings()));
 
             // Custom phrases
             var customPhrases = settings?.CustomCompanionPhrases ?? new List<CustomCompanionPhrase>();
@@ -300,36 +238,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Gets only enabled phrase texts for a specific category (used by AvatarTubeWindow).
         /// </summary>
-        public string[] GetEnabledPhrases(string category)
-        {
-            var settings = App.Settings?.Current;
-            var disabledIds = settings?.DisabledPhraseIds ?? new HashSet<string>();
-            var removedIds = settings?.RemovedPhraseIds ?? new HashSet<string>();
-
-            var result = new List<string>();
-
-            // Built-in phrases for this category from mod system
-            if (_categoryNames.Contains(category))
-            {
-                var phrases = GetCategoryPhrases(category);
-                for (int i = 0; i < phrases.Length; i++)
-                {
-                    var id = $"{category}:{i}";
-                    if (!removedIds.Contains(id) && !disabledIds.Contains(id))
-                        result.Add(phrases[i]);
-                }
-            }
-
-            // Custom phrases in this category
-            var customPhrases = settings?.CustomCompanionPhrases ?? new List<CustomCompanionPhrase>();
-            foreach (var custom in customPhrases)
-            {
-                if (custom.Category == category && custom.Enabled)
-                    result.Add(custom.Text);
-            }
-
-            return result.ToArray();
-        }
+        public string[] GetEnabledPhrases(string category) =>
+            Services.Awareness.AwarenessReactionPhrases.Enabled(category, _categoryNames.Contains(category));
 
         /// <summary>
         /// Quick check if a phrase ID is enabled.
@@ -373,7 +283,7 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public bool TryPlayPhraseAudio(string phraseId)
         {
-            var audioFile = GetAudioFileName(phraseId);
+            var audioFile = Models.CompanionPhrase.BareFileName(GetAudioFileName(phraseId));
             if (string.IsNullOrEmpty(audioFile)) return false;
 
             var audioPath = Path.Combine(CompanionAudioFolder, audioFile);
@@ -485,32 +395,7 @@ namespace ConditioningControlPanel.Services
         /// is one of ours (not a packaged mod's) this is the UNION of the bundled install dir and the
         /// downloaded content pack, deduped by filename with the install dir winning.
         /// </summary>
-        private static List<string> GetVoiceLineFiles()
-        {
-            try
-            {
-                var (absolute, relative) = ResolveVoiceLineFolder();
-                var extensions = new[] { "*.mp3", "*.wav", "*.ogg", "*.flac" };
-                var files = new List<string>();
-                foreach (var ext in extensions)
-                {
-                    if (relative != null)
-                        files.AddRange(ContentLocator.EnumerateFiles(relative, ext));
-                    else if (Directory.Exists(absolute))
-                        files.AddRange(Directory.GetFiles(absolute, ext));
-                }
-
-                // Sort by FILENAME (not full path) so a union across the two roots still reads as one
-                // alphabetical list — within a single folder this is identical to the old path sort.
-                files.Sort((a, b) => string.Compare(
-                    Path.GetFileName(a), Path.GetFileName(b), StringComparison.OrdinalIgnoreCase));
-                return files;
-            }
-            catch
-            {
-                return new List<string>();
-            }
-        }
+        private static List<string> GetVoiceLineFiles() => Companion.CompanionVoiceLines.GetFiles();
 
         /// <summary>
         /// Re-reads the voice-line listing and re-runs the positional→filename id migration (plan
@@ -540,72 +425,13 @@ namespace ConditioningControlPanel.Services
         /// (content packs download later), and an index-based id silently re-targets every toggle the
         /// user already made the moment the list grows. Mirrors <see cref="BarkService.BarkLineId"/>.
         /// </summary>
-        public static string VoiceLineId(string filePath) =>
-            VoiceLineCategory + ":" + Path.GetFileNameWithoutExtension(filePath);
+        public static string VoiceLineId(string filePath) => CompanionPhraseIds.VoiceLineId(filePath);
 
-        /// <summary>True for the pre-migration positional form, e.g. <c>VoiceLine:12</c>.</summary>
-        private static bool IsLegacyVoiceLineId(string id)
-        {
-            if (string.IsNullOrEmpty(id) ||
-                !id.StartsWith(VoiceLineCategory + ":", StringComparison.Ordinal)) return false;
-            var tail = id.Substring(VoiceLineCategory.Length + 1);
-            return tail.Length > 0 && tail.All(char.IsDigit);
-        }
-
-        /// <summary>
-        /// One-time (but idempotent, and safe to re-run) migration of positional
-        /// <c>VoiceLine:{index}</c> entries in DisabledPhraseIds/RemovedPhraseIds to the
-        /// filename-based form, mapping each index through the CURRENT sorted listing.
-        ///
-        /// Best effort by design: with no voice lines on disk yet (audio not downloaded) the legacy
-        /// entries are LEFT UNTOUCHED so a later launch that does have the audio can still migrate
-        /// them. An index past the end of the current list is dropped — it can only refer to a line
-        /// that no longer exists.
-        /// </summary>
         private static void MigrateLegacyVoiceLineIds(List<string> sortedFiles)
         {
-            try
-            {
-                var settings = App.Settings?.Current;
-                if (settings == null || sortedFiles.Count == 0) return;
-
-                // A file literally named "12.mp3" would produce an id that LOOKS positional; never
-                // rewrite an id that already matches a real file.
-                HashSet<string>? currentIds = null;
-
-                var changed = false;
-                foreach (var set in new[] { settings.DisabledPhraseIds, settings.RemovedPhraseIds })
-                {
-                    // Cheap scan first — the migrated (and every fresh) profile allocates nothing here.
-                    if (set == null || set.Count == 0 || !set.Any(IsLegacyVoiceLineId)) continue;
-                    var legacy = set.Where(IsLegacyVoiceLineId).ToList();
-
-                    currentIds ??= new HashSet<string>(
-                        sortedFiles.Select(VoiceLineId), StringComparer.OrdinalIgnoreCase);
-
-                    foreach (var old in legacy)
-                    {
-                        if (currentIds.Contains(old)) continue;
-                        set.Remove(old);
-                        changed = true;
-
-                        if (!int.TryParse(old.Substring(VoiceLineCategory.Length + 1), out var idx)) continue;
-                        if (idx < 0 || idx >= sortedFiles.Count) continue;
-                        set.Add(VoiceLineId(sortedFiles[idx]));
-                    }
-                }
-
-                if (changed)
-                {
-                    App.Settings?.Save();
-                    App.Logger?.Information(
-                        "CompanionPhraseService: migrated positional VoiceLine phrase ids to filename-based ids");
-                }
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning(ex, "CompanionPhraseService: failed to migrate legacy VoiceLine phrase ids");
-            }
+            var settings = App.Settings?.Current;
+            if (settings != null && Companion.CompanionVoiceLines.MigrateLegacyIds(settings, sortedFiles))
+                App.Settings?.Save();
         }
 
         /// <summary>

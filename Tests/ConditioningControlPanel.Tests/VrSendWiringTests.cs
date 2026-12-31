@@ -48,7 +48,7 @@ public class VrSendWiringTests
                      "VideoRows", "OptionsFold", "NichePills", "ChkGentle", "ChkNudge", "vr_descent", "vr_videos_head" })
             Assert.DoesNotContain(gone, xaml);
 
-        var langs = Directory.GetFiles(Path.Combine(root, "ConditioningControlPanel", "Localization", "Languages"), "*.json");
+        var langs = Directory.GetFiles(Path.GetDirectoryName(SourceRoots.FindProductFile("Localization", "Languages", "en.json"))!, "*.json");
         Assert.Equal(10, langs.Length);
         var kept = new[]
         {
@@ -87,7 +87,7 @@ public class VrSendWiringTests
         Assert.Contains("vr.UnpairAsync()", unpair);
         Assert.Contains("EndVrPlaying();", unpair);
         Assert.Contains("vr_unpair_ok", unpair);
-        var client = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "Services", "Vr", "VrRemoteClient.cs"));
+        var client = File.ReadAllText(Path.Combine(root, "CCP.Core", "Vr", "VrRemoteClient.cs"));
         Assert.Contains("\"/api/vr/unpair\"", client);
     }
 

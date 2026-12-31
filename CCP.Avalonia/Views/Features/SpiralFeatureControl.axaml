@@ -1,0 +1,194 @@
+<!-- PORTED from ConditioningControlPanel/Features/SpiralFeatureControl.xaml (7.4.5, Readable Rows).
+     Order, every x:Name and every loc key are preserved; the layout is the roomy page of 2026-12-24, as
+     FlashFeatureControl.axaml. Deviations, all forced by real WPF/Avalonia differences:
+       Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
+       ToolTip="..."                     ->  ToolTip.Tip="..."
+       helpers:EmojiTextBlock            ->  TextBlock
+       Visibility="Collapsed"            ->  IsVisible="False"
+       Content="{loc:Str ...}" on Button ->  a <TextBlock> child (trap 1)
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
+       feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
+       all event handlers                ->  wired in code-behind (porting convention) -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
+             xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.SpiralFeatureControl">
+
+    <!-- Roomy page (owner 2026-12-24), the same look as Flash Images: Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml.
+         The root stays a Panel: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
+
+        <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="spiral" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:StrBare label_spiral_overlay}" ToolTip.Tip="{loc:Str tooltip_show_hypnotic_spiral_overlay}"/>
+
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+            <StackPanel>
+                <!-- ONE dense card: opacity, the randomize switch (#641), the monitor picker (#639). -->
+                <Border Theme="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                Background="{StaticResource SectionHueStudioBrush}"/>
+                        <StackPanel Margin="14,6,12,8">
+                            <feat:OptionSection Key="spiral.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_opacity_5_100}">
+                                <rows:RowLabel Text="{loc:Str setting_opacity}" Emblem="Clear"/>
+                                <Slider x:Name="SliderOpacity" feat:OptionSection.Setting="SpiralOpacity" sessionLock:SessionLock.Owned="True"
+                                        Minimum="5" Maximum="100" Value="15"
+                                        VerticalAlignment="Center"/>
+                                <rows:RowValue Inline="True" x:Name="TxtOpacity" Text="15%"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+
+                            <feat:OptionSection Key="spiral.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                            <rows:RowColumns>
+                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_randomize}">
+                                <rows:RowLabel Text="{loc:Str setting_spiral_randomize}" Emblem="Random"
+                                               IsOn="{Binding #ChkRandomize.IsChecked}"/>
+                                <CheckBox x:Name="ChkRandomize"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <!-- User master for the SESSION corner GIF. Sessions and 28-day program
+                                 days used to raise their corner spiral off the program template
+                                 alone, with nothing here to switch it off. -->
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_session_corner_gif_allowed}">
+                                <rows:RowLabel Text="{loc:Str setting_session_corner_gif_allowed}" Emblem="Folder"
+                                               IsOn="{Binding #ChkSessionCornerGif.IsChecked}"/>
+                                <CheckBox x:Name="ChkSessionCornerGif"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </rows:RowCell>
+
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                                <rows:RowLabel Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
+                                <ComboBox x:Name="CmbMonitor" feat:OptionSection.Setting="SpiralTargetMonitor"
+                                          Width="240" VerticalAlignment="Center"
+                                          Theme="{StaticResource RowComboBoxStyle}"/>
+                            </rows:RowCell>
+                            </rows:RowColumns>
+                            </feat:OptionSection>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Actions (kept above the library so they're reachable without scrolling) -->
+                <!-- THE LOOM: weave your own spiral (also craftable inside DtRH) -->
+                <Button x:Name="BtnOpenLoom"
+                        Theme="{DynamicResource OutlineButton}" HorizontalAlignment="Stretch"
+                        Padding="12,10"
+                        Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <fx:IconGlyph Brand="Spiral" VerticalAlignment="Center"/>
+                        <TextBlock Text="THE LOOM - weave your own spiral" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Standalone corner-GIF overlays (independent of sessions) -->
+                <Button x:Name="BtnCornerGifs"
+                        Theme="{DynamicResource OutlineButton}" HorizontalAlignment="Stretch"
+                        Padding="12,10"
+                        Margin="0,0,0,10">
+                    <fx:IconLabel Kind="Image" Text="CORNER GIFs - pin a GIF to a screen corner"/>
+                </Button>
+
+                <!-- Select GIF (browse anywhere) -->
+                <Button x:Name="BtnSelectGif"
+                        Theme="{DynamicResource OutlineButton}" HorizontalAlignment="Stretch"
+                        Padding="12,10"
+                        Margin="0,0,0,10">
+                    <fx:IconLabel Key="btn_select_gif"/>
+                </Button>
+
+                <!-- Spiral library: its own card - it is a picker, not a dial. -->
+                <Border Theme="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                Background="{StaticResource SectionHueStudioBrush}"/>
+                        <StackPanel Margin="16,10,16,12">
+                            <Grid Margin="0,0,0,10" Background="Transparent"
+                                  ToolTip.Tip="{loc:Str tooltip_spiral_library}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{loc:Str label_spiral_library}"
+                                           Foreground="{StaticResource TextLightBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                                <Button Grid.Column="1"
+                                        x:Name="BtnOpenSpiralFolder"
+                                        Theme="{DynamicResource OutlineButton}"
+                                        Padding="10,5"
+                                        Margin="0,0,6,0"
+                                        FontSize="11">
+                                    <TextBlock Text="{loc:Str btn_spiral_open_folder}"/>
+                                </Button>
+                                <Button Grid.Column="2"
+                                        x:Name="BtnRefreshSpirals"
+                                        Theme="{DynamicResource OutlineButton}"
+                                        Padding="10,5"
+                                        FontSize="11">
+                                    <fx:IconLabel Kind="ArrowClockwise" Key="btn_refresh" Spacing="4"/>
+                                </Button>
+                            </Grid>
+
+                            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          MaxHeight="280">
+                                <WrapPanel x:Name="SpiralLibraryPanel" Orientation="Horizontal"/>
+                            </ScrollViewer>
+
+                            <TextBlock x:Name="SpiralEmptyState"
+                                       IsVisible="False"
+                                       Text="{loc:Str label_no_spirals_yet}"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <DockPanel Opacity="0.8" Margin="0,2,0,0" TextElement.Foreground="#FFA500">
+                    <fx:IconGlyph DockPanel.Dock="Left" Kind="Warning" Variant="Filled" Size="11"
+                                  VerticalAlignment="Top" Margin="0,2,5,0"/>
+                    <TextBlock Text="{loc:StrBare label_if_you_have_display_problems_try_setting_your}"
+                               FontSize="11"
+                               FontStyle="Italic"
+                               TextWrapping="Wrap"/>
+                </DockPanel>
+
+                <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                <super:SuperBox x:Name="SuperBoxMain" Kind="Vortex"/>
+            </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
+
+        <!-- LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): a small whole desktop where the effect plays with fake content.
+             It stands still while the options scroll. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="spiral" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
+
+    </rows:RoomyPage>
+</UserControl>

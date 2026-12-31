@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -443,35 +443,121 @@ public class AwarenessReviewFixTests : IDisposable
     [Fact]
     public void TheInputProbeSamplesAgainAfterAStopStartCycle()
     {
-        using var probe = new Win32InputProbe();
+        var clock = new InputProbeClock();
+        var samples = 0;
+        using var probe = new Win32InputProbe(clock, () => samples++);
         probe.Start();
+        clock.Advance(Win32InputProbe.SampleInterval);
+        Assert.Equal(1, samples);
         probe.Stop();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, samples);
 
-        var tick = typeof(Win32InputProbe).GetField("_lastInputTick", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(tick);
-        tick!.SetValue(probe, (uint)0);
-
+        // Check cadence, repeated starts, and several restarts. A native input timestamp may
+        // legitimately stay zero on an unattended CI desktop, so it cannot prove timer activity.
+        var expected = samples;
+        for (var cycle = 0; cycle < 3; cycle++)
+        {
+            probe.Start();
+            probe.Start();
+            clock.Advance(Win32InputProbe.SampleInterval - TimeSpan.FromMilliseconds(1));
+            Assert.Equal(expected, samples);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(++expected, samples);
+            clock.Advance(Win32InputProbe.SampleInterval * 3);
+            expected += 3;
+            Assert.Equal(expected, samples);
+            probe.Stop();
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(expected, samples);
+        }
+        probe.Dispose();
         probe.Start();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(expected, samples);
+    }
 
-        // Four samples a second; give it a comfortable handful of intervals.
-        var deadline = DateTime.UtcNow.AddSeconds(3);
-        while ((uint)tick.GetValue(probe)! == 0 && DateTime.UtcNow < deadline) Thread.Sleep(50);
+    private sealed class InputProbeClock : TimeProvider
+    {
+        private TimeSpan _now;
+        private readonly List<InputTimer> _timers = new();
 
-        Assert.NotEqual((uint)0, (uint)tick.GetValue(probe)!);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new InputTimer(this, callback, state);
+            _timers.Add(timer);
+            timer.Change(dueTime, period);
+            return timer;
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            var end = _now + by;
+            while (_timers.Where(t => t.Due <= end).OrderBy(t => t.Due).FirstOrDefault() is { } next)
+            {
+                _now = next.Due!.Value;
+                next.Due = next.Period == Timeout.InfiniteTimeSpan ? null : _now + next.Period;
+                next.Fire();
+            }
+            _now = end;
+        }
+
+        private sealed class InputTimer(InputProbeClock clock, TimerCallback callback, object? state) : ITimer
+        {
+            public TimeSpan? Due;
+            public TimeSpan Period;
+            private bool _disposed;
+            public void Fire() => callback(state);
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                Due = dueTime == Timeout.InfiniteTimeSpan ? null : clock._now + dueTime;
+                Period = period;
+                return true;
+            }
+            public void Dispose() { _disposed = true; Due = null; }
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
     }
 
     /// <summary>The media watcher's restart guard has to clear, or the SMTC signal never comes back.</summary>
     [Fact]
-    public void TheMediaWatcherIsRestartableAfterStop()
+    public async Task TheMediaWatcherIsRestartableAfterStop()
     {
-        using var watcher = new SmtcMediaWatcher();
-        var started = typeof(SmtcMediaWatcher).GetField("_started", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(started);
+        // SmtcMediaWatcher delegates its lifecycle to Core's MediaSessionWatcher; drive that with fakes.
+        var sample = new MediaSample("Song", "Artist", "Playing", TimeSpan.Zero);
+        using var watcher = new MediaSessionWatcher(() => Task.FromResult(true),
+            () => Task.FromResult<MediaSample?>(sample), new InertClock());
 
         watcher.Start();
+        var first = watcher.StartCompletion;
+        await first;
         watcher.Stop();
+        Assert.Null(watcher.Current);
 
-        Assert.False((bool)started!.GetValue(watcher)!);
+        // A second Start must re-arm instead of no-op: a no-op leaves the watcher stopped, so the poll below
+        // reads nothing. (Comparing StartCompletion instances raced: an arm that completes synchronously is the
+        // runtime's one cached completed Task, so both Starts could return the same instance.)
+        watcher.Start();
+        await watcher.StartCompletion;
+        await watcher.PollAsync();
+
+        Assert.True(watcher.IsAvailable);
+        Assert.Equal(sample, watcher.Current);
+    }
+
+    /// <summary>Timers that never fire: the test polls by hand, so no background read races it.</summary>
+    private sealed class InertClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => new InertTimer();
+
+        private sealed class InertTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     // =====================================================================================
@@ -556,8 +642,8 @@ public class AwarenessReviewFixTests : IDisposable
     [Fact]
     public void NoDenyListWriter_SeedsItselfFromTheRawSetting()
     {
-        var source = ReadSource("ConditioningControlPanel", "Views", "Controls", "Companion", "Runtime",
-            "AwarenessPrivacyRuntimeVm.cs");
+        var source = SourceRoots.ReadProductFile("Views", "Controls", "Companion", "Runtime",
+                                                 "AwarenessPrivacyRuntimeVm.cs");
 
         Assert.DoesNotContain("new List<string>(settings.AwarenessDenyList", source, StringComparison.Ordinal);
     }
@@ -706,9 +792,15 @@ public class AwarenessReviewFixTests : IDisposable
     [Fact]
     public void TheObserversEnabledPredicate_RequiresTheV2Consent()
     {
-        var source = ReadSource("ConditioningControlPanel", "Services", "Awareness", "AwarenessObserver.cs");
-        var predicate = Between(source, "public static bool IsEnabled", "/// <summary>\n        /// Starts the ledger");
+        var source = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessObserver.cs");
+        var observerPredicate = Between(source, "public static bool IsEnabled", "/// <summary>\n        /// Starts the ledger");
+        Assert.Contains("return AwarenessObserverPolicy.IsEnabled(s, HasEntitlement);", observerPredicate, StringComparison.Ordinal);
 
+        var policy = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessObserverPolicy.cs");
+        var predicate = Between(policy, "public static bool IsEnabled(AppSettings? settings, bool hasEntitlement)",
+            "/// <summary>Real input idle");
+        Assert.Contains("settings != null && hasEntitlement && settings.UseAwarenessV2 && settings.AwarenessModeEnabled &&", predicate, StringComparison.Ordinal);
+        Assert.Contains("settings.AwarenessConsentGiven && settings.AwarenessConsentShownV2;", predicate, StringComparison.Ordinal);
         Assert.Contains("UseAwarenessV2", predicate, StringComparison.Ordinal);
         Assert.Contains("AwarenessModeEnabled", predicate, StringComparison.Ordinal);
         Assert.Contains("AwarenessConsentGiven", predicate, StringComparison.Ordinal);
@@ -769,10 +861,13 @@ public class AwarenessReviewFixTests : IDisposable
     [Fact]
     public void ThereIsExactlyOneAwarenessReplyParser()
     {
-        var source = ReadSource("ConditioningControlPanel", "Services", "Companion", "Brain", "AwarenessSpeech.cs");
+        var source = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessSpeech.cs");
+
+        var service = SourceRoots.ReadProductFile("Services", "Awareness", "AwarenessReactionService.cs");
 
         Assert.DoesNotContain("\"ALT:\"", source, StringComparison.Ordinal);
-        Assert.Contains("AwarenessReactionService.Parse", source, StringComparison.Ordinal);
+        Assert.Contains("ParseReaction", source, StringComparison.Ordinal);
+        Assert.Contains("=> AwarenessReply.ParseReaction(raw)", service, StringComparison.Ordinal);
     }
 
     // =====================================================================================
@@ -792,10 +887,7 @@ public class AwarenessReviewFixTests : IDisposable
     }
 
     private static string LanguagesDir =>
-        Path.Combine(RepoRoot, "ConditioningControlPanel", "Localization", "Languages");
-
-    private static string ReadSource(params string[] parts) =>
-        File.ReadAllText(Path.Combine(new[] { RepoRoot }.Concat(parts).ToArray()));
+        SourceRoots.LanguagesDirectory;
 
     private static string ReadEnglishKey(string key)
     {

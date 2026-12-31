@@ -178,7 +178,7 @@ public partial class EmiDeskWindow
         try
         {
             if (!DeskBabble) { _vox?.Stop(); return; }
-            _vox ??= new EmiVox();
+            _vox ??= new EmiVox(new EmiVoxOutput());
             if (string.IsNullOrEmpty(text)) { _vox.Stop(); return; }
 
             var t = text!.Trim();

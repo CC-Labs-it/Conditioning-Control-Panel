@@ -100,6 +100,13 @@ public class LockdownEmergencyExitTests
             $"Could not locate the app project walking up from {AppContext.BaseDirectory}");
     }
 
+    private static string Asset(params string[] parts)
+    {
+        var path = Path.Combine(AppDir(), "..", "Assets", Path.Combine(parts));
+        Assert.True(File.Exists(path), $"missing asset file: {path}");
+        return File.ReadAllText(path);
+    }
+
     private static string Source(params string[] parts)
     {
         var path = Path.Combine(AppDir(), Path.Combine(parts));
@@ -107,9 +114,9 @@ public class LockdownEmergencyExitTests
         return File.ReadAllText(path);
     }
 
-    private static string LockdownSource() => Source("Services", "Haptics", "LockdownService.cs");
-    private static string HostSource() => Source("Services", "EmergencyExit", "EmergencyExitHostService.cs");
-    private static string GameSource(string id) => Source("Resources", "web", "emergency-exit", "games", id + ".js");
+    private static string LockdownSource() => SourceRoots.ReadProductFile("Services", "Haptics", "LockdownService.cs");
+    private static string HostSource() => SourceRoots.ReadProductFile("Services", "EmergencyExit", "EmergencyExitHostService.cs");
+    private static string GameSource(string id) => Asset("web", "emergency-exit", "games", id + ".js");
 
     /// <summary>The body of a method, from its signature to the next method at the same indent.</summary>
     private static string Body(string source, string signature)
@@ -131,12 +138,12 @@ public class LockdownEmergencyExitTests
     public void LastActiveDuration_IsMeasuredFromStartedAt_NotTheRebasedClock()
     {
         var deactivate = Body(LockdownSource(), "public void Deactivate()");
-        Assert.Contains("LastActiveDuration = DateTime.UtcNow - _startedAt;", deactivate);
+        Assert.Contains("LastActiveDuration = ReadClock() - _startedAt;", deactivate);
 
         // ...and RestartTimer must never touch it, or the separation is decorative.
         var restart = Body(LockdownSource(), "public void RestartTimer(string reason)");
         Assert.DoesNotContain("_startedAt", restart);
-        Assert.Contains("_activatedAt = DateTime.UtcNow;", restart);
+        Assert.Contains("_activatedAt = ReadClock();", restart);
     }
 
     [Fact]
@@ -173,7 +180,7 @@ public class LockdownEmergencyExitTests
         // swallows its own first system-key attempt.
         var activate = Body(LockdownSource(), "public void Activate(TimeSpan duration)");
         Assert.Contains("_lastSysKeyAttempt = DateTime.MinValue;", activate);
-        Assert.Contains("_startedAt = _activatedAt;", activate);
+        Assert.Contains("_lastClock = _startedAt = _activatedAt = UtcNow();", activate);
     }
 
     [Fact]
@@ -251,7 +258,7 @@ public class LockdownEmergencyExitTests
     [InlineData("MainWindow.Lab.cs")]
     public void TheConsentDialog_SaysTheEmergencyExitCanRestartTheTimer(string file)
     {
-        var src = Source("MainWindow", file);
+        var src = SourceRoots.ReadProductFile("MainWindow", file);
         Assert.Contains("The Emergency Exit button is a gamble", src);
         Assert.Contains("the timer restarts at its FULL length", src);
     }

@@ -1,0 +1,322 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Skia;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Models.Program;
+using ConditioningControlPanel.Services.Program;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+public sealed class ProgramsBrowseTests
+{
+    private static bool IsUpsell(ProgramBrowseItem row) =>
+        row.IsLocked && ProgramService.UnavailableReason(row.Definition, ConditioningControlPanel.Avalonia.Platform.ProgramCapabilities.IsAvailable) == null;
+
+    private static string ExpectedReason(ProgramDefinition p) =>
+        ProgramService.UnavailableReason(p, ConditioningControlPanel.Avalonia.Platform.ProgramCapabilities.IsAvailable)
+        ?? Loc.Get(p.Tier == ProgramTier.Premium && !CoreEntitlement.HasPremium
+            ? "programs_locked_hint" : "programs_unavailable");
+
+    /// <summary>
+    /// programs-3a test 7: a refused card renders the "needs X" reason as real text in the card,
+    /// never the raw loc key; Firmware Install needs the keyword engine.
+    /// </summary>
+    [Fact]
+    public async Task RefusedCardRendersTheMissingFeature()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            var previousLanguage = LocalizationManager.Instance.CurrentLanguage;
+            var oldKeyword = ConditioningControlPanel.Avalonia.Platform.ProgramCapabilities.KeywordInputAvailable;
+            try
+            {
+                // A head with no key source, also on Windows CI where the hook would make Firmware Install enrollable.
+                ConditioningControlPanel.Avalonia.Platform.ProgramCapabilities.KeywordInputAvailable = () => false;
+                LocalizationManager.Instance.SetLanguage("en");
+                var view = new ProgramsTabView { Width = 1200, Height = 900 };
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+
+                var texts = view.FindControl<ItemsControl>("ProgramLibraryList")!
+                    .GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
+                Assert.Contains("Not available on this build yet: needs Keyword Triggers.", texts);
+                Assert.DoesNotContain(texts, t => t.Contains("programs_needs_feature"));
+            }
+            finally
+            {
+                LocalizationManager.Instance.SetLanguage(previousLanguage);
+                ConditioningControlPanel.Avalonia.Platform.ProgramCapabilities.KeywordInputAvailable = oldKeyword;
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF 608ff3181 (ccp-bugs #966): a mod switch reorders the open list, that mod's programs first.</summary>
+    [Fact]
+    public async Task ModSwitchPutsThatModsProgramsFirst()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            var oldProvider = CoreMods.ActiveModIdProvider;
+            Window? host = null;
+            try
+            {
+                CoreMods.ActiveModIdProvider = () => BuiltInMods.CCPDefaultId;
+                var view = new ProgramsTabView();
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                var drone = BuiltInPrograms.All().First(p => p.ModId == BuiltInMods.DronificationId).Id;
+                Assert.NotEqual(drone, list.Items.Cast<ProgramBrowseItem>().First().ProgramId);
+
+                CoreMods.ActiveModIdProvider = () => BuiltInMods.DronificationId;
+                CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(drone, list.Items.Cast<ProgramBrowseItem>().First().ProgramId);
+            }
+            finally
+            {
+                CoreMods.ActiveModIdProvider = oldProvider;
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF ProgramsTabView.xaml:88 + MainWindow.ProgramsTab.cs:646: the library is a plain ItemsControl of
+    /// cards from the Core catalogue. A card has no selection and no details panel; its Enroll button is its only door.</summary>
+    [Fact]
+    public async Task BrowseUsesCoreCatalogueAndCardsCarryNoSelectionOrDetails()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            try
+            {
+                // The active mod's programs lead (WPF #966); the default mod has none, so its
+                // mod-less programs come first.
+                var definitions = ProgramBrowseOrder.Sort(BuiltInPrograms.All(), CoreMods.ActiveModId);
+                var view = new ProgramsTabView { Width = 1200, Height = 900 };
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                Assert.IsNotAssignableFrom<global::Avalonia.Controls.Primitives.SelectingItemsControl>(list);
+                var rows = list.Items.Cast<ProgramBrowseItem>().ToArray();
+                Assert.Equal(definitions.Count, list.ItemCount);
+                Assert.Equal(definitions.Select(program => program.Id), rows.Select(row => row.ProgramId));
+                Assert.Equal(definitions.Select(program => program.Title), rows.Select(row => row.Title));
+                Assert.All(rows, row => Assert.Equal(row.IsLocked, row.IsActionEnabled));
+                // Locked cards open Account; nothing can enroll without a service. Programs this
+                // head cannot finish still name the missing feature (programs-3a decision).
+                var unavailable = Loc.Get("programs_unavailable");
+                Assert.All(rows, row => Assert.Equal(
+                    IsUpsell(row) ? Loc.Get("programs_locked_hint") : ExpectedReason(row.Definition), row.ReasonText));
+                Assert.Equal(unavailable, rows.Single(row => row.ProgramId == "first_week").ReasonText);
+                Assert.All(rows, row => Assert.True(row.ReasonVisible));
+                Assert.Contains(rows, row => row.IsLocked);
+                Assert.Contains(rows, row => row.TierLabel == Loc.Get("programs_tier_premium"));
+                // The rendered action buttons, one per card and nothing else to press.
+                var actionButtons = list.GetVisualDescendants().OfType<Button>().ToArray();
+                Assert.Equal(list.GetRealizedContainers().Count(), actionButtons.Length);
+                Assert.All(actionButtons, button =>
+                    Assert.Equal(((ProgramBrowseItem)button.DataContext!).IsLocked, button.IsEffectivelyEnabled));
+                Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == unavailable);
+                Assert.Null(view.FindControl<Control>("ProgramDetailsPanel"));
+                Assert.Null(view.FindControl<Control>("ProgramDetailsChapterList"));
+                Assert.Empty(list.GetVisualDescendants().OfType<ListBoxItem>());
+                Assert.False(view.FindControl<StackPanel>("ProgramsRunPanel")!.IsVisible);
+                Assert.False(view.FindControl<StackPanel>("ProgramsLapsedPanel")!.IsVisible);
+                Assert.False(view.FindControl<StackPanel>("ProgramsGraduatedPanel")!.IsVisible);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task EmptyCatalogueShowsLocalizedEmptyState()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            try
+            {
+                var view = new ProgramsTabView { Width = 1000, Height = 700 };
+                view.UseProgramLibrary(Array.Empty<ProgramDefinition>());
+                host = new Window { Width = 1000, Height = 700, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(0, view.FindControl<ItemsControl>("ProgramLibraryList")!.ItemCount);
+                var empty = view.FindControl<TextBlock>("TxtProgramsBrowseEmpty")!;
+                Assert.True(empty.IsVisible);
+                Assert.Equal(Loc.Get("programs_browse_empty"), empty.Text);
+                Assert.False(view.FindControl<StackPanel>("ProgramsRunPanel")!.IsVisible);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task LanguageChangeRebuildsTheCardsInTheNewLanguage()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            var previousLanguage = LocalizationManager.Instance.CurrentLanguage;
+            try
+            {
+                var view = new ProgramsTabView { Width = 1200, Height = 900 };
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                var before = list.Items.Cast<ProgramBrowseItem>().Select(row => row.ProgramId).ToArray();
+
+                LocalizationManager.Instance.SetLanguage("de");
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+
+                var rows = list.Items.Cast<ProgramBrowseItem>().ToArray();
+                Assert.Equal(before, rows.Select(row => row.ProgramId));
+                Assert.All(rows, row => Assert.Equal(
+                    IsUpsell(row) ? Loc.Get("programs_locked_hint") : ExpectedReason(row.Definition), row.ReasonText));
+            }
+            finally
+            {
+                LocalizationManager.Instance.SetLanguage(previousLanguage);
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>
+    /// WPF ProgramsTab.cs:633-660: every shipped program's card wears its own banner strip and an
+    /// accent crest masked by its sigil (or day 1's plate), and the bare glyph steps aside.
+    /// </summary>
+    [Fact]
+    public async Task OpenedTabDressesEveryCardWithBannerAndCrest()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            try
+            {
+                var view = new ProgramsTabView();
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var rows = view.FindControl<ItemsControl>("ProgramLibraryList")!.Items.Cast<ProgramBrowseItem>().ToArray();
+                Assert.Equal(BuiltInPrograms.All().Count, rows.Length);
+                Assert.All(rows, row =>
+                {
+                    Assert.True(row.BannerVisible, row.ProgramId);
+                    Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(row.BannerArt);
+                    Assert.True(row.ArtVisible && !row.IconOnlyVisible, row.ProgramId);
+                    Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(
+                        Assert.IsType<global::Avalonia.Media.ImageBrush>(row.ArtMask).Source);
+                });
+
+                // The realized card actually shows the band (not just a populated row model).
+                var masked = view.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+                    .Where(r => r.OpacityMask is global::Avalonia.Media.ImageBrush && r.IsEffectivelyVisible);
+                Assert.NotEmpty(masked);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>WPF ProgramsTabView.xaml:88 is an ItemsControl: a card sits in a bare presenter with no row padding,
+    /// fill or focus ring, and cannot be selected or focused.</summary>
+    [Fact]
+    public async Task CardsSitInBareRowsWithNoChrome()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            try
+            {
+                var view = new ProgramsTabView { Width = 1200, Height = 900 };
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                var row = list.GetRealizedContainers().First();
+                var presenter = Assert.IsType<global::Avalonia.Controls.Presenters.ContentPresenter>(row);
+                Assert.Equal(new Thickness(0), presenter.Padding);
+                var fill = presenter.Background as global::Avalonia.Media.ISolidColorBrush;
+                Assert.True(fill is null || fill.Color.A == 0, $"card row fill {fill?.Color}");
+                Assert.False(presenter.Focusable);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    private static void EnsureAvalonia()
+    {
+        if (Application.Current is not null) return;
+        AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            .SetupWithoutStarting();
+    }
+}

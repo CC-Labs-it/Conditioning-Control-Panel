@@ -551,74 +551,10 @@ namespace ConditioningControlPanel
 
         private AssetTreeItem? BuildPackTree(string packId)
         {
-            var packFiles = App.ContentPacks?.GetPackFiles(packId);
-            if (packFiles == null || packFiles.Count == 0)
-                return null;
-
-            // Get pack name from built-in packs
-            var packs = App.ContentPacks?.GetBuiltInPacks();
-            var packInfo = packs?.FirstOrDefault(p => p.Id == packId);
-            var packName = packInfo?.Name ?? packId;
-
-            var packNode = new AssetTreeItem
-            {
-                Name = packName,
-                FullPath = "",
-                IsPackFolder = true,
-                PackId = packId,
-                IsChecked = true,
-                IsExpanded = false
-            };
-
-            // Images subfolder
-            var imageFiles = packFiles.Where(f => f.FileType == "image").ToList();
-            if (imageFiles.Count > 0)
-            {
-                // Count active images (not in DisabledAssetPaths)
-                var activeImageCount = imageFiles.Count(f =>
-                    !App.Settings.Current.DisabledAssetPaths.Contains($"pack:{packId}/{f.OriginalName}"));
-
-                var imagesNode = new AssetTreeItem
-                {
-                    Name = "images",
-                    FullPath = "",
-                    IsPackFolder = true,
-                    PackId = packId,
-                    PackFileType = "image",
-                    IsChecked = activeImageCount > 0,
-                    FileCount = imageFiles.Count,
-                    CheckedFileCount = activeImageCount,
-                    Parent = packNode
-                };
-                packNode.Children.Add(imagesNode);
-            }
-
-            // Videos subfolder
-            var videoFiles = packFiles.Where(f => f.FileType == "video").ToList();
-            if (videoFiles.Count > 0)
-            {
-                // Count active videos (not in DisabledAssetPaths)
-                var activeVideoCount = videoFiles.Count(f =>
-                    !App.Settings.Current.DisabledAssetPaths.Contains($"pack:{packId}/{f.OriginalName}"));
-
-                var videosNode = new AssetTreeItem
-                {
-                    Name = "videos",
-                    FullPath = "",
-                    IsPackFolder = true,
-                    PackId = packId,
-                    PackFileType = "video",
-                    IsChecked = activeVideoCount > 0,
-                    FileCount = videoFiles.Count,
-                    CheckedFileCount = activeVideoCount,
-                    Parent = packNode
-                };
-                packNode.Children.Add(videosNode);
-            }
-
-            packNode.FileCount = packFiles.Count;
-            packNode.IsChecked = packNode.Children.Any(c => c.IsChecked);
-            return packNode;
+            var files = App.ContentPacks?.GetPackFiles(packId);
+            if (files == null) return null;
+            var name = App.ContentPacks?.GetBuiltInPacks()?.FirstOrDefault(p => p.Id == packId)?.Name ?? packId;
+            return Services.AssetPackTree.Build(packId, name, files, App.Settings.Current.DisabledAssetPaths);
         }
 
         private AssetTreeItem BuildFolderTree(string path, string name)
@@ -2355,7 +2291,7 @@ namespace ConditioningControlPanel
 
         /// <summary>Pushes live settings into every control in the panel. Safe to call as often
         /// as the tab is opened.</summary>
-        private void RefreshRemoteMediaPicker()
+        internal void RefreshRemoteMediaPicker()
         {
             var tab = AssetsTab;
             var settings = App.Settings?.Current;
@@ -2461,10 +2397,8 @@ namespace ConditioningControlPanel
         /// </summary>
         private bool AskRemoteMediaConsent(Models.AppSettings settings)
         {
-            var answer = MessageBox.Show(this,
-                LocOr(Services.Fyp.Online.RemoteMediaConsentCopy.MessageKey, Services.Fyp.Online.RemoteMediaConsentCopy.Message),
-                LocOr(Services.Fyp.Online.RemoteMediaConsentCopy.TitleKey, Services.Fyp.Online.RemoteMediaConsentCopy.Title),
-                MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var (title, message) = RemoteMediaConsentText();
+            var answer = MessageBox.Show(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
 
             if (answer != MessageBoxResult.Yes) return false;
 
@@ -2473,6 +2407,11 @@ namespace ConditioningControlPanel
             MaybeShowFeatureIntro("remotemedia");
             return true;
         }
+
+        /// <summary>The ask's title and text, shared with the first show's preset pick (FirstShowDesktopWindow.Pick).</summary>
+        internal static (string Title, string Message) RemoteMediaConsentText() => (
+            LocOr(Services.Fyp.Online.RemoteMediaConsentCopy.TitleKey, Services.Fyp.Online.RemoteMediaConsentCopy.Title),
+            LocOr(Services.Fyp.Online.RemoteMediaConsentCopy.MessageKey, Services.Fyp.Online.RemoteMediaConsentCopy.Message));
 
         private void RemoteNicheChip_Changed(object sender, RoutedEventArgs e)
         {

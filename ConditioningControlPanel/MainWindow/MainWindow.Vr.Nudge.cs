@@ -17,13 +17,8 @@ namespace ConditioningControlPanel
     public partial class MainWindow
     {
         /// <summary>The VR row for a catalogue lookup: the entries' own "vr" field first, then the day's index.</summary>
-        internal static VrIndexEntry? VrEntryFor(string? videoId, IReadOnlyList<CatalogueEntry>? entries)
-        {
-            if (string.IsNullOrEmpty(videoId)) return null;
-            var withVr = entries?.FirstOrDefault(e => e.Vr != null);
-            if (withVr != null) return new VrIndexEntry(videoId, withVr.Vr!, withVr.Title, withVr.ThumbnailPath);
-            return App.Vr?.Index.Find(videoId);
-        }
+        internal static VrIndexEntry? VrEntryFor(string? videoId, IReadOnlyList<CatalogueEntry>? entries) =>
+            VrPanelRules.EntryFor(videoId, entries, App.Vr?.Index);   // Core since lane zvr (both heads)
 
         /// <summary>Before the toast: read the headset once this run (at most 3 s), so a paired account is
         /// not counted against the unpaired allowance. Only for Prime accounts on a video with VR.</summary>

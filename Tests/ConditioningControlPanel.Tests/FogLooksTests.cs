@@ -97,7 +97,7 @@ public class FogLooksTests
     {
         // Owner, 2026-11-17: with two colours the fog seemed to fill the whole screen. That was the flat tint
         // drawing the moving mix edge to edge under the fog.
-        var tint = File.ReadAllText(Path.Combine(Root(), "ConditioningControlPanel", "Services", "Compositor", "PinkTintLayer.cs"));
+        var tint = File.ReadAllText(Path.Combine(Root(), "CCP.Core", "Services", "Compositor", "PinkTintLayer.cs"));
         Assert.Contains("if (worn.TwoTone && !SteamCarriesMix())", tint);
         Assert.Contains("Stage.SteamOn", tint);
     }
@@ -132,16 +132,16 @@ public class FogLooksTests
     {
         string app = Path.Combine(Root(), "ConditioningControlPanel");
         var overlay = File.ReadAllText(Path.Combine(app, "Services", "Notifications", "OverlayService.cs"));
-        Assert.Contains("new Compositor.PinkTintLayer(App.Compositor!) { WearsLooks = true }", overlay);
+        Assert.Contains("new Compositor.PinkTintLayer(App.Compositor!.Wake, App.Compositor!.ResortLayers) { WearsLooks = true }", overlay);
         // The filter's colour is the user's own again: no shop colour reaches the window fallback.
         Assert.DoesNotContain("WornFog", overlay);
         Assert.DoesNotContain("OnWornLookChanged", overlay);
         var steam = File.ReadAllText(Path.Combine(app, "Services", "Compositor", "SteamLayer.cs"));
         Assert.Contains("Prizes.WornFog.Shown((look.R, look.G, look.B))", steam);
         Assert.Contains("Face, _t, mix, ramp);", steam);
-        var tint = File.ReadAllText(Path.Combine(app, "Services", "Compositor", "PinkTintLayer.cs"));
+        var tint = File.ReadAllText(Path.Combine(app, "..", "CCP.Core", "Services", "Compositor", "PinkTintLayer.cs"));
         Assert.Contains("if (worn.TwoTone && !SteamCarriesMix())", tint);   // flat under Steam: the fog carries the mix
-        Assert.Contains("WornFog.MixSpeed(MotionFx.Level)", tint);
+        Assert.Contains("WornFog.MixSpeed(Super.SuperStepAside.LevelProvider())", tint);   // port: Core reads the motion level through the stage seam
         // The welcome show paints its own pink: it never wears a shop look.
         var show = File.ReadAllText(Path.Combine(app, "Services", "FirstShow", "FirstShowEffects.cs"));
         Assert.DoesNotContain("WearsLooks", show);

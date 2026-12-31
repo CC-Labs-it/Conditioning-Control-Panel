@@ -5,8 +5,9 @@
 .DESCRIPTION
     Phase E of docs/CONTENT_PACKS_PLAN.md. ~1.36 GB of version-stable audio (plus the two
     bundled .ccpmod archives) no longer ships in the installer -- see the
-    $(ContentPackSoundsExclude) / $(ContentPackWebExclude) properties in
-    ConditioningControlPanel.csproj, which strip exactly the same file set from the build.
+    $(ContentPackSoundsExclude) (ContentPackSounds.props at the repo root, imported by both heads) /
+    $(ContentPackWebExclude) (ConditioningControlPanel.csproj) properties, which strip exactly the
+    same file set from the build.
     This script zips that payload straight out of the SOURCE TREE (not the publish output,
     which by definition no longer contains it) and emits the manifest the client reads.
 
@@ -130,9 +131,11 @@ $FixedStamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
 # ---------------------------------------------------------------------------------------------
 # Pack definitions (docs/CONTENT_PACKS_PLAN.md section 1)
 #
-#   Folders : @{ Path = <dir relative to ConditioningControlPanel\>; Ext = <extensions> }
+#   Folders : @{ Path = <INSTALL-relative dir>; Ext = <extensions> }
 #             Recursive. Only the listed extensions are taken, so manifests (*.json, *.js) and
-#             art that stays in-box are never swept up by accident.
+#             art that stays in-box are never swept up by accident. The source lives in the
+#             shared <repo>\Assets root (see Get-SourcePath); the zip entry and the installer
+#             deletion stay install-relative, so neither changed when the art moved.
 #   Files   : @{ Path = <file relative to ConditioningControlPanel\>; Entry = <path inside zip> }
 # ---------------------------------------------------------------------------------------------
 $AudioExt = @('.mp3', '.wav', '.ogg', '.m4a')
@@ -245,12 +248,20 @@ function Get-Sha256([string]$Path) {
     } finally { $sha.Dispose() }
 }
 
-# Resolves a pack spec to a sorted list of @{ Source; Entry } with '/' entry separators.
+# Install-relative spec path -> source path. Every head links <repo>\Assets\X as Resources\X
+# (Assets/README.md), so Resources\X is read from Assets\X; anything else (the .ccpmod archives)
+# still sits under $ProjectDir.
+function Get-SourcePath([string]$Rel) {
+    if ($Rel.StartsWith('Resources\')) { return Join-Path $RepoRoot ('Assets\' + $Rel.Substring('Resources\'.Length)) }
+    return Join-Path $ProjectDir $Rel
+}
+
+# Resolves a pack spec to a sorted list of @{ Source; Entry; InstallRel } with '/' entry separators.
 function Resolve-PackFiles($spec) {
     $result = New-Object System.Collections.Generic.List[object]
 
     foreach ($folder in $spec.Folders) {
-        $abs = Join-Path $ProjectDir $folder.Path
+        $abs = Get-SourcePath $folder.Path
         if (-not (Test-Path -LiteralPath $abs)) {
             throw "Pack '$($spec.Id)': source folder missing: $abs`n" +
                   "       Shipping an empty pack would silently break the feature. Fix the path in `$PackSpecs."
@@ -264,11 +275,13 @@ function Resolve-PackFiles($spec) {
             throw "Pack '$($spec.Id)': no files matched $($folder.Ext -join ',') under $abs"
         }
         foreach ($f in $found) {
-            $rel = $f.FullName.Substring($ProjectDir.Length).TrimStart('\')
+            # Install-relative = spec path + path under the source folder. Never Substring($ProjectDir):
+            # the source is in <repo>\Assets now, which would yield '../Assets/...' entries.
+            $rel = $folder.Path + '\' + $f.FullName.Substring($abs.Length).TrimStart('\', '/').Replace('/', '\')
             # Kind='folder' = swept out of the source tree by a csproj strip glob, and therefore
             # subject to the drift self-check. Kind='file' = the .ccpmod archives, which left the
             # build by deleting their <Content> item, not by an exclude glob.
-            $result.Add([pscustomobject]@{ Source = $f.FullName; Entry = $rel.Replace('\', '/'); Kind = 'folder' })
+            $result.Add([pscustomobject]@{ Source = $f.FullName; Entry = $rel.Replace('\', '/'); InstallRel = $rel; Kind = 'folder' })
         }
     }
 
@@ -277,7 +290,7 @@ function Resolve-PackFiles($spec) {
         if (-not (Test-Path -LiteralPath $abs)) {
             throw "Pack '$($spec.Id)': source file missing: $abs"
         }
-        $result.Add([pscustomobject]@{ Source = $abs; Entry = $file.Entry; Kind = 'file' })
+        $result.Add([pscustomobject]@{ Source = $abs; Entry = $file.Entry; InstallRel = $file.Path; Kind = 'file' })
     }
 
     # Deterministic ordering. This MUST be ORDINAL. Sort-Object collates with the CURRENT CULTURE,
@@ -326,9 +339,10 @@ function New-PackZip($spec, [string]$ZipPath, $Files) {
 # ---------------------------------------------------------------------------------------------
 # Strip/pack drift self-check
 # ---------------------------------------------------------------------------------------------
-# !!! HAND-MAINTAINED MIRROR OF ConditioningControlPanel.csproj !!!
+# !!! HAND-MAINTAINED MIRROR OF ContentPackSounds.props + ConditioningControlPanel.csproj !!!
 # These globs must be character-for-character the same file set as the
-# $(ContentPackSoundsExclude) + $(ContentPackWebExclude) properties in the csproj -- the set the
+# $(ContentPackSoundsExclude) (repo-root ContentPackSounds.props, imported by the WPF and Avalonia
+# heads) + $(ContentPackWebExclude) (csproj) properties -- the set the
 # BUILD STRIPS. $PackSpecs above is the set the PACKS SHIP. The two are edited independently and
 # nothing in MSBuild or Inno cross-checks them, so this list plus Assert-NoStripPackDrift is the
 # only thing standing between a one-line csproj edit and a file that ships NOWHERE (stripped but
@@ -343,26 +357,36 @@ function New-PackZip($spec, [string]$ZipPath, $Files) {
 # Pattern shape: <dir>\**\<filemask>  (the only shape the csproj uses).
 $CsprojStripPatterns = @(
     # $(ContentPackSoundsExclude)
-    'Resources\sounds\flashes_audio\**\*.mp3'
-    'Resources\sounds\flashes_audio\**\*.wav'
-    'Resources\sounds\companion_audio\mods\builtin-bambisleep\**\*.mp3'
-    'Resources\sounds\companion_audio\mods\builtin-bambisleep\**\*.wav'
-    'Resources\sounds\companion_audio\mods\builtin-bambisleep\**\*.ogg'
-    'Resources\sounds\companion_audio\mods\builtin-bambisleep\**\*.m4a'
-    'Resources\sounds\companion_audio\mods\builtin-locked\**\*.mp3'
-    'Resources\sounds\companion_audio\mods\builtin-locked\**\*.wav'
-    'Resources\sounds\companion_audio\mods\builtin-locked\**\*.ogg'
-    'Resources\sounds\companion_audio\mods\builtin-locked\**\*.m4a'
-    'Resources\sounds\companion_audio\mods\builtin-sissyhypno\**\*.mp3'
-    'Resources\sounds\companion_audio\mods\builtin-sissyhypno\**\*.wav'
-    'Resources\sounds\companion_audio\mods\builtin-sissyhypno\**\*.ogg'
-    'Resources\sounds\companion_audio\mods\builtin-sissyhypno\**\*.m4a'
-    'Resources\sounds\companion_audio\mods\builtin-sissyhypno\**\*.png'
+    '..\Assets\sounds\flashes_audio\**\*.mp3'
+    '..\Assets\sounds\flashes_audio\**\*.wav'
+    '..\Assets\sounds\companion_audio\mods\builtin-bambisleep\**\*.mp3'
+    '..\Assets\sounds\companion_audio\mods\builtin-bambisleep\**\*.wav'
+    '..\Assets\sounds\companion_audio\mods\builtin-bambisleep\**\*.ogg'
+    '..\Assets\sounds\companion_audio\mods\builtin-bambisleep\**\*.m4a'
+    '..\Assets\sounds\companion_audio\mods\builtin-locked\**\*.mp3'
+    '..\Assets\sounds\companion_audio\mods\builtin-locked\**\*.wav'
+    '..\Assets\sounds\companion_audio\mods\builtin-locked\**\*.ogg'
+    '..\Assets\sounds\companion_audio\mods\builtin-locked\**\*.m4a'
+    '..\Assets\sounds\companion_audio\mods\builtin-sissyhypno\**\*.mp3'
+    '..\Assets\sounds\companion_audio\mods\builtin-sissyhypno\**\*.wav'
+    '..\Assets\sounds\companion_audio\mods\builtin-sissyhypno\**\*.ogg'
+    '..\Assets\sounds\companion_audio\mods\builtin-sissyhypno\**\*.m4a'
+    '..\Assets\sounds\companion_audio\mods\builtin-sissyhypno\**\*.png'
     # $(ContentPackWebExclude)
-    'Resources\web\intake\assets\vo\**\*.mp3'
-    'Resources\web\intake\assets\sfx\**\*.mp3'
-    'Resources\web\intake\assets\music\**\*.mp3'
-    'Resources\web\dtrh\assets\**\*.mp3'
+    '..\Assets\web\intake\assets\vo\**\*.mp3'
+    '..\Assets\web\intake\assets\sfx\**\*.mp3'
+    '..\Assets\web\intake\assets\music\**\*.mp3'
+    '..\Assets\web\dtrh\assets\**\*.mp3'
+)
+
+# Folders the dtrh catch-all above strips that no desktop code ever reads, so they belong in
+# neither the installer nor a pack. dtrh\assets\packs holds the VR headset's per-niche word clips:
+# only webhost\packSound.js imports webhost\packWords.js, in web mode (the headset build that
+# cclabs-web syncs from Assets\web\dtrh), never in the desktop app. Packing them would move an
+# existing pack's hash (every user downloads it again) and un-stripping would put Bambi clips in
+# the base installer. Paths are relative to the project dir, like the strip patterns.
+$WebOnlyStrippedFolders = @(
+    '..\Assets\web\dtrh\assets\packs'
 )
 
 # ---------------------------------------------------------------------------------------------
@@ -397,7 +421,7 @@ function Get-InBoxOverrideSet {
             if ($rel -match '[*?$@%]') {
                 throw "`$($InBoxOverrideProperty) entry '$rel' is not a plain file path. The allowlist is exact names only."
             }
-            $set[(Join-Path $ProjectDir $rel).ToLowerInvariant()] = $true
+            $set[[System.IO.Path]::GetFullPath((Join-Path $ProjectDir $rel)).ToLowerInvariant()] = $true
         }
     }
     return $set
@@ -413,7 +437,7 @@ function Get-StrippedFileSet {
             throw "Strip pattern '$pattern' is not of the form <dir>\**\<filemask>. " +
                   "Either fix the pattern or teach Get-StrippedFileSet the new shape."
         }
-        $dir  = Join-Path $ProjectDir $split[0]
+        $dir  = [System.IO.Path]::GetFullPath((Join-Path $ProjectDir $split[0]))
         $mask = $split[1]
         if (-not (Test-Path -LiteralPath $dir)) {
             throw "Strip pattern '$pattern': source folder missing: $dir`n" +
@@ -446,7 +470,24 @@ function Assert-NoStripPackDrift($Resolved) {
         }
     }
 
-    $strippedNotPacked = @($stripped.Keys | Where-Object { -not $packed.ContainsKey($_) })
+    # Web-only folders (see $WebOnlyStrippedFolders): stripped on purpose and packed nowhere, because
+    # no desktop code reads them. A file there in a pack is a contradiction, so that still fails.
+    $webOnly = @($WebOnlyStrippedFolders | ForEach-Object {
+        $dir = [System.IO.Path]::GetFullPath((Join-Path $ProjectDir $_))
+        if (-not (Test-Path -LiteralPath $dir)) {
+            throw "`$WebOnlyStrippedFolders entry '$_' is missing on disk: $dir. Drop the stale entry."
+        }
+        $dir.ToLowerInvariant().TrimEnd('\') + '\'
+    })
+    function Test-WebOnly([string]$p) { foreach ($w in $webOnly) { if ($p.StartsWith($w)) { return $true } }; return $false }
+    $webOnlyPacked = @($packed.Keys | Where-Object { Test-WebOnly $_ })
+    if ($webOnlyPacked.Count) {
+        throw "`$WebOnlyStrippedFolders covers $($webOnlyPacked.Count) packed file(s), e.g. $($webOnlyPacked[0]). " +
+              "A folder is either web-only (packed nowhere) or pack payload: drop the entry or the pack folder."
+    }
+    $webOnlyCount = @($stripped.Keys | Where-Object { Test-WebOnly $_ }).Count
+
+    $strippedNotPacked = @($stripped.Keys | Where-Object { -not $packed.ContainsKey($_) -and -not (Test-WebOnly $_) })
     $packedNotStripped = @($packed.Keys   | Where-Object { -not $stripped.ContainsKey($_) })
 
     if ($strippedNotPacked.Count -or $packedNotStripped.Count) {
@@ -472,7 +513,7 @@ function Assert-NoStripPackDrift($Resolved) {
         throw $msg
     }
 
-    Write-Host ("  strip/pack self-check OK ({0} files stripped by the csproj, all packed exactly once)" -f $stripped.Count) -ForegroundColor DarkGray
+    Write-Host ("  strip/pack self-check OK ({0} files stripped by the csproj, all packed exactly once except {1} web-only)" -f $stripped.Count, $webOnlyCount) -ForegroundColor DarkGray
 
     # The deliberate in-box overlay (see Get-InBoxOverrideSet). Each entry must be real pack
     # payload that the build strips and then re-adds; anything else is a typo or a stale entry.
@@ -513,12 +554,12 @@ function Assert-NoStripPackDrift($Resolved) {
 $ExtraDirIfEmpty = @('Resources\web\dtrh\assets\vn\vo')
 
 function Write-InstallerDeletions($Resolved, [string]$Path) {
-    # Install-relative source paths, both kinds: loose audio AND the two .ccpmod archives
-    # ($f.Source is always under $ProjectDir; $f.Entry is the ZIP path, wrong for ccpmods).
+    # Install-relative paths, both kinds: loose audio AND the .ccpmod archives
+    # ($f.Entry is the ZIP path, wrong for ccpmods; $f.Source is under <repo>\Assets for audio).
     $rels = New-Object System.Collections.Generic.List[string]
     foreach ($id in $Resolved.Keys) {
         foreach ($f in @($Resolved[$id])) {
-            $rels.Add($f.Source.Substring($ProjectDir.Length).TrimStart('\'))
+            $rels.Add($f.InstallRel)
         }
     }
     $files = $rels.ToArray()

@@ -1,12 +1,10 @@
 using System;
-using System.IO;
-using System.Text;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
+using static ConditioningControlPanel.Services.AchievementRules;
 
 namespace ConditioningControlPanel.Services;
 
@@ -15,22 +13,14 @@ namespace ConditioningControlPanel.Services;
 /// </summary>
 public class AchievementService : IDisposable
 {
-    private AchievementProgress _progress;
-    private readonly string _progressPath;
+    /// <summary>Progress, store, unlock, save and the event: one implementation shared with every head (CCP.Core).</summary>
+    private readonly AchievementEngine _engine = new(new AchievementStore(AchievementStore.DefaultPath));
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _trackingTimer;
-    private bool _isDirty;
 
-    /// <summary>
-    /// Serialises every writer of <see cref="_progressPath"/>. Before this existed the 30s autosave
-    /// timer's fire-and-forget <c>Task.Run</c> and the synchronous <see cref="Save"/> that
-    /// TryUnlock / lock cards / video minutes call could both be inside <c>File.WriteAllText</c> on
-    /// the SAME path at the same time. See <see cref="WriteProgress"/>.
-    /// </summary>
-    private readonly object _saveLock = new();
-
-    /// <summary>Identical for every write - build them once, not once per save.</summary>
-    private static readonly JsonSerializerOptions SaveOptions = new() { WriteIndented = true };
+    // The Track* bodies below still read these names; both live on the engine.
+    private AchievementProgress _progress => _engine.Progress;
+    private bool _isDirty { get => _engine.IsDirty; set => _engine.IsDirty = value; }
 
     /// <summary>
     /// Flush <see cref="TrackBubblePopped"/> to disk every this many pops (#1071).
@@ -58,66 +48,7 @@ public class AchievementService : IDisposable
     private readonly RunningTimeCredit _deeperCredit = new();
     private readonly System.Diagnostics.Stopwatch _trackingClock = System.Diagnostics.Stopwatch.StartNew();
 
-    // ===== Cumulative-counter thresholds =====
-    // Named so the number the tracker branches on and the number the achievement's Requirement
-    // string promises the user can be pinned together by a test instead of drifting apart.
-
-    /// <summary>"screen_time" — 10 cumulative hours of mandatory video.</summary>
-    internal const double ScreenTimeVideoMinutes = 600;
-
-    /// <summary>"threadbare" — 10 cumulative hours under the spiral.</summary>
-    internal const double ThreadbareSpiralMinutes = 600;
-
-    /// <summary>"eyes_front" — attention checks passed, lifetime.</summary>
-    internal const int EyesFrontAttentionChecks = 100;
-
-    /// <summary>"word_perfect" — lock cards completed, lifetime.</summary>
-    internal const int WordPerfectLockCards = 50;
-
-    /// <summary>"thirty_day_doll" — consecutive launch days.</summary>
-    internal const int ThirtyDayDollConsecutiveDays = 30;
-
-    /// <summary>"window_shopping" — sparkle points spent, lifetime (the Prestige metric).</summary>
-    internal const long WindowShoppingPointsSpent = 100;
-
-    // The rest of the countable thresholds, pulled out of the trackers so the gallery meter
-    // (AchievementMeters) reads the number the tracker branches on, not a copy of it.
-
-    /// <summary>"rose_tinted_reality" - 10 cumulative hours of pink filter.</summary>
-    internal const double RoseTintedPinkFilterMinutes = 600;
-
-    /// <summary>"permanent_resident" - 10 cumulative hours in the Deeper player.</summary>
-    internal const double PermanentResidentDeeperMinutes = 600;
-
-    /// <summary>"daily_maintenance" - consecutive launch days.</summary>
-    internal const int DailyMaintenanceConsecutiveDays = 7;
-
-    /// <summary>"retinal_burn" - flash images shown, lifetime.</summary>
-    internal const int RetinalBurnFlashImages = 5000;
-
-    /// <summary>"pop_the_thought" - bubbles popped, lifetime.</summary>
-    internal const int PopTheThoughtBubbles = 1000;
-
-    /// <summary>"mathematicians_nightmare" - correct bubble counts in a row.</summary>
-    internal const int MathematiciansNightmareStreak = 5;
-
-    /// <summary>"mercy_beggar" - attention checks failed, lifetime.</summary>
-    internal const int MercyBeggarFailures = 3;
-
-    /// <summary>
-    /// The level milestones, lowest first. <see cref="CheckLevelAchievements"/> walks this list
-    /// and the gallery meter reads it, so the two cannot disagree.
-    /// </summary>
-    internal static readonly (string Id, int Level)[] LevelMilestones =
-    {
-        ("plastic_initiation", 10),
-        ("dumb_bimbo", 20),
-        ("fully_synthetic", 50),
-        ("docile_cow", 75),
-        ("perfect_plastic_puppet", 100),
-        ("brainwashed_slavedoll", 125),
-        ("platinum_puppet", 150),
-    };
+    // The unlock thresholds live in CCP.Core AchievementRules (one copy, shared with the meter).
 
 
     public event EventHandler<Achievement>? AchievementUnlocked;
@@ -126,18 +57,30 @@ public class AchievementService : IDisposable
     /// When true, TryUnlock still records achievements but suppresses popup notifications.
     /// Used during post-login sync to silently restore cloud achievements.
     /// </summary>
-    public bool SuppressPopups { get; set; }
+    public bool SuppressPopups { get => _engine.SuppressPopups; set => _engine.SuppressPopups = value; }
 
     public AchievementProgress Progress => _progress;
     
     public AchievementService()
     {
-        _progressPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "ConditioningControlPanel",
-            "achievements.json");
-        
-        _progress = LoadProgress();
+        // Fire-and-forget to the UI thread (BeginInvoke, #684): the unlock is already persisted by the
+        // engine and nothing here reads back a result, so a background-thread unlock must never block
+        // behind the UI thread - a wedged dispatcher used to hang the caller forever via Invoke.
+        _engine.Unlocked += (_, achievement) => DispatcherHelper.RunOnUI(() =>
+        {
+            try
+            {
+                App.Logger?.Debug("Firing AchievementUnlocked event for: {Name}", achievement.Name);
+                AchievementUnlocked?.Invoke(this, achievement);
+                // ONE call only: this fired twice, which stacked two overlapping copies of the
+                // same pattern on the toy rather than making it play any stronger.
+                _ = App.Haptics?.AchievementPatternAsync();
+            }
+            catch (Exception ex)
+            {
+                App.Logger?.Error(ex, "Failed to fire achievement event");
+            }
+        });
 
         // Reset continuous/session-based counters on startup (these shouldn't persist)
         _progress.ContinuousSpiralMinutes = 0;
@@ -156,11 +99,9 @@ public class AchievementService : IDisposable
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _saveTimer.Tick += (s, e) =>
         {
-            if (!_isDirty) return;
-            _isDirty = false;
-            // Still off the UI thread, but through the one writer that holds _saveLock and lands
+            // Off the UI thread, through the one writer (AchievementStore) that holds its lock and lands
             // the bytes atomically - this tick used to race the synchronous Save() below.
-            _ = Task.Run(WriteProgress);
+            _ = _engine.SaveIfDirtyAsync();
         };
         _saveTimer.Start();
         
@@ -184,135 +125,8 @@ public class AchievementService : IDisposable
             _progress.UnlockedAchievements.Count);
     }
     
-    /// <summary>
-    /// Loads achievements.json, falling back to the <c>.bak</c> sibling
-    /// <see cref="WriteProgress"/> leaves behind.
-    ///
-    /// <para>A file that EXISTS but will not parse is now logged at Error, loudly and by name. The
-    /// old behaviour - swallow the JsonException and hand back a fresh, empty
-    /// <see cref="AchievementProgress"/> - is what turned a single truncated write into permanent,
-    /// unexplained total loss: every counter reset and, because <see cref="TryUnlock"/> early-returns
-    /// on <c>IsUnlocked</c>, every already-earned achievement popped again on the next launch
-    /// (#1071 / #1074). "No file yet" (a first launch) and "the file is corrupt" look like the same
-    /// silence to the user, so they must not be the same silence in the log.</para>
-    /// </summary>
-    private AchievementProgress LoadProgress()
-    {
-        var backupPath = _progressPath + ".bak";
-
-        foreach (var (path, label) in new[] { (_progressPath, "achievements.json"), (backupPath, "achievements.json.bak") })
-        {
-            if (!File.Exists(path)) continue;
-
-            try
-            {
-                var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<AchievementProgress>(json);
-                if (loaded == null)
-                {
-                    App.Logger?.Error("Achievement progress {File} parsed to null - treating it as corrupt", label);
-                    continue;
-                }
-
-                if (!string.Equals(path, _progressPath, StringComparison.Ordinal))
-                {
-                    App.Logger?.Warning(
-                        "RECOVERED achievement progress from {File} after the main file failed to load. {Count} unlock(s) preserved.",
-                        label, loaded.UnlockedAchievements?.Count ?? 0);
-                }
-
-                return loaded;
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Error(ex,
-                    "Achievement progress {File} EXISTS but failed to parse - this is data loss unless the backup loads", label);
-            }
-        }
-
-        if (File.Exists(_progressPath) || File.Exists(backupPath))
-        {
-            App.Logger?.Error(
-                "Achievement progress could not be read from achievements.json OR its backup - starting EMPTY. Cloud sync will restore what it holds.");
-        }
-
-        return new AchievementProgress();
-    }
-
-    /// <summary>
-    /// The ONE writer of achievements.json: serialised under <see cref="_saveLock"/>, and the bytes
-    /// land atomically.
-    ///
-    /// <para>This is the #1071 / #1074 root cause. Every previous writer was a bare
-    /// <c>File.WriteAllText</c>, which opens <c>FileMode.Create</c> and truncates the file BEFORE the
-    /// new bytes land. Two of them ran unsynchronised - the 30s autosave timer's fire-and-forget
-    /// <c>Task.Run</c> and the synchronous <see cref="Save"/> that TryUnlock, lock cards and video
-    /// minutes call - and <c>App.OnExit</c> ends in <c>TerminateProcess</c>, which kills an
-    /// in-flight background write outright. Either way the document left on disk was truncated,
-    /// <see cref="LoadProgress"/> read it as "empty", and the user lost every counter and every
-    /// unlock: the bubble total fell back to whatever last reached the cloud (the sync merge is
-    /// take-higher, so the cloud value is a floor, not a repair) and the emptied unlocked set
-    /// stopped <see cref="TryUnlock"/> early-returning, so earned achievements popped all over
-    /// again on the next launch.</para>
-    ///
-    /// <para>Mirrors <see cref="Companion.Brain.MemoryStore.AtomicWrite"/> - temp file, then an
-    /// atomic replace - and additionally keeps the previous good document as a <c>.bak</c> sibling,
-    /// because this file is the only local record of progress that cannot be recomputed.
-    /// <c>File.Replace</c> does the swap and the backup in one atomic NTFS operation.</para>
-    /// </summary>
-    private void WriteProgress()
-    {
-        lock (_saveLock)
-        {
-            try
-            {
-                var dir = Path.GetDirectoryName(_progressPath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                // Serialise INSIDE the lock. _progress is mutated on the UI thread, so a background
-                // write that serialised outside it could capture a half-updated object graph.
-                var json = JsonSerializer.Serialize(_progress, SaveOptions);
-
-                var tmp = _progressPath + ".tmp";
-                File.WriteAllText(tmp, json, Encoding.UTF8);
-
-                if (File.Exists(_progressPath))
-                {
-                    try
-                    {
-                        File.Replace(tmp, _progressPath, _progressPath + ".bak", ignoreMetadataErrors: true);
-                    }
-                    catch (Exception ex) when (ex is PlatformNotSupportedException or IOException or UnauthorizedAccessException)
-                    {
-                        // File.Replace is not supported everywhere (FAT32 media, some network
-                        // redirectors). Losing the .bak is survivable; losing the save is not.
-                        App.Logger?.Debug(ex, "File.Replace unavailable for achievements.json, falling back to move");
-                        File.Move(tmp, _progressPath, overwrite: true);
-                    }
-                }
-                else
-                {
-                    File.Move(tmp, _progressPath, overwrite: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                // Re-arm the dirty flag so the next tick retries. The old timer cleared it BEFORE
-                // the write, so a failed write silently discarded everything since the last good one.
-                _isDirty = true;
-                App.Logger?.Error(ex, "Failed to save achievement progress");
-            }
-        }
-    }
-
-    public void Save()
-    {
-        _isDirty = false;
-        WriteProgress();
-    }
+    /// <summary>Synchronous save through the engine; a failed write re-arms the dirty flag.</summary>
+    public void Save() => _engine.Save();
     
     /// <summary>
     /// Bank the login streak when the calendar day rolls over while the app is running.
@@ -521,13 +335,7 @@ public class AchievementService : IDisposable
     /// <summary>
     /// Check and unlock level-based achievements
     /// </summary>
-    public void CheckLevelAchievements(int level)
-    {
-        foreach (var (id, milestone) in LevelMilestones)
-        {
-            if (level >= milestone) TryUnlock(id);
-        }
-    }
+    public void CheckLevelAchievements(int level) => _engine.CheckLevelAchievements(level);
     
     /// <summary>
     /// Check streak achievements (Daily Maintenance at 7 days, Thirty-Day Doll at 30).
@@ -692,31 +500,7 @@ public class AchievementService : IDisposable
     /// <summary>
     /// Track bubble count game result
     /// </summary>
-    public void TrackBubbleCountResult(bool correct)
-    {
-        if (correct)
-        {
-            _progress.BubbleCountCorrectStreak++;
-            if (_progress.BubbleCountCorrectStreak > _progress.BubbleCountBestStreak)
-            {
-                _progress.BubbleCountBestStreak = _progress.BubbleCountCorrectStreak;
-            }
-
-            if (_progress.BubbleCountCorrectStreak >= MathematiciansNightmareStreak)
-            {
-                TryUnlock("mathematicians_nightmare");
-            }
-        }
-        else
-        {
-            _progress.BubbleCountCorrectStreak = 0;
-        }
-
-        // Track total correct/failed games
-        TrackBubbleCountGameResult(correct);
-
-        _isDirty = true;
-    }
+    public void TrackBubbleCountResult(bool correct) => _engine.TrackBubbleCountResult(correct);
     
     /// <summary>
     /// Track Lock Card completion
@@ -790,13 +574,7 @@ public class AchievementService : IDisposable
     public void TrackAttentionCheckFailed()
     {
         try { App.Chaster?.Note("attention"); } catch (Exception ex) { Diag.Swallowed(ex, "chaster attention hook"); }
-        _progress.AttentionCheckFailures++;
-        _isDirty = true;
-        
-        if (_progress.AttentionCheckFailures >= MercyBeggarFailures)
-        {
-            TryUnlock("mercy_beggar");
-        }
+        _engine.TrackAttentionCheckFailed();
     }
     
     /// <summary>
@@ -975,95 +753,17 @@ public class AchievementService : IDisposable
         _isDirty = true;
     }
     
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _alreadyUnlockedNoted = new();
-
-    /// <summary>True the first time an already-held achievement is re-asked for in this run.</summary>
-    internal static bool FirstAlreadyUnlockedNote(string achievementId) =>
-        _alreadyUnlockedNoted.TryAdd(achievementId, 0);
-
     /// <summary>
-    /// Try to unlock an achievement (only fires event if not already unlocked)
+    /// Try to unlock an achievement (only fires event if not already unlocked). Persists immediately.
     /// </summary>
-    public bool TryUnlock(string achievementId)
-    {
-        if (_progress.IsUnlocked(achievementId))
-        {
-            // Once per id per run. Minute trackers and every bubble pop re-ask for an achievement
-            // they already hold, which wrote a line a second and pushed the useful lines out of
-            // bug reports (#1268 #1269).
-            if (FirstAlreadyUnlockedNote(achievementId))
-                App.Logger?.Debug("Achievement {Id} already unlocked (further repeats not logged)", achievementId);
-            return false; // Already unlocked
-        }
-
-        App.Logger?.Debug("TryUnlock called for: {Id}", achievementId);
-
-        if (!Achievement.All.TryGetValue(achievementId, out var achievement))
-        {
-            App.Logger?.Warning("Unknown achievement ID: {Id}", achievementId);
-            return false;
-        }
-        
-        _progress.Unlock(achievementId);
-        _isDirty = true;
-        Save(); // Save immediately on unlock
-
-        App.Logger?.Information("🏆 Achievement unlocked: {Name} (ID: {Id}){Suppressed}", achievement.Name, achievementId,
-            SuppressPopups ? " (popup suppressed)" : "");
-
-        if (SuppressPopups) return true;
-
-        // Fire event to show popup. Fire-and-forget (BeginInvoke, #684): the unlock itself is already
-        // persisted above and nothing here reads back a result, so a background-thread unlock must never
-        // block behind the UI thread - a wedged dispatcher used to hang the caller forever via Invoke.
-        // The inner try-catch preserves the old swallow-and-log contract for handler exceptions, which
-        // a synchronous Invoke used to marshal back to the catch below.
-        try
-        {
-            DispatcherHelper.RunOnUI(() =>
-            {
-                try
-                {
-                    App.Logger?.Debug("Firing AchievementUnlocked event for: {Name}", achievement.Name);
-                    AchievementUnlocked?.Invoke(this, achievement);
-                    // ONE call only: this fired twice, which stacked two overlapping copies of the
-                    // same pattern on the toy rather than making it play any stronger.
-                    _ = App.Haptics?.AchievementPatternAsync();
-                }
-                catch (Exception ex)
-                {
-                    App.Logger?.Error(ex, "Failed to fire achievement event");
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            App.Logger?.Error(ex, "Failed to fire achievement event");
-        }
-        
-        return true;
-    }
+    public bool TryUnlock(string achievementId) => _engine.TryUnlock(achievementId);
 
     // ========== NEW STAT TRACKING METHODS ==========
 
     /// <summary>
     /// Track attention check passed (any type)
     /// </summary>
-    public void TrackAttentionCheckPassed(bool isVideo = false)
-    {
-        _progress.TotalAttentionChecksPassed++;
-        if (isVideo)
-        {
-            _progress.VideoAttentionChecksPassed++;
-        }
-        _isDirty = true;
-
-        // Eyes Front (100 attention checks passed)
-        if (_progress.TotalAttentionChecksPassed >= EyesFrontAttentionChecks)
-        {
-            TryUnlock("eyes_front");
-        }
-    }
+    public void TrackAttentionCheckPassed(bool isVideo = false) => _engine.TrackAttentionCheckPassed(isVideo);
 
     /// <summary>
     /// Track video attention check failure
@@ -1073,8 +773,7 @@ public class AchievementService : IDisposable
         // No Chaster booking here: the video's end calls TrackAttentionCheckFailed first, which
         // books the "attention" row. Booking it here too charged one failed check twice
         // (+10:00, more with heat on).
-        _progress.VideoAttentionChecksFailed++;
-        _isDirty = true;
+        _engine.TrackVideoAttentionCheckFailed();
     }
 
     /// <summary>
@@ -1089,18 +788,7 @@ public class AchievementService : IDisposable
     /// <summary>
     /// Track bubble count game result (success/failure)
     /// </summary>
-    public void TrackBubbleCountGameResult(bool success)
-    {
-        if (success)
-        {
-            _progress.TotalBubbleCountCorrect++;
-        }
-        else
-        {
-            _progress.TotalBubbleCountFailed++;
-        }
-        _isDirty = true;
-    }
+    public void TrackBubbleCountGameResult(bool success) => _engine.TrackBubbleCountGameResult(success);
 
     /// <summary>
     /// Track session started
@@ -1186,9 +874,7 @@ public class AchievementService : IDisposable
     /// </summary>
     public void ResetProgress()
     {
-        _progress = new AchievementProgress();
-        _isDirty = false;
-        Save();
+        _engine.Reset();
         App.Logger?.Information("AchievementService progress reset");
     }
 
@@ -1215,16 +901,7 @@ public class AchievementService : IDisposable
     /// An earned <see cref="Achievement.IsPremiumFeature"/> badge is counted here
     /// unconditionally - it is a receipt, and a lapse never takes it back.
     /// </summary>
-    public int GetUnlockedCount(bool exclusive)
-    {
-        var count = 0;
-        foreach (var id in _progress.UnlockedAchievements)
-        {
-            if (Achievement.All.TryGetValue(id, out var a) && a.IsExclusive == exclusive)
-                count++;
-        }
-        return count;
-    }
+    public int GetUnlockedCount(bool exclusive) => _engine.GetUnlockedCount(exclusive);
 
     /// <summary>
     /// Get total achievement count filtered by exclusivity.
@@ -1240,20 +917,7 @@ public class AchievementService : IDisposable
     /// It is deliberately NOT IsExclusive: an exclusive badge disappears from the
     /// gallery on a downgrade, and a graduation receipt must never do that.
     /// </summary>
-    public int GetTotalCount(bool exclusive)
-    {
-        var hasPremium = App.Patreon?.HasPremiumAccess == true;
-        var count = 0;
-        foreach (var a in Achievement.All.Values)
-        {
-            if (a.IsHidden) continue; // parked — not earnable in this build
-            if (a.IsExclusive != exclusive) continue;
-            // Locked, premium-only, and the user has no premium: out of the denominator.
-            if (a.IsPremiumFeature && !hasPremium && !_progress.IsUnlocked(a.Id)) continue;
-            count++;
-        }
-        return count;
-    }
+    public int GetTotalCount(bool exclusive) => _engine.GetTotalCount(exclusive);
 
     /// <summary>
     /// The pair for one-line blended surfaces (the profile bubble): everything this user
@@ -1263,44 +927,17 @@ public class AchievementService : IDisposable
     /// Never feed these to the achievements tab: its free/patron counters are
     /// deliberately separate numbers.
     /// </summary>
-    public (int Unlocked, int Total) GetReachableCounts()
-    {
-        var hasPremium = App.Patreon?.HasPremiumAccess == true;
-        int unlocked = 0, total = 0;
-        foreach (var a in Achievement.All.Values)
-        {
-            if (_progress.IsUnlocked(a.Id)) { unlocked++; total++; continue; }
-            if (a.IsHidden) continue; // parked — not earnable in this build
-            if (a.IsExclusive && !hasPremium) continue;
-            if (a.IsPremiumFeature && !hasPremium) continue;
-            total++;
-        }
-        return (unlocked, total);
-    }
+    public (int Unlocked, int Total) GetReachableCounts() => _engine.GetReachableCounts();
 
     /// <summary>
-    /// Whether the current user is entitled to EARN patron-exclusive achievements.
-    /// Note: this gates only NEW earns via <see cref="TryUnlockExclusive"/>. Cloud
-    /// restore uses the ungated <see cref="TryUnlock"/>, so a user who earned an
-    /// exclusive and later downgraded keeps it.
+    /// Whether the current user is entitled to EARN patron-exclusive achievements (CoreEntitlement,
+    /// seeded from App.Patreon). Cloud restore uses the ungated TryUnlock, so a downgrade keeps them.
     /// </summary>
-    public bool CanUnlockExclusive => App.Patreon?.HasPremiumAccess == true;
+    public bool CanUnlockExclusive => AchievementEngine.CanUnlockExclusive;
 
-    /// <summary>
-    /// Entitlement-gated unlock for patron-exclusive achievements. No-op (returns
-    /// false) for non-entitled users; otherwise behaves exactly like TryUnlock.
-    /// </summary>
-    public bool TryUnlockExclusive(string achievementId)
-    {
-        if (_progress.IsUnlocked(achievementId)) return false;
-        if (!CanUnlockExclusive)
-        {
-            App.Logger?.Debug("Exclusive achievement {Id} withheld — user not entitled", achievementId);
-            return false;
-        }
-        return TryUnlock(achievementId);
-    }
-    
+    /// <summary>No-op (false) for non-entitled users; otherwise exactly TryUnlock.</summary>
+    public bool TryUnlockExclusive(string achievementId) => _engine.TryUnlockExclusive(achievementId);
+
     /// <summary>
     /// Last chance the process gets to persist progress: App.OnExit calls this and then ends in
     /// <c>TerminateProcess</c>, which skips finalizers and ProcessExit handlers entirely. Each step
@@ -1312,7 +949,7 @@ public class AchievementService : IDisposable
         try { _saveTimer.Stop(); } catch (Exception ex) { App.Logger?.Debug(ex, "AchievementService: save timer stop failed"); }
         try { _trackingTimer.Stop(); } catch (Exception ex) { App.Logger?.Debug(ex, "AchievementService: tracking timer stop failed"); }
 
-        // Synchronous by design: WriteProgress takes _saveLock, so this also waits out any autosave
+        // Synchronous by design: AchievementStore.Write takes its lock, so this also waits out any autosave
         // Task.Run still in flight instead of racing it into a truncated file.
         Save();
     }

@@ -23,14 +23,10 @@ public class RainTubeClipsTests
 
     private static string RepoRoot()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Resources")))
-            dir = dir.Parent;
-        Assert.True(dir != null, "could not locate the repo root from " + AppContext.BaseDirectory);
-        return dir!.FullName;
+        return SourceRoots.RepoRoot;
     }
 
-    private static string RainDir => Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "rain_emotes");
+    private static string RainDir => Path.Combine(RepoRoot(), "Assets", "rain_emotes");
 
     private static Uri Pack(string clip) => new($"pack://application:,,,/Resources/rain_emotes/{clip}.webp", UriKind.Absolute);
 
@@ -52,7 +48,8 @@ public class RainTubeClipsTests
     {
         foreach (var mod in RainMods)
         {
-            Assert.Equal("rain_emotes", AvatarTubeWindow.EmoteGenerationFolder(mod, "v2"));
+            // Owner 2026-12-08: the V2 row now names the new avatar's folder; Rain's clips stay embedded here.
+            Assert.Equal("avatar3d_emotes", AvatarTubeWindow.EmoteGenerationFolder(mod, "v2"));
             // Not a set: no arrows, no level picker, no set-2 preview.
             Assert.Null(AvatarTubeWindow.EmoteIdleClipUri(mod, 2, installedPath: null));
             Assert.NotNull(AvatarTubeWindow.EmoteIdleClipUri(mod, 1, installedPath: null));
@@ -120,7 +117,7 @@ public class RainTubeClipsTests
     public void EveryMappedClip_IsAFileAndInTheCsproj()
     {
         var csproj = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "ConditioningControlPanel.csproj"));
-        var includes = System.Text.RegularExpressions.Regex.Matches(csproj, "<Resource Include=\"Resources\\\\rain_emotes\\\\([^\"]+)\"")
+        var includes = System.Text.RegularExpressions.Regex.Matches(csproj, "<Resource Include=\"\\.\\.\\\\Assets\\\\rain_emotes\\\\([^\"]+)\"")
             .Select(m => m.Groups[1].Value).ToList();
         Assert.NotEmpty(includes);
         foreach (var clip in MappedClips().Concat(Reactions))

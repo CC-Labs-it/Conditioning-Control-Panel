@@ -47,15 +47,6 @@ namespace ConditioningControlPanel.Services.Quiz
 
         private const int Protocol = 1;
 
-        /// <summary>
-        /// "Top marks" bar for the graded-intake achievements (#870), as a percentage of the run's
-        /// compliance score. Deliberately NOT full marks and deliberately the same 90 the classic
-        /// quiz used (<c>QuizWindow.PerfectScorePercent</c>): a banded descent scores partly on
-        /// pacing, so 100% is not a thing a real run reaches and a 100% bar would leave these
-        /// achievements exactly as dead as the collapsed quiz launcher left them.
-        /// </summary>
-        private const double TopMarksPercent = 90.0;
-
         /// <summary>When this intake opened: the Sparkles claim's duration (B1).</summary>
         private static DateTime _openedUtc;
 
@@ -68,13 +59,11 @@ namespace ConditioningControlPanel.Services.Quiz
         private static ChaosWebViewHost? _host;
         private static DispatcherTimer? _heartbeatWatch;
         private static DispatcherTimer? _exitWatchdog;
-        private static DateTime _lastHeartbeatUtc;
-        private static bool _exiting;
-        /// <summary>Has THIS run reported a <c>quiz-result</c> yet? The page keeps its window open
-        /// after the result (Recovery band, summary, outro spiral recap), so the exit message that
-        /// eventually arrives is a normal wind-down, not a walk-out. Only a page-initiated quit with
-        /// this still false counts as quitting an intake early (achievement "held_back").</summary>
-        private static bool _resultReceived;
+        /// <summary>This run's latches (Core <see cref="IntakeRun"/>): whether a <c>quiz-result</c> has
+        /// arrived - after it, the eventual exit is a wind-down, not a walk-out ("held_back") - and
+        /// whether a wind-down is under way.</summary>
+        private static IntakeRun _run = new();
+        private static bool _exiting { get => _run.Exiting; set => _run.Exiting = value; }
         private static bool _relaunchedOnce;
         private static bool _testMode;
         private static bool _disposing;   // reentrancy guard (Dispose closes the window -> Closed -> DisposeAll)
@@ -129,8 +118,7 @@ namespace ConditioningControlPanel.Services.Quiz
                 // the OUTCOME is observed now - dropping it on the floor is bug #1032.
                 RequestAudioPack();
 
-                _exiting = false;
-                _resultReceived = false;
+                _run = new IntakeRun();
                 _openedUtc = DateTime.UtcNow;
                 _testMode = testMode;
                 _duckPreference = duckMainWindow;
@@ -342,7 +330,7 @@ namespace ConditioningControlPanel.Services.Quiz
         {
             try
             {
-                _lastHeartbeatUtc = DateTime.UtcNow;
+                _run.Beat();
                 // Claim keyboard focus so the page's inputs work from the first frame.
                 _host?.FocusWeb();
                 // web-shim.fromHostInit expects { type:'init', config:{...}, ai:{...} }.
@@ -419,10 +407,10 @@ namespace ConditioningControlPanel.Services.Quiz
             switch ((string?)o["type"])
             {
                 case "heartbeat":
-                    _lastHeartbeatUtc = DateTime.UtcNow;
+                    _run.Beat();
                     break;
                 case "pong":
-                    _lastHeartbeatUtc = DateTime.UtcNow;
+                    _run.Beat();
                     break;
                 case "quiz-result":
                     OnQuizResult(o);
@@ -507,12 +495,10 @@ namespace ConditioningControlPanel.Services.Quiz
         /// must not be destroyable by dismissing a dialog.</summary>
         private static void OnQuizResult(JObject o)
         {
-            QuizRunResult? run = null;
-            try { run = o["result"]?.ToObject<QuizRunResult>(); }
-            catch (Exception ex) { App.Logger?.Warning("IntakeHostService: bad quiz-result: {E}", ex.Message); }
+            // Parses and latches: from here on, leaving the window is a wind-down, not a walk-out.
+            bool firstResult = !_run.ResultReceived;
+            var run = _run.AcceptResult(o);
             if (run == null) return;
-            bool firstResult = !_resultReceived;
-            _resultReceived = true;   // from here on, leaving the window is a wind-down, not a walk-out
 
             // SPARKLES BY PLACE (B1): one claim per opened intake, graded by its marks.
             if (firstResult && !_testMode && _openedUtc != default)
@@ -520,7 +506,7 @@ namespace ConditioningControlPanel.Services.Quiz
                 var slipHost = _host;
                 _ = Sparkles.SparklesSlip.Deliver(Sparkles.SparklesGameEnd.Claim("intake", "solo",
                     Sparkles.SparklesResult.ForMedal(
-                        Sparkles.SparklesGameEnd.IntakeMedal(run.TotalScore, run.MaxScore, TopMarksPercent)),
+                        Sparkles.SparklesGameEnd.IntakeMedal(run.TotalScore, run.MaxScore, IntakeRun.TopMarksPercent)),
                     DateTime.UtcNow - _openedUtc), json => slipHost?.Post(new JRaw(json)));
             }
 
@@ -548,70 +534,24 @@ namespace ConditioningControlPanel.Services.Quiz
                 //
                 // Inside the dispatcher block on purpose - an unlock can raise the achievement
                 // popup, which is UI.
-                try
-                {
-                    var pct = run.MaxScore > 0 ? run.TotalScore / run.MaxScore * 100.0 : 0.0;
-                    var niche = string.IsNullOrWhiteSpace(run.Niche)
-                        ? IntakeNiche.Fallback
-                        : run.Niche.Trim().ToLowerInvariant();
-
-                    QuizService.RaiseQuizCompleted(
-                        (int)Math.Round(run.TotalScore),
-                        passed: true,
-                        perfect: run.MaxScore > 0 && pct >= TopMarksPercent,
-                        category: niche);
-                }
-                catch (Exception ex) { App.Logger?.Debug("IntakeHostService: RaiseQuizCompleted failed: {E}", ex.Message); }
-
-                // Completing an intake earns XP (mirrors PopQuiz's 25-base): deeper descent and
-                // affirmed mantras pay more, capped so endless laps can't farm it.
-                try
-                {
-                    var xp = 25
-                        + (int)Math.Round(Math.Clamp(run.PeakDepth, 0, 1) * 50)
-                        + Math.Min(run.AffirmedMantras?.Count ?? 0, 5) * 5;
-                    App.Progression?.AddXP(Math.Min(xp, 100), XPSource.Other);
-
-                    // Affirmed mantras also feed the mantra quest/program verifier, same cap
-                    // as the XP above so endless laps can't farm program days. XP was already
-                    // granted in the sum - this is credit only.
-                    var affirmed = Math.Min(run.AffirmedMantras?.Count ?? 0, 5);
-                    for (var i = 0; i < affirmed; i++)
-                        App.Quests?.TrackMantraCompleted();
-                }
-                catch (Exception ex) { App.Logger?.Debug("IntakeHostService: XP grant failed: {E}", ex.Message); }
-
-                // SPEND THE WEEKLY PASS - here, and nowhere else. Deliberately NOT at launch:
-                // the run is only over once a quiz-result has actually arrived, so a crash, a
-                // WebView2 process failure or the "are you sure? -> Yes" abort all cost nothing.
-                // A no-op for patrons, who never took a pass to get in.
                 //
-                // Outside the session-draft try below on purpose: the intake WAS completed even
-                // if drafting the session then fails, and the user should not be charged twice
-                // for our own error.
-                try { App.IntakePass?.ConsumeForCompletedIntake(); }
-                catch (Exception ex) { App.Logger?.Debug("IntakeHostService: pass consume failed: {E}", ex.Message); }
+                // Core IntakeRun.Complete then grants XP (25 base, deeper descent and affirmed
+                // mantras pay more, capped at 100) and mantra credit (same cap of 5), SPENDS THE
+                // WEEKLY PASS - here, and nowhere else: a crash, a WebView2 process failure or the
+                // "are you sure? -> Yes" abort all cost nothing; a no-op for patrons - and only then
+                // drafts the session, so a failed draft never charges twice.
+                //
+                // AUTO-SAVE, NO DIALOG. The drafted session is the run's artifact, written straight
+                // into CustomSessions (where the Sessions tab enumerates it) and announced with a
+                // non-blocking toast; a modal SaveFileDialog once let one Escape destroy the run.
+                var (session, path) = IntakeRun.Complete(run, SessionFileService.CustomSessionsFolder,
+                    () => App.IntakePass?.ConsumeForCompletedIntake(),
+                    (score, passed, perfect, category) =>
+                        QuizService.RaiseQuizCompleted(score, passed, perfect, category));
 
                 try
                 {
-                    // AUTO-SAVE, NO DIALOG. This used to put the drafted session behind a modal
-                    // SaveFileDialog: a run the user had just spent forty minutes descending
-                    // through was destroyed by one Escape key, with no recovery path and no
-                    // second chance (the QuizRunResult is not retained). The session is the
-                    // artifact of the run, so it is written straight into the CustomSessions
-                    // folder - where the Sessions tab already enumerates it - and the user is
-                    // told about it with a non-blocking toast instead of being interrupted
-                    // mid-Recovery-band by a file picker.
-                    var session = QuizSessionGenerator.GenerateSession(run);
-                    var fileService = new SessionFileService();
-                    fileService.EnsureCustomFolderExists();
-
-                    var path = UniqueSessionPath(SessionFileService.GetExportFileName(session));
-                    fileService.ExportSession(session, path);
-                    session.SourceFilePath = path;
-
-                    App.Logger?.Information("IntakeHostService: drafted session '{Name}' -> {Path}",
-                        session.Name, path);
+                    if (session == null || path == null) throw new InvalidOperationException("session draft failed");
 
                     // TELL THE RUNNING APP, NOT JUST THE DISK. BUG #614: writing the file was
                     // the whole fix once, but SessionManager.LoadAllSessions() runs exactly
@@ -694,26 +634,6 @@ namespace ConditioningControlPanel.Services.Quiz
             });
         }
 
-        /// <summary>A free path under CustomSessions for <paramref name="fileName"/> (which always
-        /// ends in <c>.session.json</c>). Two intakes on the same niche at the same tier produce
-        /// the same name, so collisions are the norm, not the exception: suffix <c>-2</c>,
-        /// <c>-3</c>, ... rather than silently overwriting the earlier draft. The counter is
-        /// bounded so a pathological folder can't spin here; the last candidate is taken as-is.</summary>
-        private static string UniqueSessionPath(string fileName)
-        {
-            const string ext = ".session.json";
-            var stem = fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
-                ? fileName[..^ext.Length]
-                : Path.GetFileNameWithoutExtension(fileName);
-            if (string.IsNullOrWhiteSpace(stem)) stem = "intake-session";
-
-            var folder = SessionFileService.CustomSessionsFolder;
-            var candidate = Path.Combine(folder, stem + ext);
-            for (var i = 2; i <= 999 && File.Exists(candidate); i++)
-                candidate = Path.Combine(folder, $"{stem}-{i}{ext}");
-            return candidate;
-        }
-
         /// <summary>The in-page "are you sure? -&gt; Yes" jumpscare asks the window to close as an
         /// ABORT: unlike the natural quiz end (a <c>quiz-result</c> that drafts a session), NOTHING
         /// is reported here — we just tear the host down on the dispatcher, reusing the same
@@ -722,13 +642,12 @@ namespace ConditioningControlPanel.Services.Quiz
         /// watchdog can't relaunch the window the user is being kicked out of.</summary>
         /// <summary>Tell the gamification bridge the run was walked out of, if it was. Fired from the
         /// two PAGE-INITIATED quits only (the jumpscare abort and the page's own exit affordance) and
-        /// only while <see cref="_resultReceived"/> is false, so a normal post-result close, a boot
+        /// only before a quiz-result (<see cref="IntakeRun.TakeWalkOut"/>), so a normal post-result close, a boot
         /// failure, a recovery relaunch and an app shutdown all stay out of it. The bridge counts a
         /// streak of these for "held_back" - see GamificationBridge.OnQuizAbandoned.</summary>
         private static void ReportWalkOutIfUnfinished()
         {
-            if (_resultReceived || _exiting) return;
-            _resultReceived = true;   // latch: exit + intake-close can both arrive for one quit
+            if (!_run.TakeWalkOut()) return;   // latches: exit + intake-close can both arrive for one quit
             try
             {
                 App.Logger?.Information("IntakeHostService: intake quit before it reported a result");
@@ -754,8 +673,6 @@ namespace ConditioningControlPanel.Services.Quiz
         /// contents the Loom rack enumerates. Its own folder beside the rest of the user data,
         /// the same convention every other intake artifact (intake_subject.txt) follows.</summary>
         private static string SpiralImageFolder => Path.Combine(App.UserDataPath, "intake_spirals");
-
-        private const int MaxSpiralPngBase64Chars = 12 * 1024 * 1024;  // ~9MB decoded ceiling
 
         /// <summary>
         /// <c>loom-save { name, params, gifBase64, overwrite }</c> — byte-for-byte the message
@@ -791,51 +708,10 @@ namespace ConditioningControlPanel.Services.Quiz
         /// </summary>
         private static void OnSaveSpiralImage(JObject o)
         {
-            string? error = null;
-            string? path = null;
-            try
-            {
-                var b64 = (string?)o["pngBase64"];
-                if (string.IsNullOrEmpty(b64) || b64.Length > MaxSpiralPngBase64Chars)
-                {
-                    error = "too-big";
-                }
-                else
-                {
-                    byte[] bytes;
-                    try { bytes = Convert.FromBase64String(b64); }
-                    catch { bytes = Array.Empty<byte>(); }
-
-                    if (!LooksLikePng(bytes))
-                    {
-                        error = "bad-image";
-                    }
-                    else
-                    {
-                        Directory.CreateDirectory(SpiralImageFolder);
-                        var index = Math.Clamp((int?)o["index"] ?? 1, 1, 99);
-                        var name = $"intake-spiral-{DateTime.Now:yyyyMMdd-HHmmss}-{index:D2}.png";
-                        var full = Path.Combine(SpiralImageFolder, name);
-                        File.WriteAllBytes(full, bytes);
-                        path = full;
-                        App.Logger?.Information("IntakeHostService: saved recap spiral -> {Path}", full);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                App.Logger?.Warning("IntakeHostService.OnSaveSpiralImage: {E}", ex.Message);
-                error = "io-failed";
-            }
-
+            var (path, error) = IntakeRun.SaveSpiralImage(o, SpiralImageFolder, DateTime.Now);   // moved to Core
             try { _host?.Post(new { type = "intake-save-image-result", ok = error == null, path, error }); }
             catch { }
         }
-
-        /// <summary>8-byte PNG signature — enough to reject arbitrary bytes.</summary>
-        private static bool LooksLikePng(byte[] b) =>
-            b.Length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47
-            && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A;
 
         private static void OnBootError(string? msg)
         {
@@ -931,20 +807,11 @@ namespace ConditioningControlPanel.Services.Quiz
         /// <c>FlashService.GetMediaFiles</c> — separator-agnostic and case-insensitive — so the same
         /// uncheck that hides an image from the flashes hides it from the intake page too.
         /// </summary>
-        internal static HashSet<string> BuildDisabledAssetSet(IEnumerable<string>? disabledPaths) => new(
-            (disabledPaths ?? Enumerable.Empty<string>()).Select(p => (p ?? "").Replace('\\', '/')),
-            StringComparer.OrdinalIgnoreCase);
+        internal static HashSet<string> BuildDisabledAssetSet(IEnumerable<string>? disabledPaths) =>
+            IntakeRun.DisabledAssetSet(disabledPaths);   // moved to Core so every head filters once
 
-        /// <summary>True when <paramref name="fullPath"/> is still enabled for the user's preset.
-        /// Empty set = nothing deselected = everything active (identical to the pre-fix behavior).</summary>
-        internal static bool IsAssetActive(HashSet<string> disabled, string root, string fullPath)
-        {
-            if (disabled.Count == 0) return true;
-            string rel;
-            try { rel = Path.GetRelativePath(root, fullPath).Replace('\\', '/'); }
-            catch { return true; }   // unrelatable path: never silently drop content over a path quirk
-            return !disabled.Contains(rel);
-        }
+        internal static bool IsAssetActive(HashSet<string> disabled, string root, string fullPath) =>
+            IntakeRun.IsAssetActive(disabled, root, fullPath);
 
         /// <summary>MediaManifest (contracts.js): a small random sample of the user's flash images,
         /// split gifs/stills, as ccp.assets URLs. Null on any failure — the page's effect layer
@@ -963,55 +830,24 @@ namespace ConditioningControlPanel.Services.Quiz
         {
             try
             {
-                var gifs = new List<string>();
-                var stills = new List<string>();
-                var assetsRoot = App.EffectiveAssetsPath;
-                var imagesRoot = Path.Combine(assetsRoot, "images");
-                var disabled = BuildDisabledAssetSet(App.Settings?.Current?.DisabledAssetPaths);
-                if (Directory.Exists(imagesRoot))
-                {
-                    foreach (var file in Directory.EnumerateFiles(imagesRoot, "*", SearchOption.AllDirectories))
-                    {
-                        var ext = Path.GetExtension(file).ToLowerInvariant();
-                        if (ext != ".gif" && ext is not (".png" or ".jpg" or ".jpeg" or ".webp")) continue;
-                        if (!IsAssetActive(disabled, assetsRoot, file)) continue;   // unchecked in the Assets tree
-                        if (ext == ".gif") gifs.Add(file);
-                        else stills.Add(file);
-                    }
-                }
+                // The walk, the DisabledAssetPaths filter and the 18-item samples are Core
+                // (IntakeRun.SampleMedia), shared with the Avalonia host; only the origin is ours.
+                var (gifs, stills) = IntakeRun.SampleMedia(App.EffectiveAssetsPath, App.Settings?.Current?.DisabledAssetPaths);
 
                 // The bubble sprite + subliminal phrases ride the manifest too, so the page can
                 // still get them when the user has no images folder at all.
                 var bubbleSprite = BuildBubbleSpriteDataUri();
                 var subliminals = SampleActiveSubliminals();
-                if (gifs.Count == 0 && stills.Count == 0 && bubbleSprite == null && subliminals == null)
+                if (gifs.Length == 0 && stills.Length == 0 && bubbleSprite == null && subliminals == null)
                     return null;
-
-                var rng = new Random();
-                static List<string> Sample(List<string> pool, Random r, int take)
-                {
-                    // partial Fisher-Yates: take random items without shuffling the whole list
-                    for (int i = 0; i < Math.Min(take, pool.Count); i++)
-                    {
-                        int j = r.Next(i, pool.Count);
-                        (pool[i], pool[j]) = (pool[j], pool[i]);
-                    }
-                    return pool.GetRange(0, Math.Min(take, pool.Count));
-                }
-                string ToUrl(string file)
-                {
-                    var rel = Path.GetRelativePath(App.EffectiveAssetsPath, file).Replace('\\', '/');
-                    var escaped = string.Join('/', rel.Split('/').Select(Uri.EscapeDataString));
-                    return "https://ccp.assets/" + escaped;
-                }
 
                 return new
                 {
                     // 18 samples (was 10): the captcha grid items want 15-20 mounted
                     // assets so tiles don't repeat within a 3x3; gifs/stills split is
                     // unchanged. Host-side only (PROTOCOL 1 + web-shim.js untouched).
-                    gifs = Sample(gifs, rng, 18).Select(ToUrl).ToArray(),
-                    images = Sample(stills, rng, 18).Select(ToUrl).ToArray(),
+                    gifs = gifs.Select(rel => "https://ccp.assets/" + rel).ToArray(),
+                    images = stills.Select(rel => "https://ccp.assets/" + rel).ToArray(),
                     bubbleSprite,
                     subliminals,
                 };
@@ -1048,18 +884,12 @@ namespace ConditioningControlPanel.Services.Quiz
         // BRIGHT LINE: this machine talks to the provider directly. No CC Labs server is in
         // the path, and nothing is cached to disk.
 
-        private const string RemoteConsumerId = "intake";
-        private const int RemoteBatchCap = 24;      // per reply; the page asks again if it wants more
         private static int _remoteFetchInFlight;    // 0/1 via Interlocked
 
         /// <summary>True when remote media may appear anywhere in the app. Reads
         /// <c>HasRemoteMediaConsent</c>, never the raw consent flag - a user who accepted the
         /// For You feed's card has already agreed to exactly this.</summary>
-        private static bool RemoteMediaEnabled()
-        {
-            var s = App.Settings?.Current;
-            return s != null && s.MediaSource != "local" && s.HasRemoteMediaConsent;
-        }
+        private static bool RemoteMediaEnabled() => IntakeRun.RemoteMediaEnabled(App.Settings?.Current);   // moved to Core
 
         /// <summary>Fetch one batch of remote stills and append it to the page's pool.
         /// Single-flight; a second ask while one is in the air is dropped (the page re-asks
@@ -1070,20 +900,8 @@ namespace ConditioningControlPanel.Services.Quiz
             if (Interlocked.CompareExchange(ref _remoteFetchInFlight, 1, 0) != 0) return;
             try
             {
-                var coord = FypOnlineCoordinator.For(RemoteConsumerId, RemoteChannels, FeedMediaKind.Image);
-                var (entries, error) = await coord.FetchBatchAsync(CancellationToken.None).ConfigureAwait(false);
-
-                var urls = new List<string>();
-                foreach (var e in entries)
-                {
-                    if (!RemoteMediaFormats.Validate(e, FeedMediaKind.Image, out var reason))
-                    {
-                        App.Logger?.Debug("IntakeHost: rejected remote entry {Id}: {Reason}", e.Id, reason);
-                        continue;
-                    }
-                    urls.Add(e.Url);
-                    if (urls.Count >= RemoteBatchCap) break;
-                }
+                var (entries, error) = await IntakeRun.RemoteCoordinator().FetchBatchAsync(CancellationToken.None).ConfigureAwait(false);
+                var urls = IntakeRun.RemoteStills(entries);   // validation + cap moved to Core
 
                 var win = _host?.Window;
                 if (win == null) return;   // intake closed while fetching
@@ -1100,15 +918,6 @@ namespace ConditioningControlPanel.Services.Quiz
             }
             catch (Exception ex) { App.Logger?.Warning("IntakeHost: remote batch failed: {E}", ex.Message); }
             finally { Interlocked.Exchange(ref _remoteFetchInFlight, 0); }
-        }
-
-        /// <summary>The intake's channel set. The niche selection is shared app-wide by design
-        /// (see the AppSettings remarks beside MediaSource) - only the rotation and dwell state
-        /// is per-consumer, which is what asking for our own tenant buys.</summary>
-        private static IReadOnlyList<string> RemoteChannels()
-        {
-            var s = App.Settings?.Current;
-            return FypOnlineCoordinator.ResolveChannels(s?.FypOnlineNiches, s?.FypOnlineCustomSubs);
         }
 
         /// <summary>The app's REAL bubble sprite (mod-aware: an active BS/sissy mod's bubble.png
@@ -1140,54 +949,13 @@ namespace ConditioningControlPanel.Services.Quiz
         /// <summary>The user's ACTIVE subliminal phrases (SubliminalPool entries toggled on),
         /// shuffled + capped so the init message stays small. Null when none are active.</summary>
         private static string[]? SampleActiveSubliminals()
-        {
-            try
-            {
-                var pool = App.Settings.Current.SubliminalPool;
-                var active = pool?.Where(kvp => kvp.Value).Select(kvp => kvp.Key)
-                    .Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
-                if (active == null || active.Count == 0) return null;
-                var rng = new Random();
-                for (int i = active.Count - 1; i > 0; i--)
-                {
-                    int j = rng.Next(i + 1);
-                    (active[i], active[j]) = (active[j], active[i]);
-                }
-                return active.Take(40).ToArray();
-            }
-            catch { return null; }
-        }
+            => IntakeSubliminals.Sample(App.Settings?.Current?.SubliminalPool);
 
-        // Audio inlined into the init config: only enabled phrases, and only when a matching clip
-        // exists. Small per-clip + total budgets keep the message light (the whisper mp3s are
-        // ~15-55KB each); the page re-guards clip length (>8s skipped) at play time.
-        private const long SubClipMaxBytes = 512 * 1024;          // skip a single clip larger than this
-        private const long SubAudioBudgetBytes = 6 * 1024 * 1024; // total raw audio inlined per launch
-        private static readonly string[] SubAudioExtsLower = { ".mp3", ".wav", ".ogg" };
-
-        /// <summary>The user's ENABLED subliminal phrases as <c>{ text, audio? }</c> entries for the
-        /// web core's render/subliminals.js. <c>audio</c> is a base64 data: URI of the phrase's
-        /// connected whisper clip when one exists (resolved with the SAME text→file matching
-        /// <see cref="ConditioningControlPanel.Services.SubliminalService"/> uses: active-mod
-        /// <c>resources/sounds/flashes_audio</c> first, then the default <c>Resources/sub_audio</c>).
-        /// Shuffled + capped so the init message stays light; null when no phrases are enabled.</summary>
+        /// <summary>Enabled phrases and their whispers use the shared Core builder.</summary>
         private static object[]? BuildSubliminalPool()
         {
             try
             {
-                var pool = App.Settings?.Current?.SubliminalPool;
-                var active = pool?.Where(kvp => kvp.Value).Select(kvp => kvp.Key)
-                    .Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToList();
-                if (active == null || active.Count == 0) return null;
-
-                var rng = new Random();
-                for (int i = active.Count - 1; i > 0; i--)
-                {
-                    int j = rng.Next(i + 1);
-                    (active[i], active[j]) = (active[j], active[i]);
-                }
-                if (active.Count > 400) active = active.GetRange(0, 400);
-
                 // Resolve the two audio dirs once (both may sit outside the ccp.game/ccp.assets roots,
                 // which is exactly why clips are inlined below instead of served by URL).
                 // The shared clips are Bambi-voiced: CCP Default never falls back to them.
@@ -1212,33 +980,8 @@ namespace ConditioningControlPanel.Services.Quiz
                 // every whisper playback on the same SubAudioAudible flag (enabled AND not muted).
                 bool audioEnabled = App.Settings?.Current?.SubAudioAudible == true;
 
-                long budget = SubAudioBudgetBytes;
-                var list = new List<object>(active.Count);
-                foreach (var text in active)
-                {
-                    string? dataUri = null;
-                    if (audioEnabled)
-                    {
-                        try
-                        {
-                            var file = ResolveSubliminalAudioFile(text, modAudioDir, defaultAudioDir);
-                            if (file != null)
-                            {
-                                var len = new FileInfo(file).Length;
-                                if (len > 0 && len <= SubClipMaxBytes && len <= budget)
-                                {
-                                    var bytes = File.ReadAllBytes(file);
-                                    dataUri = "data:" + MimeForAudio(file) + ";base64," + Convert.ToBase64String(bytes);
-                                    budget -= bytes.Length;
-                                }
-                            }
-                        }
-                        catch { dataUri = null; } // any read failure = text-only for this phrase
-                    }
-
-                    list.Add(dataUri != null ? (object)new { text, audio = dataUri } : new { text });
-                }
-                return list.ToArray();
+                return IntakeSubliminals.Build(App.Settings?.Current?.SubliminalPool,
+                    audioEnabled, modAudioDir, defaultAudioDir);
             }
             catch (Exception ex)
             {
@@ -1247,82 +990,16 @@ namespace ConditioningControlPanel.Services.Quiz
             }
         }
 
-        /// <summary>Find the whisper clip for <paramref name="text"/>, mirroring
-        /// <c>SubliminalService.FindLinkedAudio</c>: exact filename match against case/apostrophe
-        /// variants, then a case-insensitive directory scan. Mod dir wins over the default dir.</summary>
-        private static string? ResolveSubliminalAudioFile(string text, string? modDir, string? defaultDir)
-        {
-            var clean = text.Trim();
-            var variants = new[]
-            {
-                clean,
-                clean.ToUpperInvariant(),
-                clean.ToLowerInvariant(),
-                clean.Replace('’', '\''),
-                clean.Replace('\'', '’'),
-                clean.ToUpperInvariant().Replace('’', '\''),
-            };
-            var exts = new[] { ".mp3", ".wav", ".ogg", ".MP3", ".WAV", ".OGG" };
-
-            foreach (var dir in new[] { modDir, defaultDir })
-            {
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
-
-                foreach (var v in variants)
-                    foreach (var ext in exts)
-                    {
-                        var p = Path.Combine(dir, v + ext);
-                        if (File.Exists(p)) return p;
-                    }
-
-                try
-                {
-                    var norm = clean.ToUpperInvariant().Replace('’', '\'');
-                    foreach (var f in Directory.GetFiles(dir))
-                    {
-                        if (Array.IndexOf(SubAudioExtsLower, Path.GetExtension(f).ToLowerInvariant()) < 0) continue;
-                        var name = Path.GetFileNameWithoutExtension(f).ToUpperInvariant().Replace('’', '\'');
-                        if (name == norm) return f;
-                    }
-                }
-                catch { /* scan is best-effort */ }
-            }
-            return null;
-        }
-
-        private static string MimeForAudio(string file) => Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            ".wav" => "audio/wav",
-            ".ogg" => "audio/ogg",
-            _ => "audio/mpeg",
-        };
-
         /// <summary>Stable per-install subject number (4 digits, e.g. "0417") persisted beside the
         /// user data. Kept OUT of AppSettings on purpose: it is pure fiction, not a setting.</summary>
-        private static string GetSubjectId()
-        {
-            try
-            {
-                var path = Path.Combine(App.UserDataPath, "intake_subject.txt");
-                if (File.Exists(path))
-                {
-                    var existing = File.ReadAllText(path).Trim();
-                    if (existing.Length is > 0 and <= 8) return existing;
-                }
-                var id = new Random().Next(1, 10000).ToString("D4");
-                Directory.CreateDirectory(App.UserDataPath);
-                File.WriteAllText(path, id);
-                return id;
-            }
-            catch { return "0000"; }
-        }
+        private static string GetSubjectId() => IntakeRun.SubjectId(App.UserDataPath);   // moved to Core
 
         // ============================ watchdogs / recovery ============================
 
         private static void StartHeartbeatWatch()
         {
             StopHeartbeatWatch();
-            _lastHeartbeatUtc = DateTime.UtcNow;
+            _run.Beat();
             _heartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             _heartbeatWatch.Tick += (_, _) =>
             {
@@ -1330,8 +1007,7 @@ namespace ConditioningControlPanel.Services.Quiz
                 // page can't false-trip. A wedged main thread also kills the page's own exit path,
                 // so the watchdog must exist even though this is only a windowed tool.
                 if (_host == null || !_host.IsReady || _exiting) return;
-                var silent = (DateTime.UtcNow - _lastHeartbeatUtc).TotalSeconds;
-                if (silent > 20)
+                if (_run.IsHeartbeatSilent(DateTime.UtcNow))   // Core IntakeRun.HeartbeatTimeout (20 s)
                 {
                     App.Logger?.Warning("IntakeHostService: page heartbeat silent >20s - recovering");
                     Recover("heartbeat-silent");

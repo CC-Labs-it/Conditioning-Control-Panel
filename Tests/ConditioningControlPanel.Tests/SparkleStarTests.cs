@@ -11,6 +11,7 @@ namespace ConditioningControlPanel.Tests;
 /// Sparkles are one star picture (owner, 2026-11-17). The three wallet surfaces draw the shared
 /// <see cref="SparkleStar"/>, never the old gold diamond Path, and the star resolves by pack URI.
 /// </summary>
+[Collection(CompanionWpfRenderCollection.Name)]
 public class SparkleStarTests
 {
     // The old Sparkles diamond, as all three surfaces drew it before the star.
@@ -31,14 +32,14 @@ public class SparkleStarTests
     public void StarArt_ShipsAsAPackResource()
     {
         var root = RepoRoot();
-        var png = Path.Combine(root, "ConditioningControlPanel", "Resources", "features", "sparkle_star.png");
+        var png = Path.Combine(root, "Assets", "features", "sparkle_star.png");
         Assert.True(File.Exists(png), "sparkle_star.png is missing");
         var head = new byte[4];
         using (var f = File.OpenRead(png)) Assert.Equal(4, f.Read(head, 0, 4));
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, head);
 
         var csproj = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "ConditioningControlPanel.csproj"));
-        Assert.Contains("<Resource Include=\"Resources\\features\\*.png\" />", csproj);
+        Assert.Contains("<Resource Include=\"..\\Assets\\features\\*.png\" Link=\"Resources\\features\\%(RecursiveDir)%(Filename)%(Extension)\" />", csproj);
         Assert.Contains("/Resources/features/sparkle_star.png", SparkleStar.PackUri);
     }
 

@@ -1,0 +1,67 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows">
+    <!-- The four Companion pages' shared look (owner 2026-12-24): roomy cards on the mod's own brushes, a display
+         font heading, and a quiet card for the expert things at the bottom. -->
+    <ControlTheme x:Key="PageCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="22,18,22,20"/>
+        <Setter Property="Margin" Value="0,0,0,16"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageQuietCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="22,14,22,16"/>
+        <Setter Property="Margin" Value="0,0,0,12"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageHeading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Fredoka}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="22"/>
+        <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageQuietHeading" TargetType="TextBlock" BasedOn="{StaticResource PageHeading}">
+        <Setter Property="FontSize" Value="17"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageNote" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,3,0,12"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageHint" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="44,0,0,0"/>
+    </ControlTheme>
+    <ControlTheme x:Key="PageButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="20,10"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
+        <Style Selector="^:focus-visible /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
+        <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+    </ControlTheme>
+</ResourceDictionary>

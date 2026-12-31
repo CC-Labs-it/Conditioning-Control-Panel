@@ -68,7 +68,7 @@ namespace ConditioningControlPanel
         /// A price landed. Raised on whatever thread booked it (a hook on the UI thread, the daily
         /// settle on a timer), so everything below is marshalled first.
         /// </summary>
-        private void OnChasterBooked(string eventId, TabBooking booking, Point? originPx)
+        private void OnChasterBooked(string eventId, TabBooking booking, ScreenPoint? originPx)
         {
             if (booking.AppliedSeconds == 0) return;
             if (Application.Current?.Dispatcher?.HasShutdownStarted != false) return;
@@ -81,7 +81,7 @@ namespace ConditioningControlPanel
             catch (Exception ex) { App.Logger?.Debug("[Chaster] booked flash marshal: {E}", ex.Message); }
         }
 
-        private void ShowBookedFlash(string eventId, int seconds, Point? causePx)
+        private void ShowBookedFlash(string eventId, int seconds, ScreenPoint? causePx)
         {
             try
             {
@@ -96,8 +96,8 @@ namespace ConditioningControlPanel
                     // reads as one number settling rather than as a stutter.
                     if (look is { } merged)
                     {
-                        _chasterPop?.Retitle(merged.Text, merged.Colour, merged.Source);
-                        _chasterFlash?.Retitle(merged.Text, merged.Colour);
+                        _chasterPop?.Retitle(merged.Text, merged.Colour.Wpf(), merged.Source);
+                        _chasterFlash?.Retitle(merged.Text, merged.Colour.Wpf());
                     }
                     else
                     {
@@ -123,7 +123,7 @@ namespace ConditioningControlPanel
 
                 // The ring takes the figure's colour for a beat, so the chip and the number read as
                 // one event. A net-zero merge has no plan and no pulse.
-                if (IsVisible && look is { } pulse) (anchor as ChasterRailChip)?.Pulse(pulse.Colour);
+                if (IsVisible && look is { } pulse) (anchor as ChasterRailChip)?.Pulse(pulse.Colour.Wpf());
             }
             catch (Exception ex) { App.Logger?.Debug("[Chaster] booked flash: {E}", ex.Message); }
         }
@@ -133,7 +133,7 @@ namespace ConditioningControlPanel
 
         /// <summary>A red bubble the player popped found the tab full (owner, 2026-10-03): a short
         /// muted tag where it popped instead of nothing. See <see cref="CapNotice"/>.</summary>
-        private void OnChasterCapRefused(string eventId, TabRefusal refusal, Point? originPx)
+        private void OnChasterCapRefused(string eventId, TabRefusal refusal, ScreenPoint? originPx)
         {
             if (Application.Current?.Dispatcher?.HasShutdownStarted != false) return;
             try
@@ -144,7 +144,7 @@ namespace ConditioningControlPanel
             catch (Exception ex) { App.Logger?.Debug("[Chaster] cap tag marshal: {E}", ex.Message); }
         }
 
-        private void ShowCapNotice(TabRefusal refusal, Point? causePx)
+        private void ShowCapNotice(TabRefusal refusal, ScreenPoint? causePx)
         {
             try
             {
@@ -158,13 +158,13 @@ namespace ConditioningControlPanel
             catch (Exception ex) { App.Logger?.Debug("[Chaster] cap tag: {E}", ex.Message); }
         }
 
-        private static Point? Valid(Point? p) =>
+        private static ScreenPoint? Valid(ScreenPoint? p) =>
             p is { } v && !double.IsNaN(v.X) && !double.IsNaN(v.Y) && !double.IsInfinity(v.X) && !double.IsInfinity(v.Y) ? v : null;
 
         /// <summary>The cursor in physical desktop px (the process is per-monitor aware).</summary>
-        private static Point? CursorPx()
+        private static ScreenPoint? CursorPx()
         {
-            try { return GetCursorPos(out var p) ? new Point(p.X, p.Y) : null; }
+            try { return GetCursorPos(out var p) ? new ScreenPoint(p.X, p.Y) : null; }
             catch (Exception ex) { Diag.Swallowed(ex); return null; }
         }
 

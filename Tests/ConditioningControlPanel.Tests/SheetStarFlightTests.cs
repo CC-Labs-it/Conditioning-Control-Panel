@@ -15,6 +15,7 @@ namespace ConditioningControlPanel.Tests;
 
 /// <summary>THE LAST LEG (CONTRACT.md "Sheet additions", wallet-stars): the host reads the page's star paths and draws
 /// the same motion above its bar, counting the chip as its copies land or leave.</summary>
+[Collection(CompanionWpfRenderCollection.Name)]
 public sealed class SheetStarFlightTests
 {
     /// <summary>A page frame the way sheet/fx.js builds it (fly / flyOut), seeded.</summary>

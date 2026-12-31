@@ -32,11 +32,11 @@ public class WordStylesStillsTests
         Assert.NotNull(dir);
         var src = File.ReadAllText(Path.Combine(dir!.FullName, "ConditioningControlPanel", "Services", "Subliminal", "SubliminalService.cs"));
         Assert.Contains("Looks.WornWordStyle.Current, Looks.WornWordStyle.Motion", src);
-        var layer = File.ReadAllText(Path.Combine(dir.FullName, "ConditioningControlPanel", "Services", "Compositor", "SubliminalLayer.cs"));
+        var layer = File.ReadAllText(Path.Combine(dir.FullName, "CCP.Core", "Services", "Compositor", "SubliminalLayer.cs"));
         // Classic builds no styled look, so the classic card is drawn by the untouched path.
         Assert.Contains("if (style != WordStyle.Classic)", layer);
         // Gentle visuals: the word keeps its face and only fades (no caret blink, no bulbs).
-        var worn = File.ReadAllText(Path.Combine(dir.FullName, "ConditioningControlPanel", "Services", "Looks", "WornWordStyle.cs"));
+        var worn = File.ReadAllText(Path.Combine(dir.FullName, "CCP.Core", "Services", "Looks", "WornWordStyle.cs"));
         Assert.Contains("if (Safety.GentleVisuals.On) return WordMotion.Still;", worn);
     }
 

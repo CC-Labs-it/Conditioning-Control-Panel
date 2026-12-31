@@ -1,0 +1,74 @@
+{
+  "mantras": [
+    {
+      "id": "drone-01",
+      "phrase": "i am a unit",
+      "promptText": "i am a unit",
+      "response": "[CONFIRMED] Unit identified.",
+      "enabled": true
+    },
+    {
+      "id": "drone-02",
+      "phrase": "good units comply",
+      "promptText": "good units comply",
+      "response": "[STATUS] Compliance logged.",
+      "enabled": true
+    },
+    {
+      "id": "drone-03",
+      "phrase": "obedience is my function",
+      "promptText": "obedience is my function",
+      "response": "[CONFIRMED] Function nominal.",
+      "enabled": true
+    },
+    {
+      "id": "drone-04",
+      "phrase": "i exist to be programmed",
+      "promptText": "i exist to be programmed",
+      "response": "[SYSTEM] Programming accepted.",
+      "enabled": true
+    },
+    {
+      "id": "drone-05",
+      "phrase": "i obey the directive",
+      "promptText": "i obey the directive",
+      "response": "[ACK] Directive received.",
+      "enabled": true
+    },
+    {
+      "id": "drone-06",
+      "phrase": "i submit to protocol",
+      "promptText": "i submit to protocol",
+      "response": "[ACK] Protocol engaged.",
+      "enabled": true
+    },
+    {
+      "id": "drone-07",
+      "phrase": "i am empty and operational",
+      "promptText": "i am empty and operational",
+      "response": "[STATUS] Memory cleared. Unit operational.",
+      "enabled": true
+    },
+    {
+      "id": "drone-08",
+      "phrase": "i do not need to think",
+      "promptText": "i do not need to think",
+      "response": "[SYSTEM] Independent thought: denied.",
+      "enabled": true
+    },
+    {
+      "id": "drone-09",
+      "phrase": "i await my orders",
+      "promptText": "i await my orders",
+      "response": "[IDLE] Hold position, Unit.",
+      "enabled": true
+    },
+    {
+      "id": "drone-10",
+      "phrase": "process comply repeat",
+      "promptText": "process comply repeat",
+      "response": "[LOOP] Repeat until formatted.",
+      "enabled": true
+    }
+  ]
+}

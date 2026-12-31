@@ -132,7 +132,7 @@ public class NatashaHoldTests
         // Its own scene since 2026-10-02: the pop scene ends on a +figure, the held row earns time back.
         Assert.Equal("natasha_held", TabMenuCopy.VignetteFor("natasha_held"));
 
-        var dir = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        var dir = SourceRoots.LanguagesDirectory;
         var files = Directory.GetFiles(dir, "*.json");
         Assert.Equal(10, files.Length);
         foreach (var file in files)

@@ -96,7 +96,7 @@ clicks must be resolved the same way.
 | File | Lines | What it owns |
 |---|---:|---|
 | `Services/EmiDesk/EmiDeskService.cs` | 1281 | The facade: `App.EmiDesk`. Summon/dismiss/toggle, the hotkey, the moment bus (`Fire`), `NoteOpen`, the mute arbitration, teardown. |
-| `Services/EmiDesk/EmiLineEngine.cs` | 1287 | **The voice.** Loads `desk-lines.json`, runs the draw algorithm, owns holds, cooldowns, limits, the shuffle bags and the ask gates. |
+| `CCP.Core/Services/EmiDesk/EmiLineEngine.cs` | 1287 | **The voice.** Loads `desk-lines.json`, runs the draw algorithm, owns holds, cooldowns, limits, the shuffle bags and the ask gates. |
 | `Services/EmiDesk/EmiChains.cs` | 567 | Verbatim port of `chains.js`: the face animation sequences (`glee`, `smug`, `cool`, …), the frames, the one-shot fx and body moves. **LOCKED.** |
 | `Services/EmiDesk/EmiFace.cs` | 517 | Verbatim port of `face.js`: the kaomoji renderer, a `FrameworkElement` that draws glyph **outlines** so the face stays crisp at any size. **LOCKED.** |
 | `Services/EmiDesk/EmiChannels.cs` | 540 | The glass channels (`spiral`, `video`, `burst`, `rain`), their idle timings and their painters. |
@@ -107,8 +107,8 @@ clicks must be resolved the same way.
 | `Services/EmiDesk/EmiBarkBridge.cs` | 206 | One hook inside `BarkService.Raise` that mirrors ~25 app events into moments. |
 | `Services/EmiDesk/EmiNames.cs` | 227 | Machine key → a name she is allowed to say out loud. Returns **null**, never the raw key. |
 | `Services/EmiDesk/EmiGifRain.cs` | 91 | Calls the Chaos gif cascade for her. Not a fork of it. |
-| `Services/EmiDesk/EmiDebug.cs` | 73 | The two documented QA env overrides (§10.6). |
-| `Services/EmiDesk/EmiChrome.cs` | 196 | **When her chrome is lit.** Pure, clock-injected hover region + grace timer (§15.1). |
+| `CCP.Core/Services/EmiDesk/EmiDebug.cs` | 73 | The two documented QA env overrides (§10.6). |
+| `CCP.Core/Services/EmiDesk/EmiChrome.cs` | 196 | **When her chrome is lit.** Pure, clock-injected hover region + grace timer (§15.1). |
 | `Windows/EmiDesk/EmiDeskWindow.xaml(.cs)` | 120 + 1230 | The surface, drag, resize, placement, DPI, the pet gesture, the seams. |
 | `Windows/EmiDesk/EmiDeskWindow.Ring.cs` | 268 | Ring toggle + the sibling window's lifetime. |
 | `Windows/EmiDesk/EmiDeskWindow.Glass.cs` | 486 | The idle clock, the glitch flip, the channel painters' driver. |
@@ -507,7 +507,7 @@ the same keystroke. `ApplyHotkey` refuses that case explicitly via `PanicPolicy.
 the settings capture refuses a bare key. Every refusal is a **logged no-op** — the chip keeps working,
 so a taken chord costs a line in the log and nothing else.
 
-### 10.6 The QA env overrides (`Services/EmiDesk/EmiDebug.cs`)
+### 10.6 The QA env overrides (`CCP.Core/Services/EmiDesk/EmiDebug.cs`)
 
 Two documented environment variables, absent in every normal launch:
 
@@ -693,7 +693,7 @@ the seam alone every question was silent, which is the one line she most wants r
 cuts the burst. One to three dots route to `Tick()` rather than a burst, so the `.` `..` `...`
 cadence ticks and only the words sing.
 
-**The mood trap.** `EmiChains.Player.Step()` fires `hooks.Bubble` **before** `hooks.Draw`, and
+**The mood trap.** `EmiChainPlayer.Step()` fires `hooks.Bubble` **before** `hooks.Draw`, and
 `MakeSay` carries no `BodyFrame` at all, so the voice cannot be read off the pose when the bubble
 asks for it. `_voxMood` is set in `Say` (from the reaction face) and in `PlayChain` (from the chain's
 own pose, and only when it has one, so `Say`'s value survives). If you ever make the say chain carry
@@ -970,7 +970,7 @@ and both chips sit inside it. The three real causes:
 
 Every one of those is "left for a moment", and 140 ms is not enough time to come back.
 
-`Services/EmiDesk/EmiChrome.cs` now owns the decision and none of the drawing:
+`CCP.Core/Services/EmiDesk/EmiChrome.cs` now owns the decision and none of the drawing:
 
 - `EmiChromePart` (Body / Close / Gear / Grip) is a **flag set**, not a single value: WPF can hand
   out a child's enter before its parent's leave, so "which one is it?" is unanswerable and "how many

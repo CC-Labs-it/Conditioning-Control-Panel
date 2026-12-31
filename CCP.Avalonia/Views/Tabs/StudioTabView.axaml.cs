@@ -1,0 +1,1502 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.UI;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.Tabs
+{
+    /// <summary>
+    /// The Studio door (tab key <c>studio</c>): a master-detail effects rack. PORTED from
+    /// <c>ConditioningControlPanel/Views/Tabs/StudioTabView.xaml.cs</c> (+ its
+    /// <c>.Haptics.cs</c> partial).
+    ///
+    /// <para><b>This file is the host only.</b> It owns the rack list and the detail pane, and no
+    /// feature logic whatsoever: every module is an existing <c>Views/Features/*FeatureControl</c>
+    /// or a <c>Views/Controls/Studio/</c> panel, each already ported on its own.</para>
+    ///
+    /// <para><b>What is real here.</b> The rack table and every row built from it, the group
+    /// captions (bound to the localization manager's indexer, so a language switch repaints them),
+    /// the row captions and their glyph-stripping, the resting-strip / active-tile swap and the
+    /// row height that grows with it, the tier livery on the row rim and the chip, the state dots
+    /// with their tooltips and accent halo, the accent-tint replay (<see cref="RetintChrome"/>),
+    /// the selection contract (<see cref="FocusRackEntry"/> / <see cref="PreselectRackEntry"/> /
+    /// <see cref="OnTabShown"/>) and the detail header's OwnHeader collapse.</para>
+    ///
+    /// <para><b>Wired against Core.</b> The thirteen state dots read their own
+    /// <c>CoreSettings.Current.&lt;Feature&gt;Enabled</c> flag (Haptics the nested
+    /// <c>Haptics.Enabled</c>) and repaint from a filtered <c>PropertyChanged</c> listener plus a
+    /// <c>CurrentReplaced</c> rebind, so a cloud restore cannot leave the rack reading - and
+    /// writing back to - a discarded settings instance. Row captions go through
+    /// <see cref="CoreMods.MakeModAware"/>, the accent through
+    /// FxGlowColor (<c>AmbientFxCanvas.Env.GlowColor</c>), and <see cref="CoreMods.ModChanged"/> drives
+    /// <see cref="RepaintModAwareChrome"/>. The Scheduler and Ramp quick-toggles flip their
+    /// panel's own master checkbox, which is what WPF does and what keeps the write and the Save
+    /// in one place.</para>
+    ///
+    /// <para>The v2 pills follow prize-grant changes while attached. The FeatureOpened bark
+    /// crosses on <see cref="CoreBark"/>.</para>
+    ///
+    /// <para><b>The art is real.</b> The rack's feature plates and the door medallion resolve
+    /// through <see cref="ModArt.TryLoad"/> over <see cref="CoreModArt"/> against the
+    /// <c>Assets/features</c> and <c>Assets/nav</c> the csproj links, repainting on
+    /// <see cref="CoreMods.ModChanged"/>. Every authored wash, glyph and scrim stays underneath as
+    /// the no-art fallback, which is the WPF null path.</para>
+    ///
+    /// <para><b>Quiet surface (PLAN §2.7).</b> No ambient loop is registered for this view and
+    /// none may be. On WPF the one exception is the checked tile's perimeter comet, gated twice on
+    /// <c>MotionFx</c>; the gate has a twin here now
+    /// (<c>AmbientFxCanvas.Env.AllowAmbientLoops</c>), but the adorner does not, so the port
+    /// carries no clock at all - which is the safe direction, not a new one.</para>
+    /// </summary>
+    public partial class StudioTabView : UserControl
+    {
+        /// <summary>What <c>ShowTab("studio")</c> lands on before the user has picked anything.</summary>
+        internal const string DefaultRackKey = "flash";
+
+        // =====================================================================================
+        //  the rack table — one row per module, the single source of truth
+        // =====================================================================================
+
+        private sealed class StudioRackEntry
+        {
+            /// <summary>Stable rack key. API for <see cref="FocusRackEntry"/>; never renamed.</summary>
+            public string Key = string.Empty;
+            public IconEntry Icon;
+
+            /// <summary>English fallback fed to <c>MainWindow.ModAwareLabel</c>.</summary>
+            public string English = string.Empty;
+            public string LocKey = string.Empty;
+
+            /// <summary>The element toggled by IsVisible (a ScrollViewer wrapper, or the panel itself).</summary>
+            public Control? Host;
+
+            public PerimeterCometAdorner? Comet;   // the checked tile's, owned by SetTileComet
+
+            /// <summary>The raw UserControl, for the session-lock sweep. Null = not swept here.</summary>
+            public UserControl? Panel;
+
+            /// <summary>
+            /// <c>App.Bark.NotifyFeatureOpened</c> key. Deliberately explicit rather than derived
+            /// from the type name: the popup path derived it (type name minus "FeatureControl"),
+            /// but Scheduler and Ramp both have to keep firing the popup's single
+            /// <c>"SchedulerRamp"</c> key, and the new panels are not named *FeatureControl.
+            /// Null = this module fires nothing (Haptics announces itself through
+            /// NotifyTabNavigated("haptics") instead).
+            /// </summary>
+            public string? BarkFeature;
+
+            /// <summary>Live enabled-state for the row's dot, or null for "this module has no
+            /// single on/off and must not pretend to" (Visuals had no dashboard dot either).</summary>
+            public Func<bool?>? Dot;
+
+            /// <summary>
+            /// RIGHT-click quick-toggle for this row's feature — the dashboard wall's gesture, same
+            /// grammar (left-click selects/opens, right-click flips). Null for a module with no
+            /// single on/off (Visuals), where the gesture must do nothing rather than guess. It
+            /// also decides which rows carry the "Currently on/off" tooltip.
+            /// </summary>
+            public Action? Toggle;
+
+            /// <summary>True when the panel draws its own page header, so the shared detail
+            /// header must hide rather than double up.</summary>
+            public bool OwnHeader;
+
+            /// <summary>
+            /// The tier this module is SOLD at: 0 = free, 1 = premium, 2 = Lab. Presentation only
+            /// — the row wears the tier livery (gold/diamond, Theme/Brushes.xaml) permanently,
+            /// whoever is looking; the refusal belongs to the panel's own premium gate.
+            /// </summary>
+            public int Tier;
+
+            // Built by RenderRackRows.
+            public RadioButton? Row;
+            public TextBlock? Label;
+            public Ellipse? DotShape;
+
+            /// <summary>The resting visual: chip, caption, state dot. Hidden while this row is the
+            /// checked one AND it has a tile (<see cref="Tile"/> takes over).</summary>
+            public Grid? Strip;
+
+            /// <summary>The checked visual: a 56px full-bleed tile with the module's scene in it. Both states are
+            /// built once and swapped by IsVisible, see <see cref="ApplyRowState"/>.</summary>
+            public Grid? Tile;
+            public TextBlock? TileLabel;
+            public Ellipse? TileDot;
+
+            /// <summary>The tile's moving scene, dim and still while the feature is off.</summary>
+            public Features.FeatureScene? Scene;
+
+            /// <summary>The module's neon sign, on the resting strip and on the tile. Lit while the
+            /// module is on (<see cref="RefreshDots"/>), or the mod's picture while the neon icons are off.</summary>
+            public Features.NeonChip? Sign, TileSign;
+
+            /// <summary>The champagne v2 pills on the strip and the tile (flash and bubbles rows
+            /// only), lit by <see cref="RefreshV2Pills"/> from prize ownership.</summary>
+            public Border? V2Pill;
+            public Border? TileV2Pill;
+        }
+
+        private readonly List<StudioRackEntry> _entries = new();
+
+        /// <summary>Rack list contents in visual order: <see cref="StudioRackEntry"/> rows and
+        /// bare loc-key strings for the group captions between them.</summary>
+        private readonly List<object> _layout = new();
+
+        private string _selected = DefaultRackKey;
+
+        /// <summary>The rack key currently showing. Survives leaving and re-entering the door.</summary>
+        internal string SelectedRackKey => _selected;
+
+        /// <summary>The comet on that row's tile, or null. Test seam.</summary>
+        internal PerimeterCometAdorner? CometFor(string key) => _entries.FirstOrDefault(e => e.Key == key)?.Comet;
+        internal Control? HostFor(string key) => EntryFor(key)?.Host;
+        internal Ellipse? DotFor(string key) => EntryFor(key)?.DotShape;
+        internal (Grid? Strip, Grid? Tile, TextBlock? TileLabel) RowStatesFor(string key) =>
+            EntryFor(key) is { } e ? (e.Strip, e.Tile, e.TileLabel) : default;
+        internal (Border? Strip, Border? Tile, TextBlock? TileLabel) V2PillsFor(string key) =>
+            EntryFor(key) is { } e ? (e.V2Pill, e.TileV2Pill, e.TileLabel) : default;
+
+        /// <summary>
+        /// Every code-built brush on this page whose colour is the mod accent rather than a fixed
+        /// house colour. Each build site registers a closure that re-writes its own colours from a
+        /// Color; <see cref="RetintChrome"/> replays the whole list on a mod switch. A list of
+        /// closures rather than a list of brushes because the sites disagree about WHAT to do with
+        /// the accent (an alpha ramp, a hue-rotated partner, a lightened foreground) and that
+        /// knowledge belongs next to the brush that needs it.
+        /// <para>Two things are deliberately absent on WPF and stay absent here: the comet's coral
+        /// is a house constant, and the tier livery is a commercial mark, not a theme colour.</para>
+        /// </summary>
+        private readonly List<Action<Color>> _accentTints = new();
+
+        /// <summary>
+        /// The accent this page paints with: FxGlowColor, as WPF reads <c>FxTheme.GlowColor</c>,
+        /// re-read on every <see cref="RetintChrome"/>. The palette publish already falls back to
+        /// #FF69B4, so a missing key cannot break the rack.
+        /// </summary>
+        private static Color Accent => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.GlowColor;
+
+        public StudioTabView()
+        {
+            // InitializeComponent, not AvaloniaXamlLoader.Load: the generated method ALSO fills the
+            // x:Name fields, and this host is nothing but those fields - Load alone leaves RackList
+            // and every Host*/Panel* null, which renders an empty rack and an empty detail pane
+            // with no error at all.
+            InitializeComponent();
+            // Before BuildRack: the per-row closures it registers are appended to these.
+            RegisterChromeTints();
+            BuildRack();
+            // Keep module controls and their safety wiring eager; decode art on arrival.
+            PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty && IsLoaded && IsEffectivelyVisible) EnsureRackArt();
+            };
+            // Land on the default without announcing it: nothing is on screen yet, and the
+            // FeatureOpened bark belongs to the moment the user can actually see the panel.
+            SelectEntry(DefaultRackKey, announce: false, animate: false);
+            // Seeds the accent for whichever mod is ALREADY active at construction; the same call
+            // from RepaintModAwareChrome handles every switch after that.
+            RetintChrome();
+            Loaded += OnLoaded;
+        }
+
+        /// <summary>
+        /// Registers the page-level chrome objects that carry the accent. Row-level ones (the
+        /// group rules, the NEW pill) register themselves as they are built.
+        /// </summary>
+        private void RegisterChromeTints()
+        {
+            _accentTints.Add(c => _dotGlowColor = c);
+        }
+
+        // =====================================================================================
+        //  public surface — what MainWindow calls
+        // =====================================================================================
+
+        /// <summary>
+        /// Selects a rack entry and shows its panel. An unknown key is a quiet no-op rather than a
+        /// throw: every caller (ShowTab's <c>haptics</c> re-route, the Home mosaic tiles, the
+        /// future Ctrl+K palette) is a navigation, and none of them should be able to break one.
+        /// </summary>
+        internal void FocusRackEntry(string? rackKey)
+        {
+            try { SelectEntry(rackKey, announce: true, animate: true); }
+            catch { /* a navigation must never throw */ }
+        }
+
+        /// <summary>
+        /// Same selection, SILENT: no bark. For callers that pick the module before the rack is on
+        /// screen (the tutorial's Studio steps, which run on <c>TutorialStep.OnBeforeTab</c>) —
+        /// <see cref="OnTabShown"/> then announces the incoming selection exactly once, and it is
+        /// the right one.
+        /// </summary>
+        internal void PreselectRackEntry(string? rackKey)
+        {
+            try { SelectEntry(rackKey, announce: false, animate: false); }
+            catch { /* as above */ }
+        }
+
+        /// <summary>
+        /// Per-open refresh, called from ShowTab's <c>studio</c> case. Repaints the mod-aware row
+        /// captions and the state dots, re-asserts the current selection's visibility and
+        /// re-announces the visible module, which is what the popup did on every open.
+        /// </summary>
+        internal void OnTabShown()
+        {
+            try
+            {
+                RefreshRackLabels();
+                RefreshDots();
+                SelectEntry(_selected, announce: true, animate: false);
+                RefreshTileComets();
+            }
+            catch { /* a door open must never throw */ }
+        }
+
+        /// <summary>
+        /// Mod-switch repaint: captions, art, door medallion, accent and the detail pane's header.
+        /// Deliberately does NOT re-announce the visible module the way <see cref="OnTabShown"/>
+        /// does — a mid-session mod switch on a different tab must not fire a spurious
+        /// feature-opened bark. Each step is independently guarded: a throw painting the art must
+        /// not cost the labels.
+        /// </summary>
+        internal void RepaintModAwareChrome()
+        {
+            Try(RefreshRackLabels);
+            _artLoaded = false;
+            if (_artEverLoaded || (IsLoaded && IsEffectivelyVisible)) Try(EnsureRackArt);
+            Try(RetintChrome);
+            Try(RefreshDots);           // after RetintChrome: it reads the accent-tinted dot halo
+            Try(RefreshDetailHeader);
+
+            static void Try(Action a)
+            {
+                try { a(); }
+                catch (Exception ex) { Log.Debug(ex, "[Studio] a mod-aware repaint step failed"); }
+            }
+        }
+
+        private bool _artLoaded;
+        private bool _artEverLoaded;
+
+        internal bool ArtLoaded => _artLoaded;
+
+        private void EnsureRackArt()
+        {
+            if (_artLoaded) return;
+            ApplyDoorIcon();
+            _artLoaded = _artEverLoaded = true;
+        }
+
+        /// <summary>
+        /// The page-header door medallion. Same file the nav rail's Studio door uses, so a mod that
+        /// reskins the rail reskins this too instead of leaving the header on stock art.
+        /// <para>A null resolve leaves the wash chip and its glyph exactly as they are, which is
+        /// the WPF null path - the medallion is decoration and a mod that ships none must cost
+        /// nothing. The glyph is only hidden once there is a picture to hide it behind.</para>
+        /// </summary>
+        private void ApplyDoorIcon()
+        {
+            if (ImgStudioDoorArt == null) return;
+
+            Bitmap? bmp;
+            // WPF StudioTabView.xaml.cs:375 decodes the medallion at 128px.
+            try { bmp = ModArt.TryLoad("nav/door_studio.png", 128); }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[Studio] the door medallion would not load");
+                return;
+            }
+            if (bmp == null) return;
+
+            ImgStudioDoorArt.Source = bmp;
+            ImgStudioDoorArt.IsVisible = true;
+            if (TxtStudioDoorGlyph != null) TxtStudioDoorGlyph.IsVisible = false;
+            // WPF StudioTabView.xaml:164-171: the medallion is a bare 30px image clipped at radius 8,
+            // with no wash under it and no 1px ring round it; the chip look is only the null path.
+            if (ImgStudioDoorIcon != null)
+            {
+                ImgStudioDoorIcon.Background = null;
+                ImgStudioDoorIcon.BorderThickness = new Thickness(0);
+            }
+        }
+
+        /// <summary>
+        /// Replays every registered accent closure with the mod's current accent. Cheap and
+        /// idempotent — the closures only write colours — so it runs from the constructor as well,
+        /// which is what seeds the rack for the mod that is already active at startup.
+        /// </summary>
+        private void RetintChrome()
+        {
+            var accent = Accent;
+            foreach (var tint in _accentTints)
+            {
+                try { tint(accent); }
+                catch { /* one bad closure must not cost the rest of the page its colour */ }
+            }
+        }
+
+        // ---- accent maths --------------------------------------------------------------------
+
+        /// <summary>The same colour at a different alpha.</summary>
+        private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+        /// <summary>
+        /// Blend toward white. <c>Lighten(#FF69B4, 0.25)</c> is <c>#FF8FC7</c> to the byte — which
+        /// is exactly the relationship the NEW pill's two literals encoded, now expressed as the
+        /// transform instead of as a second hard-coded pink.
+        /// </summary>
+        private static Color Lighten(Color c, double t)
+        {
+            static byte Mix(byte v, double f) => (byte)Math.Clamp(Math.Round(v + (255 - v) * f), 0, 255);
+            return Color.FromArgb(c.A, Mix(c.R, t), Mix(c.G, t), Mix(c.B, t));
+        }
+
+        /// <summary>
+        /// Every raw feature panel the rack hosts, for
+        /// <c>MainWindow.ApplySessionLockToFeaturePopup</c>. Haptics is excluded on purpose: it is
+        /// already covered by name in <c>ApplySessionLockToTabs</c>, and its content is a
+        /// ScrollViewer rather than a Panel so it could never take the lock banner anyway.
+        /// </summary>
+        internal IReadOnlyList<UserControl> HostedFeaturePanels =>
+            _entries.Select(e => e.Panel).Where(p => p != null).Select(p => p!).ToList();
+
+        /// <summary>
+        /// The Haptics page, re-hosted as a rack module. <c>MainWindow.HapticsTab</c> forwards
+        /// here, so all ~71 <c>HapticsTab.&lt;x:Name&gt;</c> dereferences across the MainWindow
+        /// partials keep working verbatim.
+        /// <para>The page IS the module now, hosted raw. Two shell partials reach through this
+        /// property by name - MainShellWindow.Haptics.cs's 34 forwards and
+        /// MainShellWindow.TabFxTakeoverLabStatus.cs's SetHapticsStatusPulse, whose lookup is
+        /// deliberately two hops (StudioRack -&gt; PanelHaptics -&gt; HapticStatusDot) because the
+        /// dot lives in this page's own namescope.</para>
+        /// </summary>
+        internal HapticsTabView HapticsPanel => PanelHaptics;
+
+        // =====================================================================================
+        //  rack construction
+        // =====================================================================================
+
+        /// <summary>
+        /// Order is the Phase-4 contract's, with group captions inserted so nothing moves.
+        ///
+        /// <para><b>Every entry sets OwnHeader.</b> Every feature page draws its own in-page hero,
+        /// so the shared <c>DetailHeader</c> bar would name the module a second time directly above
+        /// it. The mechanism is deliberately still per-entry rather than a hard-collapse in
+        /// <see cref="RefreshDetailHeader"/>: the flag keeps meaning exactly what it always meant
+        /// ("this panel draws its own page header"), it is now simply true of all of them, and a
+        /// page that ever loses its hero passes <c>ownHeader: false</c> and gets the shared bar
+        /// back with nothing else to change.</para>
+        /// </summary>
+        private void BuildRack()
+        {
+            _layout.Add("st4_studio_group_effects");
+            Add("flash", I(IconKind.Flash), "Flash Images", "section_flash_images", HostFlash, PanelFlash, "Flash",
+                () => CoreSettings.Current.FlashEnabled);
+            Add("video", I(IconKind.Video), "Mandatory Video", "section_mandatory_video", HostVideo, PanelVideo, "Video",
+                () => CoreSettings.Current.MandatoryVideosEnabled);
+            Add("subliminal", I(IconKind.Comment), "Subliminals", "section_subliminals_2", HostSubliminal, PanelSubliminal, "Subliminal",
+                () => CoreSettings.Current.SubliminalEnabled);
+            Add("spiral", new IconEntry(IconKind.Circle, IconVariant.Regular, null, IconBrand.Spiral), "Spiral Overlay", "label_spiral_overlay", HostSpiral, PanelSpiral, "Spiral",
+                () => CoreSettings.Current.SpiralEnabled);
+            Add("pinkfilter", new IconEntry(IconKind.Heart, IconVariant.Filled, IconBrushes.Heart), "Pink Filter", "label_pink_filter", HostPinkFilter, PanelPinkFilter, "PinkFilter",
+                () => CoreSettings.Current.PinkFilterEnabled);
+            // WPF StudioTabView.xaml.cs:502-513. Listed when this head opens the door (App.axaml.cs seeds
+            // WallpaperDoorAvailableProvider true since lane h5, 2026-12-09; an unset provider counts as closed here).
+            // OFF-ONLY on right-click: with Run with CCP on, switching it on would put a wallpaper up at once.
+            if (ConditioningControlPanel.Services.SettingsPaletteIndex.WallpaperDoorAvailableProvider?.Invoke() == true)
+                Add("wallpaper", I(IconKind.Image), "Wallpaper", "set2_section_wallpaper", HostWallpaper, PanelWallpaper, null,
+                    () => CoreSettings.Current.CollageWallpaperEnabled,
+                    toggle: () =>
+                    {
+                        if (CoreSettings.Current.CollageWallpaperEnabled)
+                            PanelWallpaper?.SwitchOffFromRack();
+                        else
+                            SelectEntry("wallpaper", announce: true, animate: true);
+                    });
+            // Visuals has no single master toggle - the dashboard card is deliberately neutral too.
+            // A dot that cannot be wired honestly is omitted, and with it the right-click gesture.
+            Add("visuals", I(IconKind.Eye), "Visuals", "section_visuals", HostVisuals, PanelVisuals, "Visuals", null);
+
+            _layout.Add("st4_studio_group_games");
+            Add("bubbles", I(IconKind.BubbleMultiple), "Bubble Pop", "label_bubble_pop", HostBubblePop, PanelBubblePop, "BubblePop",
+                () => CoreSettings.Current.BubblesEnabled);
+            Add("bubblecount", I(IconKind.NumberSymbol), "Bubble Count", "label_bubble_count", HostBubbleCount, PanelBubbleCount, "BubbleCount",
+                () => CoreSettings.Current.BubbleCountEnabled);
+            Add("lockcard", I(IconKind.Keyboard), "Lock Card", "label_lock_card", HostLockCard, PanelLockCard, "LockCard",
+                () => CoreSettings.Current.LockCardEnabled);
+            Add("bouncingtext", I(IconKind.Tv), "Bouncing Text", "label_bouncing_text", HostBouncingText, PanelBouncingText, "BouncingText",
+                () => CoreSettings.Current.BouncingTextEnabled);
+
+            _layout.Add("st4_studio_group_immersion");
+            Add("mindwipe", I(IconKind.BrainCircuit), "Mind Wipe", "label_mind_wipe", HostMindWipe, PanelMindWipe, "MindWipe",
+                () => CoreSettings.Current.MindWipeEnabled);
+            // "BrainDrain" is a NEW feature_eq value; all three built-in mods carry a matching
+            // feat_braindrain FeatureOpened rule.
+            Add("braindrain", I(IconKind.Drop), "Brain Drain", "section_brain_drain", HostBrainDrain, PanelBrainDrain, "BrainDrain",
+                () => CoreSettings.Current.BrainDrainEnabled);
+            // Haptics: no FeatureOpened key. ShowTab("haptics") still fires
+            // NotifyTabNavigated("haptics"), which is what its 3 rules per mod match on. Panel is
+            // null because the placard is not a UserControl the session-lock sweep can paint, and
+            // on WPF the real page is excluded from that sweep for its own reasons anyway.
+            // The dot reads a nested settings object with no INPC of its own, so it repaints on
+            // every Studio show and every selection rather than live - exactly as on WPF.
+            // Tier 1: the rack's one paid module, same bar as the premium rail's chip.
+            Add("haptics", I(IconKind.PhoneVibrate), "Haptics", "tab_haptics", PanelHaptics, null, null,
+                () => CoreSettings.Current.Haptics?.Enabled,
+                // No wall key: the enable lives on the nested Haptics settings object. As WPF
+                // (StudioTabView.xaml.cs:532), flip the page's own master box so its handler runs
+                // with the write, premium gate included (adapted from trunk 7a6735e8c).
+                toggle: () => FlipMasterCheckBox(PanelHaptics?.ChkHapticsEnabled),
+                tier: 1);
+
+            _layout.Add("st4_studio_group_timing");
+            // Both fire the popup's single "SchedulerRamp" key so the existing rules keep firing.
+            // Neither is a wall tile and neither drives a service directly (the scheduler tick and
+            // the session ramp read the flags), so the honest quick-toggle is the panel's own
+            // enable box - it writes the flag and Saves in one place.
+            Add("scheduler", I(IconKind.Calendar), "Scheduler", "section_scheduler", HostScheduler, PanelScheduler, "SchedulerRamp",
+                () => CoreSettings.Current.SchedulerEnabled,
+                toggle: () =>
+                {
+                    if (CoreSettings.Current.SchedulerEnabled)
+                        FlipMasterCheckBox(PanelScheduler?.Inner.FindControl<CheckBox>("ChkEnabled"));
+                    else
+                        SelectEntry("scheduler", announce: true, animate: true);
+                });
+            Add("ramp", I(IconKind.ArrowTrending), "Intensity Ramp", "section_intensity_ramp", HostRamp, PanelRamp, "SchedulerRamp",
+                () => CoreSettings.Current.IntensityRampEnabled,
+                toggle: () => FlipMasterCheckBox(PanelRamp?.Inner.FindControl<CheckBox>("ChkEnabled")));
+
+            RenderRackRows();
+            RefreshRackLabels();
+            RefreshDots();
+
+            static IconEntry I(IconKind kind) => new(kind, IconVariant.Regular);
+
+            void Add(string key, IconEntry icon, string english, string locKey, Control? host,
+                     UserControl? panel, string? bark, Func<bool?>? dot, bool ownHeader = true,
+                     Action? toggle = null, int tier = 0)
+            {
+                var entry = new StudioRackEntry
+                {
+                    Key = key,
+                    Icon = icon,
+                    English = english,
+                    LocKey = locKey,
+                    Host = host,
+                    Panel = panel,
+                    BarkFeature = bark,
+                    Dot = dot,
+                    OwnHeader = ownHeader,
+                    Tier = tier,
+                    // Default: route the rack key into the dashboard's own quick-toggle. Derived
+                    // rather than hand-listed per row so adding a wall tile for a module (or a
+                    // module for a wall tile) cannot leave the rack behind.
+                    Toggle = toggle ?? (WallToggleKeys.Contains(key) ? () => QuickToggle(key) : null),
+                };
+                _entries.Add(entry);
+                _layout.Add(entry);
+            }
+        }
+
+        /// <summary>
+        /// Flips a panel's own master checkbox. Going through the box rather than the settings flag
+        /// is what makes the panel's real handler - and any premium or session gate on it - run
+        /// with the write instead of behind its back. A disabled box has refused already.
+        /// </summary>
+        private static void FlipMasterCheckBox(CheckBox? cb)
+        {
+            if (cb == null || !cb.IsEnabled) return;
+            cb.IsChecked = !(cb.IsChecked ?? false);
+        }
+
+        /// <summary>One group header's count ("5 of 7 on") and the rows it counts. Filled by
+        /// RenderRackRows, repainted by RefreshDots, so the number moves whenever a dot does.</summary>
+        private readonly List<(TextBlock Count, List<StudioRackEntry> Rows)> _groupCounts = new();
+
+        /// <summary>The group header counts as shown, top to bottom ("" when hidden). Test seam.</summary>
+        internal IReadOnlyList<string> GroupCountTexts =>
+            _groupCounts.Select(g => g.Count.IsVisible ? g.Count.Text ?? string.Empty : string.Empty).ToList();
+        internal TextBlock? LabelFor(string key) => EntryFor(key)?.Label;
+
+        private void RenderRackRows()
+        {
+            if (RackList == null) return;
+            RackList.Children.Clear();
+            _groupCounts.Clear();
+
+            foreach (var item in _layout)
+            {
+                if (item is string headerKey)
+                {
+                    // caption | hairline rule fading right - the rule is what keeps the group
+                    // breaks legible now that the rows carry icon chips of their own.
+                    var capRow = new Grid { Margin = new Thickness(13, 9, 10, 4) };
+                    capRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                    capRow.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+                    capRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+                    var caption = new TextBlock
+                    {
+                        FontSize = 10,
+                        FontWeight = FontWeight.Bold,
+                        Opacity = 0.85,
+                    };
+                    caption[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextDimBrush");
+                    // BOUND, not assigned. RenderRackRows runs exactly once (BuildRack, from the
+                    // ctor) and the group captions are not _entries, so RefreshRackLabels never
+                    // revisits them - a language switch left them frozen in the old language while
+                    // the page title beside them changed. This is the same binding {loc:Str}
+                    // produces (Localization/StrExtension.cs), so they track SetLanguage's "Item[]"
+                    // notification with no repaint path at all.
+                    caption.Bind(TextBlock.TextProperty, new Binding($"[{headerKey}]")
+                    {
+                        Source = LocalizationManager.Instance,
+                        Mode = BindingMode.OneWay,
+                    });
+                    capRow.Children.Add(caption);
+
+                    // The rule is an ACCENT ramp, not a pink one: same alphas (0x55 -> 0x00), the
+                    // hue taken from the active mod and re-taken on every switch.
+                    var ruleBrush = Wash(Color.FromArgb(0x55, 0xFF, 0x69, 0xB4),
+                                         Color.FromArgb(0x00, 0xFF, 0x69, 0xB4),
+                                         0, 0.5, 1, 0.5);
+                    _accentTints.Add(c =>
+                    {
+                        ruleBrush.GradientStops[0].Color = WithAlpha(c, 0x55);
+                        ruleBrush.GradientStops[1].Color = WithAlpha(c, 0x00);
+                    });
+
+                    var rule = new Border
+                    {
+                        Height = 1,
+                        Margin = new Thickness(8, 1, 2, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = ruleBrush,
+                    };
+                    Grid.SetColumn(rule, 1);
+                    capRow.Children.Add(rule);
+
+                    // The group's count at the right end. Neutral on purpose: the hue is spent
+                    // on the dots, the number only has to be findable.
+                    var count = new TextBlock
+                    {
+                        FontSize = 10,
+                        Margin = new Thickness(6, 0, 2, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        IsVisible = false,
+                    };
+                    count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextDimBrush");
+                    Grid.SetColumn(count, 2);
+                    capRow.Children.Add(count);
+                    _groupCounts.Add((count, new List<StudioRackEntry>()));
+
+                    RackList.Children.Add(capRow);
+                    continue;
+                }
+
+                if (item is not StudioRackEntry e) continue;
+                if (_groupCounts.Count > 0) _groupCounts[^1].Rows.Add(e);
+
+                // Two states, both built now, swapped by IsVisible. See ApplyRowState.
+                var content = new Grid();
+
+                e.Strip = BuildRestingStrip(e);
+                content.Children.Add(e.Strip);
+
+                e.Tile = BuildSceneTile(e);
+                content.Children.Add(e.Tile);
+
+                e.Row = new RadioButton
+                {
+                    Tag = e.Key,
+                    Content = content,
+                };
+                // DynamicResource, not TryFindResource: the rows are built in the constructor,
+                // where this control is not yet attached and cannot resolve a keyed resource at
+                // all. Without the theme the RadioButton keeps the Fluent default and the whole
+                // rack renders as a column of radio circles.
+                e.Row[!StyledElement.ThemeProperty] = new DynamicResourceExtension("RackEntryStyle");
+                // BorderBrush is the template's TierRim (RackEntryStyle nulls it for free rows),
+                // so a tiered row wears a permanent gold/diamond outline.
+                if (e.Tier > 0) e.Row.BorderBrush = TierLiveryBrush(e.Tier);
+                e.Row.Click += RackEntry_Click;
+                // Right-click = quick-toggle, the same second gesture the dashboard tiles carry.
+                // On the ROW, not on the dot: the dot is 7px, and the gesture belongs to the whole
+                // entry. Rows with no Toggle fall through unhandled (Visuals).
+                e.Row.PointerReleased += RackEntry_RightClick;
+                // Instant, animation-free state swap. Wired to the checked change rather than
+                // driven from SelectEntry so the swap can never drift out of step with IsChecked -
+                // the RadioButton group also unchecks the outgoing row by itself.
+                var entry = e;
+                e.Row.IsCheckedChanged += (_, _) =>
+                {
+                    ApplyRowState(entry);
+                    // A screen reader picks a row without a click. Its page opens too; after a real
+                    // click it is open already and this does nothing.
+                    if (entry.Row?.IsChecked == true && _selected != entry.Key)
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (entry.Row?.IsChecked == true && _selected != entry.Key)
+                                SelectEntry(entry.Key, announce: true, animate: true);
+                        });
+                };
+                ApplyRowState(e);
+
+                RackList.Children.Add(e.Row);
+            }
+        }
+
+        // =====================================================================================
+        //  row visuals — resting strip, active tile
+        // =====================================================================================
+
+        /// <summary>Height of a checked row that has a tile. The RESTING height (48) deliberately
+        /// lives only in RackEntryStyle's MinHeight setter, so there is one owner of it.</summary>
+        private const double ActiveTileHeight = 56;
+
+        /// <summary>The neon sign's side, on the strip and on the tile.</summary>
+        internal const double SignSize = 42;
+
+        /// <summary>The tile bleeds 5px past the row's own left inset, so this puts its sign over the strip's.</summary>
+        private const double TileSignLeft = 5, TileLabelLeft = TileSignLeft + SignSize + 9;
+
+        /// <summary>Rack key to neon sign. The signs are the dashboard's own, so a feature looks the
+        /// same on Home and here. With the neon icons off the chip shows the mod's picture instead.</summary>
+        internal static string SignFor(string rackKey) => rackKey switch
+        {
+            "subliminal" => "sub",
+            "pinkfilter" => "pink",
+            "bubbles" => "pop",
+            "bubblecount" => "count",
+            "lockcard" => "lock",
+            "bouncingtext" => "bounce",
+            "mindwipe" => "wipe",
+            "braindrain" => "drain",
+            _ => rackKey,
+        };
+
+        /// <summary>One row's sign. A paid module wears its tier metal as the chip's frame.
+        /// Presentation only, see StudioRackEntry.Tier.</summary>
+        private Features.NeonChip NewSign(StudioRackEntry e)
+        {
+            var sign = new Features.NeonChip(SignFor(e.Key), SignSize) { VerticalAlignment = VerticalAlignment.Center };
+            if (e.Tier > 0)
+            {
+                sign.BorderBrush = TierLiveryBrush(e.Tier);
+                sign.BorderThickness = new Thickness(1.5);
+            }
+            return sign;
+        }
+
+        internal (Features.NeonChip? Strip, Features.NeonChip? Tile) SignsFor(string key) =>
+            EntryFor(key) is { } e ? (e.Sign, e.TileSign) : default;
+
+        /// <summary>The tile caption's right inset with no pill worn: clears the dot.</summary>
+        internal const double TileLabelInset = 26;
+
+        /// <summary>Where the tile's v2 pill is right-anchored, just inside the dot's slot.</summary>
+        internal const double TilePillInset = 24;
+
+        /// <summary>Clear air between the caption's last glyph (or its ellipsis) and the pill.</summary>
+        internal const double TileLabelGap = 8;
+
+        /// <summary>
+        /// WPF StudioTabView.xaml.cs:717: holds the tile caption off the v2 pill while it is worn
+        /// and gives the room back when it is not. The pill is MEASURED, not allowed for by a
+        /// hand-counted width.
+        /// </summary>
+        internal static void ApplyTileCaptionInset(Border? pill, TextBlock? label, bool worn)
+        {
+            if (label == null) return;
+            var inset = TileLabelInset;
+            if (worn && pill != null)
+            {
+                pill.Measure(Size.Infinity);
+                inset = TilePillInset + pill.DesiredSize.Width + TileLabelGap;
+            }
+            label.Margin = new Thickness(TileLabelLeft, 0, inset, 0);
+        }
+
+        /// <summary>Which v2 prize family a rack key wears, or null. Only the two rows whose
+        /// panels host the v2 boxes qualify.</summary>
+        private static string? V2PillFamily(string? rackKey) => rackKey?.ToLowerInvariant() switch
+        {
+            "flash" => "flash",
+            "bubbles" => "bubbles",
+            _ => null,
+        };
+
+        /// <summary>The row's V2 effect when this head hosts it (WPF SuperBase.EffectForRackKey).</summary>
+        private static ConditioningControlPanel.Services.Super.SuperEffect? HostedSuperFor(string? rackKey) =>
+            ConditioningControlPanel.Services.Super.SuperBase.EffectForRackKey(rackKey) is { } fx
+            && global::ConditioningControlPanel.Avalonia.Controls.Super.SuperBox.HostedOnThisHead.Contains(fx) ? fx : null;
+
+        /// <summary>WPF WearsV2Pill: a row fronting a v2 prize family or an effect with a V2 (hosted here).</summary>
+        private static bool WearsV2Pill(string? rackKey) => V2PillFamily(rackKey) != null || HostedSuperFor(rackKey) != null;
+
+        /// <summary>
+        /// WPF RefreshV2Pills: lights or hides the v2 pill on each row. Either reason is enough: the
+        /// account owns the row's Back Room v2 prize (flash and bubbles, <see cref="Platform.PrizeOwnership"/>),
+        /// or the row's V2 effect is switched on and unlocked (<see cref="ConditioningControlPanel.Services.Super.SuperAccess.IsSelected"/>).
+        /// <para>Refreshed on attach, PrizeGrants.GrantsChanged and SuperAccess.Changed while attached.</para>
+        /// </summary>
+        internal void RefreshV2Pills()
+        {
+            bool flash, bubbles;
+            try { flash = Platform.PrizeOwnership.FlashV2Owned(); } catch { flash = false; }
+            try { bubbles = Platform.PrizeOwnership.BubbleV2Owned(); } catch { bubbles = false; }
+            foreach (var e in _entries)
+            {
+                if (e.V2Pill == null && e.TileV2Pill == null) continue;
+                var fam = V2PillFamily(e.Key);
+                bool worn = fam == "flash" ? flash : fam == "bubbles" && bubbles;
+                if (!worn && HostedSuperFor(e.Key) is { } fx)
+                {
+                    try { worn = ConditioningControlPanel.Services.Super.SuperAccess.IsSelected(fx); } catch { worn = false; }
+                }
+                if (e.V2Pill != null) e.V2Pill.IsVisible = worn;
+                if (e.TileV2Pill != null)
+                {
+                    e.TileV2Pill.IsVisible = worn;
+                    ApplyTileCaptionInset(e.TileV2Pill, e.TileLabel, worn);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The resting row: neon sign | caption | state dot.
+        /// </summary>
+        private Grid BuildRestingStrip(StudioRackEntry e)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+            e.Sign = NewSign(e);
+            e.Sign.Margin = new Thickness(0, 0, 9, 0);
+            Grid.SetColumn(e.Sign, 0);
+            grid.Children.Add(e.Sign);
+
+            // WPF StudioTabView.xaml.cs:833-838, Readable Rows reach (owner 2026-11-25): the row label
+            // look, tinted with the Studio hue. It never trims: OneLineCaption makes a long name
+            // smaller first and wraps it only when that is not enough.
+            e.Label = new DoorLabel { HueKey = StudioRackRules.SelectedBarBrushKey, Margin = new Thickness(0, 4, 0, 4) };
+            var caption = new OneLineCaption(e.Label);
+            Grid.SetColumn(caption, 1);
+            grid.Children.Add(caption);
+
+            // v6.8.0 NEW pill: remove in 6.9.
+            // Brain Drain came back from the dead in that release, so the rack row that hosts it
+            // says so for one cycle. No keyed resource - the original note's point was that this
+            // pill must not depend on a theme key that might be missing - but the three colours are
+            // MIXED FROM THE MOD ACCENT rather than hard-coded pink, because a pink pill on a
+            // purple mod's rack is the exact bug this lane is for.
+            // The extra column is added to THIS row's grid only (the grid is per-row), and the dot
+            // below takes the LAST column rather than a hard-coded 2, so a badged row keeps
+            // icon | label | pill | dot in that order.
+            if (string.Equals(e.Key, "braindrain", StringComparison.OrdinalIgnoreCase))
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                var pillBack = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0x69, 0xB4));
+                var pillRim = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4));
+                var pillText = new SolidColorBrush(Color.FromRgb(0xFF, 0x8F, 0xC7));
+                _accentTints.Add(c =>
+                {
+                    pillBack.Color = WithAlpha(c, 0x33);
+                    pillRim.Color = c;
+                    pillText.Color = Lighten(c, 0.25);
+                });
+
+                var newPill = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Background = pillBack,
+                    BorderBrush = pillRim,
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(4, 0, 4, 0),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = "NEW",
+                        FontFamily = new FontFamily("Consolas, Courier New"),
+                        FontSize = 9,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = pillText,
+                    },
+                };
+                Grid.SetColumn(newPill, 2);
+                grid.Children.Add(newPill);
+            }
+
+            // The v2 pill (WPF StudioTabView.xaml.cs:864): a column of its own on THIS row only, so
+            // the dot below still takes the last one and never draws over it. Built hidden;
+            // RefreshV2Pills lights it from ownership.
+            if (WearsV2Pill(e.Key))
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                e.V2Pill = Features.FlashFeatureControl.NewV2Badge(new Thickness(6, 0, 0, 0), compact: true);
+                e.V2Pill.IsVisible = false;
+                Grid.SetColumn(e.V2Pill, grid.ColumnDefinitions.Count - 1);
+                grid.Children.Add(e.V2Pill);
+            }
+
+            if (e.Dot != null)
+            {
+                // Its own column, always: a NEW or v2 pill has already taken the one that was last.
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                e.DotShape = new Ellipse
+                {
+                    Width = 7,
+                    Height = 7,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(6, 0, 2, 0),
+                };
+                Grid.SetColumn(e.DotShape, grid.ColumnDefinitions.Count - 1);
+                grid.Children.Add(e.DotShape);
+            }
+
+            // A resting row has no plate of its own, so winter snow would settle on the letters.
+            // It rests on the sign.
+            foreach (var part in grid.Children)
+                if (part != e.Sign) Overlays.SnowEdges.SetPlate(part, true);
+
+            return grid;
+        }
+
+        /// <summary>
+        /// The checked visual: a 56px full-bleed tile whose ground is the module's own moving scene
+        /// (owner 2026-12-24: no pictures around the buttons, an animation inside them instead).
+        ///
+        /// <para>NEGATIVE MARGIN IS DELIBERATE. RackEntryStyle's ContentPresenter is inset
+        /// 8,0,6,0; "full-bleed" means undoing that. The left inset is undone to 3 rather than 0
+        /// so the template's 3px pink RowBar still shows beside the tile instead of being painted
+        /// over by it (the ContentPresenter renders ON TOP of RowBar).</para>
+        /// </summary>
+        private Grid BuildSceneTile(StudioRackEntry e)
+        {
+            // Height is EXPLICIT, not inherited from the row. RackEntryStyle's ContentPresenter is
+            // VerticalAlignment=Center, so content is measured to its own desired size and then
+            // centred - a stretch-height tile would collapse to the height of its caption.
+            var tile = new Grid
+            {
+                Height = ActiveTileHeight,
+                Margin = new Thickness(-5, 0, -6, 0),
+                IsVisible = false,
+            };
+
+            tile.Children.Add(e.Scene = new Features.FeatureScene(e.Key, ActiveTileCornerRadius, row: true)
+            {
+                Lit = e.Dot == null,   // Visuals has no switch: it is simply lit
+            });
+
+            // The same door label as the resting strip, so a row reads the same picked or not
+            // (WPF StudioTabView.xaml.cs:988-994).
+            e.TileLabel = new DoorLabel
+            {
+                HueKey = StudioRackRules.SelectedBarBrushKey,
+                Margin = new Thickness(TileLabelLeft, 0, TileLabelInset, 0),
+            };
+            tile.Children.Add(new OneLineCaption(e.TileLabel));
+
+            // The sign stays where the resting strip has it, so picking a row never takes it away.
+            e.TileSign = NewSign(e);
+            e.TileSign.HorizontalAlignment = HorizontalAlignment.Left;
+            e.TileSign.Margin = new Thickness(TileSignLeft, 0, 0, 0);
+            tile.Children.Add(e.TileSign);
+
+            // Same pill, right-anchored just inside the dot's slot (WPF :965).
+            if (WearsV2Pill(e.Key))
+            {
+                e.TileV2Pill = Features.FlashFeatureControl.NewV2Badge(new Thickness(0, 0, TilePillInset, 0), compact: true);
+                e.TileV2Pill.HorizontalAlignment = HorizontalAlignment.Right;
+                e.TileV2Pill.IsVisible = false;
+                tile.Children.Add(e.TileV2Pill);
+            }
+
+            if (e.Dot != null)
+            {
+                e.TileDot = new Ellipse
+                {
+                    Width = 7,
+                    Height = 7,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 11, 0),
+                };
+                tile.Children.Add(e.TileDot);
+            }
+
+            return tile;
+        }
+
+        /// <summary>
+        /// Swaps a row between its resting strip and its 56px tile, and grows/shrinks the row to
+        /// match. Instant by design: the rack is a quiet surface (PLAN §2.7), so this is an
+        /// IsVisible flip and a Height write, with no clock for a motion kill-switch to reach.
+        /// <para>Height is CLEARED rather than set back to 48 so RackEntryStyle's own Height setter
+        /// takes the row again — one place owns the resting height.</para>
+        /// <para>And lights the checked tile's perimeter comet, as WPF StudioTabView.xaml.cs:1009.</para>
+        /// </summary>
+        private static void ApplyRowState(StudioRackEntry e)
+        {
+            if (e.Row == null || e.Tile == null) return;
+
+            bool on = e.Row.IsChecked == true;
+            e.Tile.IsVisible = on;
+            if (e.Strip != null) e.Strip.IsVisible = !on;
+
+            if (on) e.Row.Height = ActiveTileHeight;
+            else e.Row.ClearValue(HeightProperty);
+
+            SetTileComet(e, on);
+        }
+
+        // WPF StudioTabView.xaml.cs:1019-1024: BuildArtTile's 8px corners; a 4s lap, faster than
+        // the 9s default because this is the ONE live thing on the rack.
+        private const double ActiveTileCornerRadius = 8;
+        private const double ActiveTileLapSeconds = 4.0;
+
+        /// <summary>WPF StudioTabView.xaml.cs:1042: one comet on the checked tile, gated on
+        /// transitions here and ambient loops inside the adorner (which degrades to a static lit
+        /// outline).</summary>
+        private static void SetTileComet(StudioRackEntry e, bool on)
+        {
+            if (!on || e.Tile == null || !AmbientFxCanvas.Env.AllowTransitions)
+            {
+                PerimeterCometAdorner.Detach(e.Comet);
+                e.Comet = null;
+                return;
+            }
+            if (e.Comet != null) { e.Comet.Start(); return; }   // re-reads the motion gate (lap or static)
+            e.Comet = PerimeterCometAdorner.Attach(e.Tile, ActiveTileCornerRadius, ActiveTileLapSeconds);
+            if (e.Comet != null) return;
+            // The tile joins the visual tree (via the row's ContentPresenter) only on the tab's
+            // first layout pass, after ShowTab's OnTabShown. Retry on arrival.
+            void Arrived(object? sender, VisualTreeAttachmentEventArgs args)
+            {
+                e.Tile.AttachedToVisualTree -= Arrived;
+                SetTileComet(e, e.Row?.IsChecked == true);
+            }
+            e.Tile.AttachedToVisualTree += Arrived;   // each handler removes itself; extras no-op
+        }
+
+        /// <summary>Re-asserts every row's comet: on Loaded (the adorner layer exists from then on)
+        /// and on every door open (so a motion change made in Settings lands on the way back in).</summary>
+        private void RefreshTileComets()
+        {
+            foreach (var entry in _entries)
+                SetTileComet(entry, entry.Row?.IsChecked == true);
+        }
+
+        /// <summary>Two-stop gradient in relative coordinates. Avalonia points are ABSOLUTE unless
+        /// declared relative, which is the quiet way a ported WPF gradient ends up painting one
+        /// device pixel of colour and nothing else.</summary>
+        private static LinearGradientBrush Wash(Color from, Color to, double x0, double y0, double x1, double y1) =>
+            new()
+            {
+                StartPoint = new RelativePoint(x0, y0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(x1, y1, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(from, 0), new GradientStop(to, 1) },
+            };
+
+        // =====================================================================================
+        //  selection
+        // =====================================================================================
+
+        private StudioRackEntry? EntryFor(string? key) =>
+            key == null ? null
+                        : _entries.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        private void RackEntry_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is RadioButton rb && rb.Tag is string key)
+                SelectEntry(key, announce: true, animate: true);
+        }
+
+        // =====================================================================================
+        //  right-click quick-toggle — the dashboard's gesture, on the rack
+        // =====================================================================================
+
+        /// <summary>
+        /// Right-click on a rack row flips that module on/off without selecting it — left-click
+        /// still owns selection, exactly as left-click still owns "open" on the wall.
+        ///
+        /// <para>Selection is deliberately untouched: a quick-toggle that also yanked the detail
+        /// pane to a different module would make the gesture unusable for turning three things on
+        /// in a row, and it would fire a FeatureOpened bark for a panel nobody asked to see.</para>
+        /// </summary>
+        private void RackEntry_RightClick(object? sender, PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Right) return;
+            if (sender is not RadioButton rb || rb.Tag is not string key) return;
+            var entry = EntryFor(key);
+            if (entry?.Toggle == null) return;   // Visuals: no single on/off, so no gesture
+
+            e.Handled = true;
+            var before = SafeDotState(entry);
+            try { entry.Toggle(); }
+            catch (Exception ex) { Log.Warning(ex, "[Studio] rack quick-toggle failed for {Key}", key); }
+
+            // One beat late, at Normal priority: a refusal can undo the write (the haptics premium
+            // gate flips IsChecked back) or never make it at all (the session-lock refusal writes
+            // nothing). Reading AFTER lets the row react to what actually happened rather than to
+            // what was asked for.
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    RefreshDots();
+                    var after = SafeDotState(entry);
+                    if (after != before) PingDot(entry.DotShape);
+                    if (after != before)
+                        Log.Information("[Studio] rack right-click toggled {Key}: {Before} -> {After}",
+                            key, before, after);
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "[Studio] rack toggle repaint failed for {Key}", key);
+                }
+            }, DispatcherPriority.Normal);
+        }
+
+        private static bool? SafeDotState(StudioRackEntry entry)
+        {
+            if (entry.Dot == null) return null;
+            try { return entry.Dot(); }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[Studio] rack state read failed for {Key}", entry.Key);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The rack keys <c>MainWindow.ToggleWallFeature</c> handles. Its cases were written
+        /// against THESE keys ("Keys are the Studio rack's", MainWindow.Presets.cs), so the wall
+        /// tile and the rack row flip one flag through one method: there is no second state store
+        /// and no second set of service start/stop calls to fall out of step.
+        /// </summary>
+        private static readonly HashSet<string> WallToggleKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "flash", "video", "subliminal", "spiral", "pinkfilter", "bubbles",
+            "bubblecount", "lockcard", "bouncingtext", "mindwipe", "braindrain",
+        };
+
+        /// <summary>
+        /// WPF StudioTabView.xaml.cs:1231: the eleven wall modules go through the shell's
+        /// <c>ToggleWallFeature</c> (session-lock refusal, Save, <c>CoreEngine.ApplyLive</c>).
+        /// Haptics, Scheduler and Ramp carry their own toggle (the panel's master box).
+        /// </summary>
+        private void QuickToggle(string key) =>
+            (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.ToggleWallFeature(key);
+
+        /// <summary>
+        /// Shows exactly one module. Idempotent, and safe to call for the already-selected key —
+        /// re-selecting deliberately re-announces, because opening a feature popup twice used to
+        /// fire its bark twice too. <paramref name="animate"/> crossfades the incoming panel over
+        /// 120ms, as WPF StudioTabView.xaml.cs:1313 (see StudioTabView.Fx.cs).
+        /// </summary>
+        internal event Action? DiscoveryRackChanged;
+        private void SelectEntry(string? key, bool announce, bool animate)
+        {
+            var target = EntryFor(key);
+            if (target == null) return;   // quiet no-op on an unknown key, by contract
+
+            if (_selected != target.Key) DiscoveryRackChanged?.Invoke();
+            _selected = target.Key;
+
+            foreach (var e in _entries)
+            {
+                bool on = ReferenceEquals(e, target);
+                if (e.Row != null) e.Row.IsChecked = on;
+                if (e.Host == null) continue;
+                e.Host.IsVisible = on;
+            }
+
+            RefreshDetailHeader();
+
+            if (animate && target.Host != null) FadeInDetail(target.Host);
+
+            RefreshDots();
+
+            if (announce) Announce(target);
+        }
+
+        /// <summary>
+        /// Repaints the detail pane's header for the current selection. Split out of
+        /// <see cref="SelectEntry"/> so a mod switch can repaint it too: the title is mod-renamable
+        /// and would otherwise keep the previous mod's feature name. Deliberately does not
+        /// re-announce.
+        ///
+        /// <para><b>This collapses the header every time</b>, because every entry sets
+        /// <see cref="StudioRackEntry.OwnHeader"/> — each feature page draws its own in-page hero.
+        /// The branch is left intact rather than hard-collapsed: it is the same one Haptics has
+        /// always taken, it still reads as what it means, and it is what brings the shared bar back
+        /// for any page that loses its hero. The icon and title are still written so that bar is
+        /// correct the moment it is shown again.</para>
+        /// </summary>
+        private void RefreshDetailHeader()
+        {
+            var target = EntryFor(_selected);
+            if (target == null) return;
+
+            if (DetailHeader != null)
+            {
+                DetailHeader.IsVisible = !target.OwnHeader;
+                // The header echoes the row's tier livery, so the detail pane says "this is the
+                // paid one" in the same metal the rack does. #2A2A46 = the header's own XAML
+                // literal, restored verbatim for free modules.
+                DetailHeader.BorderBrush = target.Tier > 0
+                    ? TierLiveryBrush(target.Tier)
+                    : new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x46));
+            }
+            TxtDetailIcon?.Apply(target.Icon);
+            if (TxtDetailTitle != null) TxtDetailTitle.Text = LabelFor(target);
+        }
+
+        /// <summary>
+        /// The tier livery for a paid module's chrome: gold = Tier 1, diamond = Tier 2, from the
+        /// shared theme (Theme/Brushes.xaml) with a flat literal fallback in the established tier
+        /// tones, because a missing brush must degrade to a duller rim, never to a throw inside row
+        /// construction.
+        /// </summary>
+        private IBrush TierLiveryBrush(int tier)
+        {
+            var key = tier >= 2 ? "Tier2DiamondBorderBrush" : "Tier1GoldBorderBrush";
+            return Res(key) as IBrush
+                   ?? new SolidColorBrush(tier >= 2
+                       ? Color.FromRgb(0x8F, 0xD4, 0xEF)
+                       : Color.FromRgb(0xF0, 0xC2, 0x4B));
+        }
+
+        /// <summary>Keyed lookup that tolerates being called before this control is attached, which
+        /// the constructor's rack build is.</summary>
+        private object? Res(string key) => this.TryFindResource(key, out var v) ? v : null;
+
+        /// <summary>
+        /// The FeatureOpened bark, on exactly the keys the FeaturePopupWindow path used. Losing
+        /// this silently kills 14 voiced rules per built-in mod, which is why it lives on the one
+        /// path every reveal goes through instead of on the click handler.
+        /// <para>The KEYS are the load-bearing half — deriving them from a type name is what
+        /// would fire into silence for Scheduler and Ramp. <see cref="CoreBark"/> swallows, so
+        /// there is no try/catch here; WPF's wraps the same single call.</para>
+        /// </summary>
+        private static void Announce(StudioRackEntry entry)
+        {
+            if (string.IsNullOrEmpty(entry.BarkFeature)) return;
+            CoreBark.NotifyFeatureOpened(entry.BarkFeature);
+        }
+
+        // =====================================================================================
+        //  labels + state dots
+        // =====================================================================================
+
+        /// <summary>
+        /// Row captions go through <c>MainWindow.ModAwareLabel</c> exactly like the mosaic tiles
+        /// and the popup titles, so a mod that renames "Flash Images" renames the rack row too. The
+        /// shared section keys all carry a leading emoji and the rows draw their own icon, so the
+        /// glyph is stripped — same rule as the dashboard cards.
+        /// </summary>
+        private void RefreshRackLabels()
+        {
+            foreach (var e in _entries)
+            {
+                var text = LabelFor(e);
+                // Both states carry their own caption, so both get repainted. Missing the tile one
+                // would leave the ACTIVE row - the only one anybody is reading - frozen in the
+                // previous language or the previous mod's feature name.
+                if (e.Label != null) e.Label.Text = text;
+                if (e.TileLabel != null) e.TileLabel.Text = text;
+            }
+        }
+
+        /// <summary>
+        /// WPF's <c>MainWindow.ModAwareLabel(english, locKey)</c>, inlined: a <c>.ccpmod</c> that
+        /// renames a feature renames the rack row too, and with no override the localized string
+        /// wins. <see cref="CoreMods.MakeModAware"/> returns its argument unchanged when no mod
+        /// layer is up, which is what makes the first branch fall through.
+        /// </summary>
+        private static string LabelFor(StudioRackEntry e)
+        {
+            var modText = CoreMods.MakeModAware(e.English);
+            if (!string.IsNullOrEmpty(modText) && !string.Equals(modText, e.English, StringComparison.Ordinal))
+                return StripLeadingGlyph(modText);
+
+            var text = Loc.Get(e.LocKey);
+            // LocalizationManager returns the key itself when it has no string for it; showing a
+            // raw snake_case key on the rack is a failed render, so fall back to the English column.
+            if (string.IsNullOrEmpty(text) || string.Equals(text, e.LocKey, StringComparison.Ordinal))
+                text = e.English;
+            return StripLeadingGlyph(text);
+        }
+
+        /// <summary>
+        /// Local twin of <c>MainWindow.StripLeadingGlyph</c> (private over there, and a UserControl
+        /// cannot reach it). Keep the two in step if either changes.
+        /// </summary>
+        private static string StripLeadingGlyph(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            var i = 0;
+            while (i < text.Length && !char.IsLetterOrDigit(text, i))
+                i += char.IsSurrogatePair(text, i) ? 2 : 1;
+            return i > 0 && i < text.Length ? text.Substring(i) : text;
+        }
+
+        /// <summary>
+        /// The lit dot's halo colour, re-mixed from the mod accent by <see cref="RetintChrome"/>.
+        /// A fixed pink here is exactly the shape that goes on glowing pink forever under a purple
+        /// mod.
+        /// <para>Deviation from WPF: the effect is built per lit dot instead of hoisted to one
+        /// shared <c>DropShadowEffect</c>. Avalonia effects are attached to a visual, and a handful
+        /// of 7px shadows on a repaint is not a cost worth sharing an instance over.</para>
+        /// </summary>
+        private Color _dotGlowColor = Color.FromRgb(0xFF, 0x69, 0xB4);
+
+        private void RefreshDots()
+        {
+            var on = Res("PinkBrush") as IBrush ?? Brushes.HotPink;
+            var off = Res("TextDimBrush") as IBrush ?? Brushes.DimGray;
+
+            foreach (var e in _entries)
+            {
+                if (e.Dot == null) continue;
+                bool? state;
+                try { state = e.Dot(); } catch { state = null; }
+
+                // Unknown state reads as off rather than vanishing: the row's geometry must not
+                // jump around because a settings object happened to be null for a tick.
+                bool lit = StudioRackRules.IsOn(state);
+                var tip = Loc.Get(lit ? "st4_studio_dot_on" : "st4_studio_dot_off");
+
+                // Both states own a dot; the checked row is showing the tile's one.
+                Paint(e.DotShape);
+                Paint(e.TileDot);
+
+                // Off rows step back, on rows stay at full strength. Selection never touches
+                // this: the row surface says "selected", the label and dot say "on".
+                var strength = StudioRackRules.LabelOpacity(state);
+                if (e.Label != null) e.Label.Opacity = strength;
+                if (e.TileLabel != null) e.TileLabel.Opacity = strength;
+                if (e.Sign != null) e.Sign.Lit = lit;
+                if (e.TileSign != null) e.TileSign.Lit = lit;
+                if (e.Scene != null) e.Scene.Lit = lit;
+
+                // Same sentence on the whole row for the rows the right-click gesture can flip: the
+                // dot is 7px of hover target, and after a quick-toggle the row the cursor is
+                // already sitting on should be able to answer "did that take?" itself. Existing
+                // keys only - no new string enters the nine language files for this.
+                if (e.Row != null && e.Toggle != null)
+                    ToolTip.SetTip(e.Row, tip);
+
+                void Paint(Ellipse? dot)
+                {
+                    if (dot == null) return;
+                    // On = filled, off = a hollow ring in the same 7px box: the SHAPE carries
+                    // the state, so it survives a mod accent that sits close to the dim grey.
+                    bool filled = StudioRackRules.DotIsFilled(state);
+                    dot.Fill = filled ? on : Brushes.Transparent;
+                    dot.Stroke = filled ? null : off;
+                    dot.StrokeThickness = filled ? 0 : StudioRackRules.OffRingThickness;
+                    dot.Opacity = 1.0;
+                    dot.Effect = lit
+                        ? new DropShadowEffect
+                        {
+                            Color = _dotGlowColor,
+                            BlurRadius = 7,
+                            OffsetX = 0,
+                            OffsetY = 0,
+                            Opacity = 0.85,
+                        }
+                        : null;
+                    ToolTip.SetTip(dot, tip);
+                }
+            }
+
+            RefreshGroupCounts();
+        }
+
+        /// <summary>Repaints every group header's "5 of 7 on". Called from RefreshDots only, so
+        /// the number can never disagree with the dots under it.</summary>
+        private void RefreshGroupCounts()
+        {
+            var format = Loc.Get(StudioRackRules.GroupCountKey);
+            foreach (var (count, rows) in _groupCounts)
+            {
+                var (on, total) = StudioRackRules.Count(rows.Select(r =>
+                {
+                    if (r.Dot == null) return (false, (bool?)null);
+                    try { return (true, r.Dot()); } catch { return (true, (bool?)null); }
+                }));
+                var text = StudioRackRules.CountText(format, on, total);
+                count.Text = text ?? string.Empty;
+                count.IsVisible = text != null;
+            }
+        }
+
+        private void OnLoaded(object? sender, RoutedEventArgs e)
+        {
+            RefreshV2Pills();
+            // Per-module wiring from the module partials (StudioTabView.Haptics.cs), as WPF.
+            HookHapticsModule();
+            RefreshRackLabels();
+            if (IsEffectivelyVisible) EnsureRackArt();
+            RefreshDots();
+            RefreshTileComets();   // only now does an adorner layer exist for the ctor-built rows
+        }
+
+        // =====================================================================================
+        //  live state — the settings listener and the mod hook
+        // =====================================================================================
+
+        /// <summary>The AppSettings properties whose changes move a rack dot. Filtered rather than
+        /// repainting on every PropertyChanged, because the session engine rewrites the ramped
+        /// dials about once a second.</summary>
+        private static readonly HashSet<string> DotProperties = new(StringComparer.Ordinal)
+        {
+            nameof(AppSettings.FlashEnabled),
+            nameof(AppSettings.MandatoryVideosEnabled),
+            nameof(AppSettings.SubliminalEnabled),
+            nameof(AppSettings.SpiralEnabled),
+            nameof(AppSettings.PinkFilterEnabled),
+            nameof(AppSettings.CollageWallpaperEnabled),
+            nameof(AppSettings.BubblesEnabled),
+            nameof(AppSettings.BubbleCountEnabled),
+            nameof(AppSettings.LockCardEnabled),
+            nameof(AppSettings.BouncingTextEnabled),
+            nameof(AppSettings.MindWipeEnabled),
+            nameof(AppSettings.BrainDrainEnabled),
+            nameof(AppSettings.SchedulerEnabled),
+            nameof(AppSettings.IntensityRampEnabled),
+        };
+
+        /// <summary>The instance the dot listener is currently on. Tracked rather than re-read
+        /// from <see cref="CoreSettings.Current"/>, which after a restore is already a DIFFERENT
+        /// object - detaching from that one leaves the old subscription live and the new one
+        /// absent.</summary>
+        private AppSettings? _hookedSettings;
+        private bool _modHooked;
+        private int _modRepaintQueued;
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.GrantsChanged += OnPrizeGrantsChanged;
+            ConditioningControlPanel.Services.Super.SuperAccess.Changed += OnSuperChanged;
+            RefreshV2Pills();
+
+            // A cloud restore or a factory Reset SWAPS the settings instance out from under a rack
+            // that lives for the whole session; without this the rack shows - and writes back to -
+            // the discarded one for the rest of it.
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnSettingsCurrentReplaced;
+            BindDotListener();
+
+            if (!_modHooked)
+            {
+                CoreMods.ModChanged += OnModChanged;
+                LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+                _modHooked = true;
+            }
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnSettingsCurrentReplaced;
+            UnbindDotListener();
+
+            if (_modHooked)
+            {
+                CoreMods.ModChanged -= OnModChanged;
+                LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+                _modHooked = false;
+            }
+
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.GrantsChanged -= OnPrizeGrantsChanged;
+            ConditioningControlPanel.Services.Super.SuperAccess.Changed -= OnSuperChanged;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        // WPF StudioTabView.xaml.cs:1526 refreshes both pills on ownership changes.
+        private void OnPrizeGrantsChanged() => Dispatcher.UIThread.Post(RefreshV2Pills);
+        private void OnSuperChanged(ConditioningControlPanel.Services.Super.SuperEffect _) => OnPrizeGrantsChanged();
+
+        private void BindDotListener()
+        {
+            UnbindDotListener();
+            _hookedSettings = CoreSettings.Current;
+            _hookedSettings.PropertyChanged += OnSettingsPropertyChanged;
+        }
+
+        private void UnbindDotListener()
+        {
+            if (_hookedSettings != null) _hookedSettings.PropertyChanged -= OnSettingsPropertyChanged;
+            _hookedSettings = null;
+        }
+
+        /// <summary>Re-point the listener at the live instance and repaint. Posted rather than run
+        /// inline: CurrentReplaced can be raised off the UI thread by the restore that swapped
+        /// it.</summary>
+        private void OnSettingsCurrentReplaced() => Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                BindDotListener();
+                PanelBubbleCount.RebindToCurrentSettings();
+                PanelLockCard.RebindToCurrentSettings();
+                PanelMindWipe.RebindToCurrentSettings();
+                PanelSubliminal.RebindToCurrentSettings();
+                PanelRamp.Inner.RebindToCurrentSettings();
+                RefreshDots();
+            }
+            catch { /* a rebind must never take the rack down */ }
+        });
+
+        private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == null || !DotProperties.Contains(e.PropertyName)) return;
+            // Marshalled because the writer may be the session engine's timer thread.
+            Dispatcher.UIThread.Post(RefreshDots, DispatcherPriority.Normal);
+        }
+
+        /// <summary>WPF MainWindow.UiUpdates.cs:253, :286-294 (ccp-bugs#1100): queue one coalesced
+        /// Background repaint so RefreshDots always reads PinkBrush after RefreshThemeAwareElements,
+        /// and ride LanguageChanged for the rack's mod-aware captions, tooltips and group counts.</summary>
+        private void OnModChanged(object? sender, ModPackage mod) => QueueModAwareRepaint();
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => QueueModAwareRepaint();
+
+        private void QueueModAwareRepaint()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _modRepaintQueued, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                System.Threading.Interlocked.Exchange(ref _modRepaintQueued, 0);
+                if (VisualRoot == null) return;
+                RepaintModAwareChrome();
+            }, DispatcherPriority.Background);
+        }
+    }
+}

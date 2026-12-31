@@ -96,9 +96,10 @@ public class GlassroadHostTests
     public void TheRaceDoor_OpensGlassroad_PrimeLocked_NeverThe2dRace()
     {
         var catalogue = Read("Services", "Launcher", "LauncherCatalogue.cs");
-        int race = catalogue.IndexOf("G(\"race\"", StringComparison.Ordinal);
+        // The stack keeps main's G(...) entries as a host dictionary: ["race"] = (revealed, locked, launch, active, ...).
+        int race = catalogue.IndexOf("[\"race\"] = (", StringComparison.Ordinal);
         Assert.True(race >= 0);
-        var entry = catalogue.Substring(race, catalogue.IndexOf(");", race, StringComparison.Ordinal) - race);
+        var entry = catalogue.Substring(race, catalogue.IndexOf("null),", race, StringComparison.Ordinal) - race);
         Assert.Contains("GlassroadHostService.Launch()", entry);
         Assert.Contains("GlassroadHostService.IsActive", entry);
         Assert.Contains("!Glassroad.GlassroadHostService.PrimeAllowed", entry);   // padlock below Prime
@@ -393,7 +394,7 @@ public class GlassroadHostTests
     [Fact]
     public void ThePage_SendsTheClaimFields_AndTheHostClaims()
     {
-        var boot = Read("Resources", "web", "glassroad", "boot.js");
+        var boot = File.ReadAllText(Path.Combine(RepoRoot(), "Assets", "web", "glassroad", "boot.js"));   // the web tree lives in Assets/web
         var send = boot.IndexOf("bridge.send({ type: 'race-result'", StringComparison.Ordinal);
         Assert.True(send > 0);
         var frame = boot.Substring(send, 700);

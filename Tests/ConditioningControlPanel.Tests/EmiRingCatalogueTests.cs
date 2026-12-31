@@ -34,7 +34,7 @@ public class EmiRingCatalogueTests
     }
 
     private static string LangDir() =>
-        Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages");
+        SourceRoots.LanguagesDirectory;
 
     private static Dictionary<string, string> English()
     {
@@ -49,7 +49,7 @@ public class EmiRingCatalogueTests
 
     private static IReadOnlyDictionary<string, string> Map(string field)
     {
-        var f = typeof(EmiTargets).GetField(field, BindingFlags.NonPublic | BindingFlags.Static);
+        var f = typeof(EmiDoors).GetField(field, BindingFlags.NonPublic | BindingFlags.Static);
         Assert.NotNull(f);
         return (IReadOnlyDictionary<string, string>)f!.GetValue(null)!;
     }
@@ -83,7 +83,9 @@ public class EmiRingCatalogueTests
         // and Companion shipped with no art at all (owner report 2026-09-15), so every target must
         // name a file that exists AND that the csproj actually packages: a PNG on disk that is not a
         // Resource (or web Content) is a pack URI to nothing.
-        var res = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources");
+        // The bytes live in the shared /Assets root; the csproj links them back under Resources\,
+        // which is the logical path PackagedGlobs reports and the one the pack URI uses.
+        var res = Path.Combine(RepoRoot(), "Assets");
         var packaged = PackagedGlobs();
         foreach (var t in EmiTargets.All)
         {
@@ -118,6 +120,11 @@ public class EmiRingCatalogueTests
             {
                 var g = raw.Trim();
                 if (g.Length == 0 || g.Contains("$(")) continue;
+                // This head links the shared /Assets root back under Resources\ (Include
+                // "..\Assets\x" Link "Resources\x"), so normalise to the logical path the
+                // pack:// URI - and every ThumbPath below - actually uses.
+                if (g.StartsWith(@"..\Assets\", StringComparison.OrdinalIgnoreCase))
+                    g = @"Resources\" + g.Substring(@"..\Assets\".Length);
                 var rx = System.Text.RegularExpressions.Regex.Escape(g)
                     .Replace(@"\*\*\\", @"(.*\\)?")
                     .Replace(@"\*", @"[^\\]*");
@@ -222,17 +229,16 @@ public class EmiRingCatalogueTests
     {
         // Source tripwire: these launchers are the only way in for their features, so the counter
         // line inside each of them is the whole of "an open is an open, wherever it came from".
-        var root = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services");
         var expected = new (string File, string Id)[]
         {
-            (Path.Combine(root, "Arcademy", "ArcademyHostService.cs"), "arcademy"),
-            (Path.Combine(root, "Chaos", "DtrhHostService.cs"), "dtrh"),
-            (Path.Combine(root, "Chaos", "LoomHostService.cs"), "loom"),
-            (Path.Combine(root, "Fyp", "FypHostService.cs"), "fyp"),
-            (Path.Combine(root, "Quiz", "IntakeHostService.cs"), "intake"),
-            (Path.Combine(root, "GoonGame", "GoonHostService.cs"), "goon"),
-            (Path.Combine(root, "JustDrop", "JustDropHostService.cs"), "justdrop"),
-            (Path.Combine(root, "BackRoom", "BackRoomHostService.cs"), "backroom"),
+            (SourceRoots.FindProductFile("Services", "Arcademy", "ArcademyHostService.cs"), "arcademy"),
+            (SourceRoots.FindProductFile("Services", "Chaos", "DtrhHostService.cs"), "dtrh"),
+            (SourceRoots.FindProductFile("Services", "Chaos", "LoomHostService.cs"), "loom"),
+            (SourceRoots.FindProductFile("Services", "Fyp", "FypHostService.cs"), "fyp"),
+            (SourceRoots.FindProductFile("Services", "Quiz", "IntakeHostService.cs"), "intake"),
+            (SourceRoots.FindProductFile("Services", "GoonGame", "GoonHostService.cs"), "goon"),
+            (SourceRoots.FindProductFile("Services", "JustDrop", "JustDropHostService.cs"), "justdrop"),
+            (SourceRoots.FindProductFile("Services", "BackRoom", "BackRoomHostService.cs"), "backroom"),
         };
 
         foreach (var (file, id) in expected)
@@ -245,8 +251,9 @@ public class EmiRingCatalogueTests
     [Fact]
     public void The_two_navigation_chokepoints_still_call_the_counter()
     {
-        var mw = Path.Combine(RepoRoot(), "ConditioningControlPanel", "MainWindow");
-        Assert.Contains("EmiTargets.NoteTabOpened(", File.ReadAllText(Path.Combine(mw, "MainWindow.TabNavigation.cs")));
-        Assert.Contains("EmiTargets.NoteRackOpened(", File.ReadAllText(Path.Combine(mw, "MainWindow.Presets.cs")));
+        Assert.Contains("EmiTargets.NoteTabOpened(",
+                        SourceRoots.ReadProductFile("MainWindow", "MainWindow.TabNavigation.cs"));
+        Assert.Contains("EmiTargets.NoteRackOpened(",
+                        SourceRoots.ReadProductFile("MainWindow", "MainWindow.Presets.cs"));
     }
 }

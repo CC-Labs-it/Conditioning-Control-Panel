@@ -251,6 +251,7 @@ namespace CCP.Core.Tests.Vr
         {
             var lan = new[] { IPAddress.Parse("192.168.1.204"), IPAddress.Parse("10.0.0.7") };
             using var cert = VrBridgeCert.Load(VrBridgeCert.Create(lan));
+            Assert.Equal("CN=Local Media Bridge", cert.Subject);
             Assert.True(cert.HasPrivateKey);
             Assert.True(VrBridgeCert.Covers(cert, lan[0]));
             Assert.True(VrBridgeCert.Covers(cert, lan[1]));

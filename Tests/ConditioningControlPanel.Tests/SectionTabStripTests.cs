@@ -23,7 +23,7 @@ namespace ConditioningControlPanel.Tests;
 /// round-trips, and ShowTab's door (registry, redirects, built-in keys) agrees with its switch.
 /// Set NAV_STRIP_SHOTS to a folder to also save offscreen renders of every section's strip.
 /// </summary>
-[Collection(SectionTabStripCollection.Name)]
+[Collection(CompanionWpfRenderCollection.Name)]
 public class SectionTabStripTests
 {
     private static string RepoRoot()
@@ -150,7 +150,7 @@ public class SectionTabStripTests
             Assert.Equal("leaderboard", strip.ActivePillKey);
 
             strip.Show(NavSections.Play, "gradedintake");
-            Assert.Equal("playsessions", strip.ActivePillKey);
+            Assert.Equal("playeyes", strip.ActivePillKey);   // no Sessions pill since 7.5.4
             Assert.Equal(NavSections.Play, strip.Section);
         });
     }
@@ -158,11 +158,11 @@ public class SectionTabStripTests
     [Theory]
     [InlineData("lab", "playeyes")]        // declutter wave 2: the Games pill left, "lab" lands on Eyes
     [InlineData("playeyes", "playeyes")]
-    [InlineData("gradedintake", "playsessions")]
-    [InlineData("lockdown", "playsessions")]
+    [InlineData("gradedintake", "playeyes")]
+    [InlineData("lockdown", "playeyes")]
     [InlineData("blinktrainer", "playeyes")]
-    [InlineData("haptics", "haptics")]
-    [InlineData("ramp", "ramp")]
+    [InlineData("haptics", "studio")]      // rows of the Effects Rack, no pill (2026-12-24)
+    [InlineData("ramp", "studio")]
     [InlineData("spiral", null)]
     [InlineData("settings", null)]
     [InlineData("premium", null)]          // polish 12 round 2: a hidden Home page, no pill

@@ -18,6 +18,7 @@ namespace ConditioningControlPanel.Tests;
 /// way the z-order puts them. Set CCP_LIGHTSDOWN_SHOT to a folder to also save each frame as a PNG
 /// for a look by eye.
 /// </summary>
+[Collection(CompanionWpfRenderCollection.Name)]
 public class LightsDownRenderTests
 {
     private const int W = 1920, H = 1080;

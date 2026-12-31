@@ -135,38 +135,9 @@ namespace ConditioningControlPanel
         private Storyboard? _lockdownPulseStoryboard;
         private bool _skillTreeAnimationsActive = false;
 
-        private static readonly Dictionary<string, string> CommandLabels = new()
-        {
-            ["show_pink_filter"] = "cmd_pink_filter_enabled",
-            ["stop_pink_filter"] = "cmd_pink_filter_disabled",
-            ["show_spiral"] = "cmd_spiral_enabled",
-            ["stop_spiral"] = "cmd_spiral_disabled",
-            ["start_bubbles"] = "cmd_bubbles_started",
-            ["stop_bubbles"] = "cmd_bubbles_stopped",
-            ["trigger_video"] = "cmd_video_triggered",
-            ["trigger_haptic"] = "cmd_haptic_triggered",
-            ["trigger_bubble_count"] = "cmd_bubble_count_triggered",
-            ["start_autonomy"] = "cmd_autonomy_enabled",
-            ["stop_autonomy"] = "cmd_autonomy_disabled",
-            ["start_session"] = "cmd_session_started",
-            ["pause_session"] = "cmd_session_paused",
-            ["resume_session"] = "cmd_session_resumed",
-            ["stop_session"] = "cmd_session_stopped",
-            ["enable_strict_lock"] = "cmd_strict_lock_enabled",
-            ["disable_strict_lock"] = "cmd_strict_lock_disabled",
-            ["disable_panic"] = "cmd_panic_key_disabled",
-            ["enable_panic"] = "cmd_panic_key_enabled",
-            ["trigger_panic"] = "cmd_all_effects_stopped",
-        };
-
-        private static readonly HashSet<string> SuppressedCommands = new()
-        {
-            "trigger_flash", "trigger_subliminal",
-            "set_pink_opacity", "set_spiral_opacity",
-            "duck_audio", "unduck_audio",
-            // v2: hold-to-buzz sends one every second while held
-            "haptic_level", "haptic_stop",
-        };
+        // Core RemoteCommands owns the labels and the quiet set; every head shows the same log.
+        private static Dictionary<string, string> CommandLabels => RemoteCommands.LabelKeys;
+        private static HashSet<string> SuppressedCommands => RemoteCommands.Quiet;
 
         /// <summary>
         /// Fires when the engine is stopped (for avatar reactions)
@@ -190,10 +161,7 @@ namespace ConditioningControlPanel
         private bool _avatarWasAttachedBeforeBrowserFullscreen = false;
 
         // Auto-pause state when minimized with attached avatar
-        private bool _autonomyWasPausedOnMinimize = false;
-        private bool _avatarWasMutedOnMinimize = false;
-        private bool _wasAutonomyRunningBeforeMinimize = false;
-        private bool _wasAvatarUnmutedBeforeMinimize = false;
+        private readonly Services.WindowMinimizeRecovery _windowMinimizeRecovery = new();
 
         // Achievement tracking
         private Dictionary<string, Image> _achievementImages = new();
@@ -258,6 +226,16 @@ namespace ConditioningControlPanel
             {
                 if (Services.Launcher.LauncherDoorRules.TryParse(key, out var door))
                     Services.Launcher.LauncherHost.ShowDoor(door);
+            };
+            // The seam is Core's on the port: this head says when Lockdown runs (the door stays
+            // shut then, rule 6) and what the fallback is: the title-bar "Back to CC Labs" button,
+            // same handler, and a disabled button stays a no-op.
+            Services.UI.PanelDoorLink.IsLockedDown = () => App.Lockdown?.IsActive == true;
+            Services.UI.PanelDoorLink.Fallback = () =>
+            {
+                var button = App.MainWindowRef?.BtnBackToLauncher;
+                if (button == null || !button.IsEnabled) return;
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
             };
             Services.Diagnostics.FxBisect.Watch(this);
             // Winter dressing (handoff-1201/WINTER-BRIEF.md lane 1): idle outside the season.
@@ -561,19 +539,19 @@ namespace ConditioningControlPanel
 
             // v6.0: fresh installs land on CCP Default (neutral baseline).
             // Content packs (docs/CONTENT_PACKS_PLAN.md §4 + §5): the mod media no longer ships in the
-            // installer, so the picker is back — for BOTH populations. First launch gets it as step 2
-            // of the wizard below, before the tour; every ALREADY-Welcomed install gets the standalone
-            // ModPickerDialog from the else branch, because the modular installer's [InstallDelete]
-            // sweep just took their bundled mod audio away and they would otherwise never be offered
-            // it back. The one-shot guards (ModPickerShown / ModPickerOfflineOffers / IsFullInstall /
-            // null service) are the SAME rules on both paths - the wizard's mod step reuses
-            // ModPickerDialog's own guard predicates rather than restating them - so each population
-            // is offered exactly once and nobody who should not see it does.
+            // installer, so first launch offers mods as step 2 of the wizard below, before the tour.
+            // Already-Welcomed installs no longer get the standalone ModPickerDialog (6.11.x, see the
+            // else branch, MainWindow.xaml.cs:587-588); they pick mods in the Mod Manager instead,
+            // which the modular installer's [InstallDelete] sweep makes necessary since it removed
+            // their bundled mod audio. The wizard's mod step keeps ModPickerDialog's one-shot guards
+            // (ModPickerShown / ModPickerOfflineOffers / IsFullInstall / null service), reusing its
+            // guard predicates rather than restating them, so nobody who should not see it does.
+            // ModPickerDialog.ShowIfNeeded itself has no caller.
 
             // Phase 8: one screen instead of the gauntlet. FirstRunWizard.ShouldRunAndClaim reads
             // (and latches) the same Welcomed flag WelcomeDialog.ShowIfNeeded did, at the same
-            // instant, so the else branch below - What's New, season recap, the upgrader's mod
-            // picker - is reached by exactly the same population as before. The wizard itself
+            // instant, so the else branch below - What's New, season recap (no mod picker since
+            // 6.11.x) - is reached by exactly the same population as before. The wizard itself
             // owns what used to be four separate modals: the age check, the welcome card, the first-run mod
             // picker (ModPickerDialog.ShowIfNeeded's one-shot + offline guards included) and the
             // "choose a content folder" MessageBox. The narrated show follows the wizard.
@@ -1148,6 +1126,8 @@ namespace ConditioningControlPanel
                 VideoDiag.Log("PANIC", "FALLBACK firing — the UI thread never drained the queued handler");
 
                 try { App.Haptics?.PanicStop(); }        catch (Exception ex) { LogPanicFallbackStep("haptics", ex); }
+                App.RemoteControl?.StopRemoteHapticsForPanic();   // the remote loop too (decisions 2026-10-08)
+                CancelPendingAi();
                 // Circe's tab: the hold the real handler would open first. Thread-safe (a lock and a
                 // marshalled repaint), and nothing may book while the UI thread is wedged either.
                 try { App.Chaster?.NoteSafetyExit(); }  catch (Exception ex) { LogPanicFallbackStep("chaster hold", ex); }
@@ -1679,6 +1659,7 @@ namespace ConditioningControlPanel
             // arm EMI's silence, the Chaster safety hold or the stop pass.
             if (TryRacePauseOnEscape()) return;
             Services.FirstShow.FirstShowService.Stop();
+            CancelPendingAi();
             // The Sparkles flight and its bells stop, the wallet snaps to its balance, nothing stays owed.
             try { Services.Prizes.SparkleFlightDirector.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
             // The weekly free Super try ends with a cut, before any hand-off below can return early.
@@ -1956,6 +1937,8 @@ namespace ConditioningControlPanel
         /// alone. See <see cref="Services.Safety.PanicPolicy.AdvancesExitLadder"/>.</param>
         private void RunPanicStopTail(bool advanceExitLadder)
         {
+            // Every panic rung that stops: the remote haptic loop never survives it (decisions 2026-10-08).
+            App.RemoteControl?.StopRemoteHapticsForPanic();
             var now = DateTime.Now;
             var timeSinceLastPress = (now - _lastPanicTime).TotalMilliseconds;
             
@@ -2178,6 +2161,7 @@ namespace ConditioningControlPanel
 
             // --- audio + hardware ---
             Step("haptics", () => App.Haptics?.PanicStop());
+            Step("remote haptics", () => App.RemoteControl?.StopRemoteHapticsForPanic());   // decisions 2026-10-08
             Step("autonomy pulses", () => App.Autonomy?.CancelActivePulses());
             Step("audio layers", () =>
             {
@@ -2859,20 +2843,12 @@ namespace ConditioningControlPanel
             // the resolver distinguishes. It does not - so order the lookups by specificity
             // instead: themed variant first (it only exists app-side), unless the active mod is
             // a third-party one, whose base-path override must win.
-            var suffix = App.Mods?.ActiveModId switch
+            foreach (var path in Services.UI.ModTileArt.Candidates(baseName, App.Mods?.ActiveModId))
             {
-                Models.BuiltInMods.BambiSleepId => "_bambi",
-                Models.BuiltInMods.SissyHypnoId => "_sissy",
-                Models.BuiltInMods.DronificationId => "_drone",
-                Models.BuiltInMods.LockedId => "_locked",
-                _ => null,
-            };
-            if (suffix != null)
-            {
-                var themed = LoadModImageDecoded($"features/{baseName}{suffix}.png", decodeWidth);
-                if (themed != null) return themed;
+                var image = LoadModImageDecoded(path, decodeWidth);
+                if (image != null) return image;
             }
-            return LoadModImageDecoded($"features/{baseName}.png", decodeWidth);
+            return null;
         }
 
         // Dashboard tile decode caps. The mosaic lives in a 1489x901 design Viewbox, so a
@@ -3139,7 +3115,7 @@ namespace ConditioningControlPanel
                 }
 
                 brush.Viewbox = ModArtFramingRegistry.ResolveViewbox(
-                    resourcePath, surfaceId, isModSupplied, aspect, framing);
+                    resourcePath, surfaceId, isModSupplied, aspect, framing).ToRect();
             }
             catch (Exception ex)
             {
@@ -3396,27 +3372,11 @@ namespace ConditioningControlPanel
                 {
                     // Drop non-video "browse" links (e.g. a stray /videos/ listing) — they're not
                     // videos, so they don't belong in the pool and won't be re-saved.
-                    if (IsListingUrl(kvp.Value)) continue;
+                    if (VideoLinkPool.IsListingUrl(kvp.Value)) continue;
                     AddVideoLinkRow(kvp.Key, kvp.Value);
                 }
 
             UpdateNoVideoLinksPlaceholder();
-        }
-
-        /// <summary>
-        /// True for a HypnoTube browse/listing page (e.g. /videos/ or the site root) rather than a
-        /// specific video. Deliberately narrow: a /video/... page — even a typo'd one missing .html —
-        /// is still a video and stays editable.
-        /// </summary>
-        private static bool IsListingUrl(string? url)
-        {
-            if (string.IsNullOrWhiteSpace(url)) return false;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-            var host = uri.Host.ToLowerInvariant();
-            if (host != "hypnotube.com" && !host.EndsWith(".hypnotube.com", StringComparison.Ordinal))
-                return false;
-            var path = uri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
-            return path == "" || path == "/videos" || path == "/video";
         }
 
         internal void BtnAddVideoLink_Click(object sender, RoutedEventArgs e)
@@ -3569,25 +3529,7 @@ namespace ConditioningControlPanel
         /// </summary>
         private void PersistVideoLinks()
         {
-            var pool = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (nameBox, urlBox) in _videoLinkRows)
-            {
-                var url = urlBox.Text?.Trim() ?? "";
-                if (string.IsNullOrWhiteSpace(url)) continue; // a row with no URL isn't a link yet
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                    continue;
-
-                var name = nameBox.Text?.Trim() ?? "";
-                if (string.IsNullOrWhiteSpace(name))
-                    name = HtUrlHelper.DeriveTitleFromUrl(url);
-
-                var unique = name;
-                int n = 2;
-                while (pool.ContainsKey(unique) && !string.Equals(pool[unique], url, StringComparison.OrdinalIgnoreCase))
-                    unique = $"{name} ({n++})";
-                pool[unique] = url;
-            }
+            var pool = VideoLinkPool.Build(_videoLinkRows.Select(r => ((string?)r.NameBox.Text, (string?)r.UrlBox.Text)));
 
             App.Mods?.SetUserVideoLinks(pool);
             App.Settings?.Save();
@@ -3608,41 +3550,19 @@ namespace ConditioningControlPanel
         /// </summary>
         private string GetModeAwareQuestImagePath(Models.QuestDefinition quest)
         {
-            // Use EffectiveImagePath which prefers cached remote images over embedded
-            var imagePath = quest.EffectiveImagePath;
-
-            if (string.IsNullOrEmpty(imagePath))
-                return imagePath;
-
-            // For embedded resources, check if mod has overrides or if mode-specific swap is needed
-            if (imagePath.StartsWith("pack://"))
+            var path = quest.EffectiveImagePath;
+            if (string.IsNullOrEmpty(path)) return path;
+            const string prefix = "pack://application:,,,/Resources/";
+            if (path.StartsWith(prefix, StringComparison.Ordinal))
             {
-                // Extract relative path from pack URI
-                var prefix = "pack://application:,,,/Resources/";
-                if (imagePath.StartsWith(prefix))
-                {
-                    var relativePath = imagePath.Substring(prefix.Length);
-                    if (Services.ModResourceResolver.HasModOverride(relativePath))
-                        return Services.ModResourceResolver.ResolveUri(relativePath);
-                }
-
-                // Legacy mode-specific swaps for built-in mods
-                if (App.Settings?.Current?.IsSissyMode == true)
-                {
-                    if (imagePath.Contains("logo.png"))
-                        return "pack://application:,,,/Resources/logo2.png";
-                    if (imagePath.Contains("bambi takeover.png"))
-                        return "pack://application:,,,/Resources/features/mandatory_videos.png";
-                }
-                // CCP Default uses the same neutral wordmark as Sissy.
-                if (App.Mods?.IsCCPDefault == true)
-                {
-                    if (imagePath.Contains("logo.png"))
-                        return "pack://application:,,,/Resources/logo2.png";
-                }
+                var relative = path.Substring(prefix.Length);
+                if (Services.ModResourceResolver.HasModOverride(relative))
+                    return Services.ModResourceResolver.ResolveUri(relative);
             }
-
-            return imagePath;
+            if (path.StartsWith("pack://", StringComparison.Ordinal) && QuestStampRules.LegacyImageOverride(path,
+                App.Settings?.Current?.IsSissyMode == true, App.Mods?.IsCCPDefault == true) is { } resource)
+                return prefix + resource;
+            return path;
         }
 
         /// <summary>

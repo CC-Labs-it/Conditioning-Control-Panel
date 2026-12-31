@@ -1138,13 +1138,7 @@ namespace ConditioningControlPanel
         /// Uses a hash fragment so the PIN never appears in server access logs or
         /// Referer headers. The web page parses the fragment and auto-connects.
         /// </summary>
-        private string BuildRemotePairingUrl(string code)
-        {
-            var pin = App.RemoteControl?.ConnectPin;
-            if (!string.IsNullOrEmpty(pin))
-                return $"https://cclabs.app/remote/#code={code}&pin={pin}";
-            return $"https://cclabs.app/remote/#code={code}";
-        }
+        private string BuildRemotePairingUrl(string code) => RemoteRelay.PairingUrl(code, App.RemoteControl?.ConnectPin);
 
         /// <summary>
         /// Renders a QR code image into RemoteControlTab.ImgRemoteQrCode for the given pairing URL.
@@ -1437,6 +1431,14 @@ namespace ConditioningControlPanel
             }
         }
 
+        /// <summary>Every panic route calls this: pending AI follow-ups (getbacktome delays and their
+        /// nested effects) never outlive a panic. Never throws.</summary>
+        internal static void CancelPendingAi()
+        {
+            try { Services.Commands.AiCommandService.CancelAll(); }
+            catch (Exception ex) { App.Logger?.Debug("AI command cancel on panic failed: {Error}", ex.Message); }
+        }
+
         /// <summary>
         /// The voice "panic" (red, safe word, stop everything): the wearer's own way out, so it stops
         /// what the panic key stops. It used to run a short list of its own: the toy kept vibrating, a
@@ -1469,6 +1471,8 @@ namespace ConditioningControlPanel
                     return false;
                 }
 
+                // Pending AI follow-ups never outlive a panic, as on the key path (after its reach check).
+                CancelPendingAi();
                 // EMI Desk (MOMENTS 4.B): the second panic entry point. Nothing else hooks it - the
                 // bark's Panic trigger is raised from the key path only - so without this a voice
                 // panic would leave her chatting.

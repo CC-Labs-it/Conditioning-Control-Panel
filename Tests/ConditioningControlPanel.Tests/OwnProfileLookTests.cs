@@ -249,7 +249,7 @@ public class OwnProfileLookTests
         Assert.Contains("LookRow Slot=\"card\"", File.ReadAllText(RepoFile("Features", "FlashFeatureControl.xaml")));
         Assert.Contains("LookRow Slot=\"word\"", File.ReadAllText(RepoFile("Features", "SubliminalFeatureControl.xaml")));
         // the page's places are the host's (sheet/shown.js)
-        var shown = File.ReadAllText(RepoFile("Resources", "web", "prizecounter", "sheet", "shown.js"));
+        var shown = File.ReadAllText(RepoFile("..", "Assets", "web", "prizecounter", "sheet", "shown.js"));
         foreach (var m in System.Text.RegularExpressions.Regex.Matches(shown, @"go: '([a-z]+)'").Select(m => m.Groups[1].Value).Distinct())
             Assert.True(ShownPlaces.IsKnown(m), m);
     }

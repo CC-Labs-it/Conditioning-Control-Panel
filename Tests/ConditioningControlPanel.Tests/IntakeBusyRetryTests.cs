@@ -42,7 +42,8 @@ public class IntakeBusyRetryTests
     [Fact]
     public void Speech_flips_not_listening_together_with_the_session_guard()
     {
-        var src = File.ReadAllText(Path.Combine(AppDir(), "Services", "Speech", "SpeechService.cs"));
+        // The session loop is Core SpeechEngine on the Linux line (the WPF SpeechService wraps it).
+        var src = SourceRoots.ReadProductFile("Services", "Speech", "SpeechEngine.cs");
         var guard = src.IndexOf("Interlocked.Exchange(ref _sessionActive, 0);", StringComparison.Ordinal);
         Assert.True(guard > 0);
         var before = src.LastIndexOf("IsListening = false;", guard, StringComparison.Ordinal);

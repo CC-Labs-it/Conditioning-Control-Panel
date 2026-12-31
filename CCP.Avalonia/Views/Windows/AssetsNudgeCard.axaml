@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.AssetsNudgeCard" FontFamily="Segoe UI"
+        Title="Getting pictures in" Width="400" SizeToContent="Height"
+        SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False" Topmost="False" CanResize="False"
+        WindowStartupLocation="Manual">
+
+    <!-- WPF Windows/AssetsNudgeCard.xaml (7.4.5): three small cards, each with a moving arrow
+         pointing at the real control (Library source bar, the Folders zone, the Start button).
+         Same glass as StartHereCard. Non-modal and never activated, so the app under it keeps
+         working; the card sits beside its target and never over it. -->
+
+    <Grid RowDefinitions="Auto,Auto,Auto">
+        <!-- Arrow above the card (points UP at a target above) -->
+        <Path x:Name="ArrowUp" Grid.Row="0" Height="26" Width="26" Stretch="Uniform" Margin="0,0,0,-4"
+              HorizontalAlignment="Left" Fill="{DynamicResource PinkBrush}" IsVisible="False"
+              Data="M 12,0 L 24,14 L 16,14 L 16,24 L 8,24 L 8,14 L 0,14 Z">
+            <Path.RenderTransform><TranslateTransform/></Path.RenderTransform>
+        </Path>
+
+        <Border x:Name="CardRoot" Grid.Row="1" CornerRadius="14" BorderThickness="1" Margin="4"
+                BorderBrush="{DynamicResource PinkBrush}" BoxShadow="0 3 18 0 #99000000">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="40%,100%">
+                    <GradientStop Color="#FF2C1450" Offset="0"/>
+                    <GradientStop Color="#FF1C1233" Offset="0.45"/>
+                    <GradientStop Color="#FF100A1E" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+
+            <StackPanel Margin="18,14,18,14">
+                <Grid>
+                    <TextBlock x:Name="TxtTitle" FontSize="16" FontWeight="ExtraBold"
+                               Foreground="{DynamicResource PinkBrush}"/>
+                    <TextBlock x:Name="TxtCount" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               FontSize="11" Foreground="#99FFFFFF"/>
+                </Grid>
+                <TextBlock x:Name="TxtBody" Margin="0,6,0,12" FontSize="13" Foreground="#E6FFFFFF"
+                           TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnSkip" Content="{loc:Str assetsnudge_skip}"
+                            Theme="{StaticResource SecondaryButton}" Padding="14,5" FontSize="12"/>
+                    <Button x:Name="BtnNext" Margin="8,0,0,0"
+                            Theme="{StaticResource PinkButton}" Padding="16,5" FontSize="12"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Arrow below the card (points DOWN at a target below) -->
+        <Path x:Name="ArrowDown" Grid.Row="2" Height="26" Width="26" Stretch="Uniform" Margin="0,-4,0,0"
+              HorizontalAlignment="Left" Fill="{DynamicResource PinkBrush}" IsVisible="False"
+              Data="M 8,0 L 16,0 L 16,10 L 24,10 L 12,24 L 0,10 L 8,10 Z">
+            <Path.RenderTransform><TranslateTransform/></Path.RenderTransform>
+        </Path>
+    </Grid>
+</Window>

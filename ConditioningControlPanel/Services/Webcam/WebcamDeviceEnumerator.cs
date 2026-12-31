@@ -125,7 +125,7 @@ namespace ConditioningControlPanel.Services
                     }
                     catch (Exception ex)
                     {
-                        App.Logger?.Debug(ex, "WebcamDeviceEnumerator: failed to read FriendlyName for device {Index}", idx);
+                        Log.Debug(ex, "WebcamDeviceEnumerator: failed to read FriendlyName for device {Index}", idx);
                     }
                     finally
                     {

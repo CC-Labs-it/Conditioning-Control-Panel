@@ -164,14 +164,13 @@ public class ModAwareDecodedArtTests
         return dir!.FullName;
     }
 
-    private static string AppFile(params string[] parts)
-        => File.ReadAllText(Path.Combine(RepoRoot(), Path.Combine("ConditioningControlPanel", Path.Combine(parts))));
+    private static string AppFile(params string[] parts) => SourceRoots.ReadProductFile(parts);
 
     [Fact]
     public void EveryDoorMedallionIsNamedAndItsArtIsOnDisk()
     {
         var xaml = AppFile("MainWindow", "MainWindow.xaml");
-        var resources = Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources");
+        var resources = Path.Combine(RepoRoot(), "Assets");
 
         foreach (var (name, path) in NavDoorArt)
         {

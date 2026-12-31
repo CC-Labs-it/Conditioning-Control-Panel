@@ -28,7 +28,7 @@ public class ChasterTabCopyTests
     }
 
     private static JObject Lang(string lang) =>
-        JObject.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Localization", "Languages", lang + ".json")));
+        JObject.Parse(File.ReadAllText(Path.Combine(SourceRoots.LanguagesDirectory, lang + ".json")));
 
     /// <summary>The line under a big row (2026-11-05): both sentences in every language, the day
     /// sentence with the mark its limit goes in.</summary>
@@ -103,7 +103,7 @@ public class ChasterTabCopyTests
     [InlineData("escape")]
     public void A_scene_totals_the_mounted_figures_never_a_written_time(string scene)
     {
-        var html = File.ReadAllText(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Resources", "web", "chaster", "trailers.html"));
+        var html = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "Assets", "web", "chaster", "trailers.html"));
         var start = html.IndexOf("V." + scene + "=async function(s){", StringComparison.Ordinal);
         Assert.True(start >= 0, $"scene {scene} is missing");
         var end = html.IndexOf("\n};", start, StringComparison.Ordinal);

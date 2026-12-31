@@ -484,7 +484,7 @@ namespace ConditioningControlPanel.Services
 
                 // Extract to temp folder first (run on background thread to not block UI)
                 var tempExtractPath = Path.Combine(_packsFolder, $".{packGuid}_extract");
-                await Task.Run(() => ZipFile.ExtractToDirectory(tempZipPath, tempExtractPath));
+                await Task.Run(() => CcpmodArchive.Extract(tempZipPath, tempExtractPath));
 
                 // Create encrypted pack structure
                 Directory.CreateDirectory(packFolder);
@@ -618,7 +618,7 @@ namespace ConditioningControlPanel.Services
             try
             {
                 status?.Invoke("Extracting...");
-                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, tempExtractPath));
+                await Task.Run(() => CcpmodArchive.Extract(zipPath, tempExtractPath));
 
                 Directory.CreateDirectory(packFolder);
                 var contentFolder = Path.Combine(packFolder, "content");
@@ -1470,28 +1470,7 @@ namespace ConditioningControlPanel.Services
         public List<ContentPack> Packs { get; set; } = new();
     }
 
-    /// <summary>
-    /// Manifest for an installed pack (stored encrypted locally).
-    /// </summary>
-    public class InstalledPackManifest
-    {
-        public string PackId { get; set; } = "";
-        public string PackGuid { get; set; } = "";
-        public string PackName { get; set; } = "";
-        public DateTime InstalledDate { get; set; }
-        public List<PackFileEntry> Files { get; set; } = new();
-    }
-
-    /// <summary>
-    /// Entry for a file in an installed pack.
-    /// </summary>
-    public class PackFileEntry
-    {
-        public string OriginalName { get; set; } = "";
-        public string ObfuscatedName { get; set; } = "";
-        public string FileType { get; set; } = ""; // "image" or "video"
-        public string Extension { get; set; } = "";
-    }
+    // InstalledPackManifest and PackFileEntry live in CCP.Core/Services/Content/PackManifestModels.cs.
 
     /// <summary>
     /// Response from POST /pack/download-url endpoint.
