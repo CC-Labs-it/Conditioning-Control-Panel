@@ -831,7 +831,8 @@
                             Height: 150.0,
                             Margin: 0,0,18,0,
                             VerticalAlignment: Top,
-                            ClipToBounds: true
+                            ClipToBounds: true,
+                            Name: PortraitFrame
                           },
                           {
                             Type: StackPanel,
@@ -851,10 +852,39 @@
                                     }
                                   },
                                   {
+                                    Type: StackPanel,
+                                    IsVisible: false,
+                                    Name: LookPanel,
+                                    Children: [
+                                      {
+                                        Type: TextBlock,
+                                        FontSize: 16.0,
+                                        FontWeight: Bold,
+                                        Foreground: {
+                                          Type: SolidColorBrush,
+                                          Color: {
+                                            A: 255,
+                                            R: 203,
+                                            G: 185,
+                                            B: 252
+                                          }
+                                        },
+                                        Margin: 0,0,0,8
+                                      },
+                                      {
+                                        Type: WrapPanel,
+                                        Orientation: Horizontal,
+                                        Name: LookCards
+                                      }
+                                    ]
+                                  },
+                                  {
                                     Type: Grid,
+                                    Name: PickRow,
                                     Children: [
                                       {
                                         Type: StackPanel,
+                                        Name: AvatarPick,
                                         Children: [
                                           {
                                             Type: RowLabel,
@@ -895,7 +925,8 @@
                                           {
                                             Type: RowLabel,
                                             Margin: 0,0,0,3,
-                                            VerticalAlignment: Center
+                                            VerticalAlignment: Center,
+                                            Name: LblPersonality
                                           },
                                           {
                                             Type: ComboBox,
@@ -1286,7 +1317,8 @@
                           }
                         ]
                       },
-                      Padding: 16
+                      Padding: 16,
+                      Name: CardFrame
                     },
                     Margin: 0,0,0,14,
                     Name: CompanionCard

@@ -81,7 +81,7 @@ public class NavStripPolishTests
     [Fact]
     public void PlayPillsFollowThePageOrder()
     {
-        Assert.Equal(new[] { "playeyes", "deeper" },   // declutter wave 2: Games left for the launcher
+        Assert.Equal(new[] { "playeyes", "deeper", "play" },   // no Sessions pill since 7.5.4; Games, last, opens the launcher
             NavStripRules.Pills(NavSections.Play).Select(t => t.Key).Take(3).ToArray());
     }
 
