@@ -49,8 +49,9 @@ public sealed class BarkEngineLaunchStateTests : IDisposable
 
     private BarkEngine Shipped(string mod, List<(string Rule, string Line)> said)
     {
-        var e = new BarkEngine(() => BarkRuleManifest.Load(Path.Combine(Root(), "Assets", "sounds", "companion_audio", "bark_rules.json"),
-            Path.Combine(Root(), "Assets", "sounds", "companion_audio", "mods", mod, "bark_rules.json")), new Random(3))
+        // is_nye reads the PC's own date and wins on 31 December and 1 January, so that greeting stays out of these tests.
+        var e = new BarkEngine(() => new BarkRuleSet(BarkRuleManifest.Load(Path.Combine(Root(), "Assets", "sounds", "companion_audio", "bark_rules.json"),
+            Path.Combine(Root(), "Assets", "sounds", "companion_audio", "mods", mod, "bark_rules.json")).AllRules.Where(r => r.Id != "egg_nye")), new Random(3))
         { Clock = _clock, Speak = _ => { } };
         e.BarkSpoken += (rule, line) => said.Add((rule.Id, line));
         e.Start();
