@@ -652,3 +652,174 @@ jobs:
           print("\n".join(bad) or "port docs OK"); sys.exit(1 if bad else 0)
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
+
+  macos:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'CC-Labs-it/Conditioning-Control-Panel' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.base_ref == 'port/macos' && startsWith(github.head_ref, 'mac/')
+    runs-on: macos-15
+    permissions:
+      contents: read
+    concurrency:
+      group: build-macos-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Verify Apple silicon and record the tested revision
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mac-results" "$RUNNER_TEMP/mac-proofs" "$RUNNER_TEMP/mac-profiles/build"
+          echo "CCP_USERDATA_DIR=$RUNNER_TEMP/mac-profiles/build" >> "$GITHUB_ENV"
+          {
+            echo "PR head $PR_HEAD"
+            echo "Checkout $(git rev-parse HEAD)"
+            sw_vers
+            uname -m
+          } | tee "$RUNNER_TEMP/mac-results/runner.txt"
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 15
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify the native .NET 10 SDK
+        id: sdk
+        run: |
+          dotnet --info | tee -a "$RUNNER_TEMP/mac-results/runner.txt"
+          [[ $(dotnet --version) == 10.* ]]
+          grep -Eq 'RID:[[:space:]]+osx-arm64$' "$RUNNER_TEMP/mac-results/runner.txt"
+      - name: Restore and build Core and Avalonia for osx-arm64
+        id: build
+        run: |
+          for project in CCP.Core/CCP.Core.csproj CCP.Avalonia/CCP.Avalonia.csproj; do
+            dotnet restore "$project" -r osx-arm64
+            dotnet build "$project" -c Release -r osx-arm64 --no-restore
+          done
+
+      # Run the optional checks before the long test suite. A failed check must
+      # stay red without suppressing independent probes or their evidence.
+      - name: Run Mac smoke harness when present
+        if: hashFiles('CCP.MacSmoke/CCP.MacSmoke.csproj') != ''
+        timeout-minutes: 10
+        run: |
+          git ls-files --error-unmatch -- CCP.MacSmoke/CCP.MacSmoke.csproj
+          test ! -L CCP.MacSmoke/CCP.MacSmoke.csproj
+          git diff --quiet HEAD -- CCP.MacSmoke/CCP.MacSmoke.csproj
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/smoke"
+          mkdir -p "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence"
+          trap 'mv "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/mac-proofs/smoke"' EXIT
+          dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/mac-evidence"
+      - name: Probe the app bundle when present
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('packaging/macos/probe-bundle.sh') != '' }}
+        timeout-minutes: 10
+        run: |
+          git ls-files --error-unmatch -- packaging/macos/probe-bundle.sh
+          test ! -L packaging/macos/probe-bundle.sh
+          git diff --quiet HEAD -- packaging/macos/probe-bundle.sh
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/bundle"
+          mkdir -p "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence"
+          trap 'mv "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/mac-proofs/bundle"' EXIT
+          bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
+      - name: Run tracked Mac probes from the repository root
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import os, signal, subprocess, sys
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          root = Path.cwd()
+          failed = []
+          for name in ("overlay", "panic", "video", "webview", "audio", "native"):
+              script = Path("tools/macos") / name / "probe.sh"
+              result = temp / "mac-results" / f"{name}.txt"
+              entry = subprocess.check_output(["git", "ls-tree", "HEAD", "--", script], text=True)
+              if not entry:
+                  print(f"{script} absent, skipping", flush=True)
+                  result.write_text("absent\n")
+                  continue
+              if (not entry.startswith(("100644 blob ", "100755 blob "))
+                      or not script.is_file() or script.resolve() != root / script
+                      or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", script]).returncode):
+                  print(f"::error::Refusing modified or non-regular path {script}")
+                  result.write_text("invalid path\n")
+                  failed.append(name)
+                  continue
+              evidence = temp / "mac-proofs" / name
+              evidence.mkdir()
+              profile = temp / "mac-profiles" / name
+              profile.mkdir()
+              env = dict(os.environ, CCP_USERDATA_DIR=str(profile))
+              print(f"Running {script}", flush=True)
+              proc = subprocess.Popen(["bash", script, evidence], env=env, start_new_session=True)
+              try:
+                  code = proc.wait(timeout=300)
+                  result.write_text(f"exit {code}\n")
+              except subprocess.TimeoutExpired:
+                  os.killpg(proc.pid, signal.SIGKILL)
+                  proc.wait()
+                  result.write_text("timeout\n")
+                  code = 124
+              if code:
+                  failed.append(name)
+          if failed:
+              sys.exit("Failed Mac probes: " + ", ".join(failed))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-arm64-evidence
+          path: ${{ runner.temp }}/mac-proofs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Run the Core and Avalonia test projects from core-linux
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: |
+          failed=0
+          test_project() {
+            local project=$1 run=$2
+            shift 2
+            mkdir -p "$RUNNER_TEMP/mac-profiles/$run"
+            CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/$run" \
+              dotnet test "Tests/$project/$project.csproj" -c Release "$@" \
+                --logger "trx;LogFileName=$run.trx" --results-directory "$RUNNER_TEMP/mac-results/$run" \
+                || failed=1
+          }
+          frame=ConditioningControlPanel.Tests.BoardTilesTests.A_frame_fits_the_budget
+          test_project CCP.Core.Tests core --filter "FullyQualifiedName!=$frame"
+          test_project CCP.Core.Tests frame --no-build --filter "FullyQualifiedName=$frame"
+          for project in CCP.Core.Settings.Tests CCP.Core.Content.Tests \
+                         CCP.Avalonia.Consent.Tests CCP.Avalonia.Language.Tests \
+                         CCP.Avalonia.CatalogueStartup.Tests CCP.Avalonia.Scheduler.Tests \
+                         CCP.Avalonia.Report.Tests CCP.Avalonia.GeneralSettings.Tests \
+                         CCP.Avalonia.Snapshot.Tests; do
+            test_project "$project" "$project"
+          done
+          test_project CCP.Avalonia.Migration.Tests in-place
+          CCP_MIGRATION_COPIED=1 test_project CCP.Avalonia.Migration.Tests copied --no-build
+          exit "$failed"
+      - name: Run all CCP.Avalonia.Tests shards and check the total
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/shards"
+          mkdir -p "$CCP_USERDATA_DIR"
+          bash .github/scripts/avalonia-tests-sharded.sh 2>&1 | tee "$RUNNER_TEMP/mac-results/avalonia-shards.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-arm64-results
+          path: ${{ runner.temp }}/mac-results/
+          retention-days: 7
