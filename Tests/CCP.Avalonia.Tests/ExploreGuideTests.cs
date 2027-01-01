@@ -197,8 +197,10 @@ public sealed class ExploreGuideTests
         StreetClock.CalmForTests=true;
         var shell = new MainShellWindow();
         var initial=CoreSettings.Current.BubblesFrequency;
+        var autoPerformance=profile.AutoPerformanceMode;
         try
         {
+            profile.AutoPerformanceMode=false;
             shell.Show();
             HeadlessFrame.Publish(shell);
             var card=shell.TabRoot("settings")!.FindControl<Border>("DiscoveryHome")!;
@@ -266,19 +268,22 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             strip=Assert.IsType<StreetStrip>(card.Child);
             Assert.Equal("Vai",strip.GoButton.Content);
-            strip.GoButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            HeadlessFrame.Publish(shell);
-            Assert.Equal("studio",shell.CurrentTab);
-            Assert.Equal("bubbles",shell.StudioRack!.SelectedRackKey);
-            var bubbles=shell.StudioRack.FindControl<Control>("PanelBubblePop")!;
-            var preview=Assert.Single(bubbles.GetVisualDescendants().OfType<EffectPreview>());
-            var scene=Assert.IsType<BubblesPreviewScene>(preview.SceneInstance);
+            Control bubbles;
+            EffectPreview preview;
+            BubblesPreviewScene scene;
             // The hint outlasts the preview's ten seconds: with none left, a bubble comes back by itself.
             var gate=EffectPreview.GateOverride;
             try
             {
                 EffectPreview.GateOverride=()=>(MotionLevel.Off,false,false,false);
-                preview.Poke(); // The driver takes the still pace now; its first ten seconds would hide the fault.
+                strip.GoButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                HeadlessFrame.Publish(shell);
+                Assert.Equal("studio",shell.CurrentTab);
+                Assert.Equal("bubbles",shell.StudioRack!.SelectedRackKey);
+                bubbles=shell.StudioRack.FindControl<Control>("PanelBubblePop")!;
+                preview=Assert.Single(bubbles.GetVisualDescendants().OfType<EffectPreview>());
+                scene=Assert.IsType<BubblesPreviewScene>(preview.SceneInstance);
+                preview.Poke();
                 scene.SettingChanged(nameof(AppSettings.BubblesSize));
                 Assert.Equal(0,scene.OnScreen);
                 for(int i=0;i<60 && scene.InView==0;i++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
@@ -450,6 +455,7 @@ public sealed class ExploreGuideTests
             profile.SandboxDiscoveryClaims=claims;
             profile.SkillPoints=before;
             CoreSettings.Current.BubblesFrequency=initial;
+            profile.AutoPerformanceMode=autoPerformance;
             StreetClock.CalmForTests=null;
             shell.Close();
             LocalizationManager.Instance.SetLanguage(oldLanguage);

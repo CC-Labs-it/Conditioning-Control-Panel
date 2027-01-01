@@ -18,7 +18,7 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class TubeFloatingTests
 {
-    private static Task Run(Action<AvatarTubeWindow> test, double? avatarScale = null) => AvaloniaTestDispatcher.RunAsync(() =>
+    private static Task Run(Action<AvatarTubeWindow> test, double? avatarScale = null, bool legacy = false) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
@@ -28,14 +28,26 @@ public sealed class TubeFloatingTests
         var settings = CoreSettings.Current;
         var previousOverrides = settings.TubeLayoutOverridesByMod;
         var overrides = settings.TubeLayoutOverridesByMod ??= new();
-        var id = CoreMods.ActiveModId;
+        var previousId = CoreMods.ActiveModIdProvider;
+        var previousPackage = CoreMods.ActiveModPackageProvider;
+        var id = legacy ? "no-emote-row-mod" : CoreMods.ActiveModId;
         var hadOverride = overrides.TryGetValue(id, out var previous);
         if (avatarScale.HasValue) overrides[id] = new ModTubeLayout { AvatarScale = avatarScale.Value };
-        var tube = new AvatarTubeWindow(null);
-        try { tube.Show(); test(tube); }
+        try
+        {
+            if (legacy)
+            {
+                CoreMods.ActiveModIdProvider = () => id;
+                CoreMods.ActiveModPackageProvider = null;
+            }
+            var tube = new AvatarTubeWindow(null);
+            try { tube.Show(); test(tube); }
+            finally { tube.Close(); }
+        }
         finally
         {
-            tube.Close();
+            CoreMods.ActiveModIdProvider = previousId;
+            CoreMods.ActiveModPackageProvider = previousPackage;
             if (hadOverride) overrides[id] = previous!;
             else overrides.Remove(id);
             settings.TubeLayoutOverridesByMod = previousOverrides;
@@ -46,6 +58,7 @@ public sealed class TubeFloatingTests
     [Fact]
     public Task LegacyAvatarBobsWithoutReplacingTheReplyBounce() => Run(tube =>
     {
+        Assert.Null(tube.RainFolder);
         var image = tube.FindControl<Image>("ImgAvatar")!;
         var bob = Assert.IsType<TranslateTransform>(Assert.IsType<TransformGroup>(image.RenderTransform).Children[1]);
         // Start at a known show boundary, as WPF ShowTube restarts the phase.
@@ -70,7 +83,7 @@ public sealed class TubeFloatingTests
         Assert.Same(bob, Assert.IsType<TransformGroup>(image.RenderTransform).Children[1]);
         Assert.NotNull(tube.FindControl<Grid>("AvatarBounceHost")!.RenderTransform);
         Assert.Equal(Math.Sin(127 * 0.05) * 4, bob.Y, 8);
-    });
+    }, legacy: true);
 
     /// <summary>WPF Windowing.cs:733-755 bobs on every renderer: the CPU path's lighter tier (a
     /// performance hold with no decisions row) no longer stills her, live or on a re-show.</summary>

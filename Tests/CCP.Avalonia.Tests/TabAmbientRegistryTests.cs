@@ -28,11 +28,11 @@ public sealed class TabAmbientRegistryTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var settings = CoreSettings.Current;
-        var old = (settings.MotionLevel, settings.PerformanceMode);
+        var old = (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode);
         MainShellWindow? shell = null;
         try
         {
-            (settings.MotionLevel, settings.PerformanceMode) = (MotionLevel.Full, false);
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = (MotionLevel.Full, false, false);
             shell = new MainShellWindow { Width = 1400, Height = 900 };
             shell.Show(); shell.Activate(); Settle();
             var registry = (Dictionary<string, List<AmbientFxCanvas>>)typeof(MainShellWindow)
@@ -147,7 +147,7 @@ public sealed class TabAmbientRegistryTests
         finally
         {
             shell?.Close(); Settle();
-            (settings.MotionLevel, settings.PerformanceMode) = old;
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = old;
         }
         return Task.CompletedTask;
     });
@@ -162,11 +162,11 @@ public sealed class TabAmbientRegistryTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var settings = CoreSettings.Current;
-        var old = (settings.MotionLevel, settings.PerformanceMode);
+        var old = (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode);
         MainShellWindow? shell = null;
         try
         {
-            (settings.MotionLevel, settings.PerformanceMode) = (MotionLevel.Full, false);
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = (MotionLevel.Full, false, false);
             shell = new MainShellWindow { Width = 1400, Height = 900 };
             shell.Show(); shell.Activate(); Settle();
             var registry = (Dictionary<string, List<AmbientFxCanvas>>)typeof(MainShellWindow)
@@ -221,7 +221,7 @@ public sealed class TabAmbientRegistryTests
         finally
         {
             shell?.Close(); Settle();
-            (settings.MotionLevel, settings.PerformanceMode) = old;
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = old;
         }
         return Task.CompletedTask;
     });
