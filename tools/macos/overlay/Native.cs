@@ -16,7 +16,8 @@ internal static class Native
     [DllImport("OverlayWindow")] internal static extern int trial(nint handle, int inside);
     [DllImport("OverlayWindow")] internal static extern int observe(nint handle, nint owner, out State state);
     [DllImport("OverlayWindow")] internal static extern int active();
-    [DllImport("OverlayWindow")] internal static extern int snapshot(nint handle, string path);
+    [DllImport("OverlayWindow")] internal static extern int captureId(nint handle);
+    [DllImport("OverlayWindow")] internal static extern int validatePng(string path);
 
     internal static nint Handle(Window? window)
     {

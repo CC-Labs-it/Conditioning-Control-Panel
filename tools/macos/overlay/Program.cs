@@ -20,6 +20,7 @@ internal static class Program
     private static readonly Rect Region = new(28, 20, 56, 32);
     private static TextWriter log = TextWriter.Null;
     private static int expectedPolicy;
+    private static int verified, expected;
 
     [STAThread]
     public static int Main(string[] args)
@@ -46,8 +47,10 @@ internal static class Program
             try
             {
                 await Run(prefix);
-                log.WriteLine("run=complete");
-                exit = 0;
+                bool complete = expected > 0 && verified == expected;
+                log.WriteLine($"verified={verified} expected={expected}");
+                log.WriteLine(complete ? "run=complete" : "run=capture-failed");
+                exit = complete ? 0 : 3;
             }
             catch (Exception ex) { log.WriteLine($"harness-error={ex.GetType().Name}"); }
             finally { lifetime.Shutdown(); }
@@ -90,15 +93,14 @@ internal static class Program
                 return;
             }
 
+            expected = samples.Count;
             await Fade(samples, true);
+            await Task.Delay(250); // Allow the final opacity to reach the compositor.
             foreach (var sample in samples)
             {
                 if (!Observe(sample, "settled")) return;
                 CheckPoints(sample);
-                int image = Native.snapshot(Native.Handle(sample.Window), $"{prefix}-{sample.Id}.png");
-                if (image < 0) throw new IOException("PNG write");
-                string cache = image switch { 0 => "unsupported", 1 => "center-alpha-above-edge", _ => "inconclusive" };
-                log.WriteLine($"{sample.Id} view-cache={cache}");
+                if (await Capture(sample, prefix)) verified++;
             }
 
             foreach (bool topmost in new[] { false, true })
@@ -224,6 +226,44 @@ internal static class Program
         log.WriteLine($"{sample.Id} tileCenter={tile.Contains(center)} " +
             $"tileEdge={tile.Contains(edge)} centerHit={w.InputHitTest(center) != null} " +
             $"edgeHit={w.InputHitTest(edge) != null}");
+    }
+
+    private static async Task<bool> Capture(Sample sample, string prefix)
+    {
+        int id = Native.captureId(Native.Handle(sample.Window));
+        bool Fail(string reason)
+        {
+            log.WriteLine($"{sample.Id} window={id} capture-failed={reason}");
+            return false;
+        }
+        if (id <= 0) return Fail(id < 0 ? "preflight-denied" : "owner-check");
+        string path = Path.Combine(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")!,
+            $"{sample.Id}-{id}.png");
+        var start = new ProcessStartInfo("/usr/sbin/screencapture")
+        {
+            UseShellExecute = false, RedirectStandardInput = true,
+            RedirectStandardError = true, RedirectStandardOutput = true,
+            ArgumentList = { "-x", "-o", $"-l{id}", "-t", "png", path }
+        };
+        using var child = Process.Start(start) ?? throw new IOException("screencapture");
+        child.StandardInput.Close();
+        _ = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        _ = child.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try { await child.WaitForExitAsync(limit.Token); }
+        catch (OperationCanceledException)
+        {
+            if (!child.HasExited) child.Kill();
+            if (!child.WaitForExit(500)) throw new TimeoutException();
+            return Fail("timeout");
+        }
+        if (child.ExitCode != 0) return Fail($"exit-{child.ExitCode}");
+        Dispatcher.UIThread.VerifyAccess();
+        if (Native.captureId(Native.Handle(sample.Window)) != id) return Fail("owner-changed");
+        if (!File.Exists(path) || Native.validatePng(path) != 1) return Fail("invalid-pixels");
+        File.Move(path, $"{prefix}-{sample.Id}-{id}.png");
+        log.WriteLine($"{sample.Id} window={id} capture=verified-tile");
+        return true;
     }
 
     private static async Task Fade(List<Sample> samples, bool entering)
