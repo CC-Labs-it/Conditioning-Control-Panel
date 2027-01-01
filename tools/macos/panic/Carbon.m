@@ -30,7 +30,7 @@ OSStatus UnregisterShortcut(EventHotKeyRef binding)
     return UnregisterEventHotKey(binding);
 }
 
-static OSStatus ReceiveShortcut(double timeout, EventRef fixture, int *matched)
+static OSStatus ReceiveShortcut(double timeout, EventRef fixture, int *matched, double *when)
 {
     EventRef event = NULL;
     *matched = 0;
@@ -38,6 +38,7 @@ static OSStatus ReceiveShortcut(double timeout, EventRef fixture, int *matched)
     if (status != noErr) return status;
     if (!event) return paramErr;
 
+    if (when) *when = GetEventTime(event);
     EventHotKeyID received = {0};
     status = GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID,
                                NULL, sizeof(received), NULL, &received);
@@ -60,7 +61,7 @@ OSStatus TestQueue(int *matched)
                                sizeof(shortcut), &shortcut);
     if (status == noErr)
         status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
-    if (status == noErr) status = ReceiveShortcut(0.5, event, matched);
+    if (status == noErr) status = ReceiveShortcut(0.5, event, matched, NULL);
     ReleaseEvent(event);
     return status;
 }
@@ -84,23 +85,27 @@ static int foreground(void)
     return app ? (int)app.active : -1;
 }
 
-static int cycle(FILE *log, const char *phase, int human)
+static int cycle(FILE *log, const char *phase, int listen)
 {
     EventHotKeyRef binding = NULL;
     OSStatus status = RegisterShortcut(&binding);
     fprintf(log, "%s register_status=%d\n", phase, (int)status);
     if (status != noErr) {
-        if (human) fprintf(log, "background_trigger=untested\n");
+        if (listen) fprintf(log, "background_trigger=untested\n");
         return status == paramErr ? HarnessError : Finding;
     }
     if (!binding) return HarnessError;
 
     int result = 0;
     @try {
-        if (human) {
+        if (listen) {
             int before = foreground(), matched = 0;
             fprintf(log, "armed_seconds=8 foreground_before=%d\n", before);
-            status = ReceiveShortcut(8.0, NULL, &matched);
+            double when = 0;
+            if (!strcmp(phase, "synthetic") && before == 0)
+                fprintf(log, "armed_at=%.9f\n", GetCurrentEventTime());
+            status = ReceiveShortcut(8.0, NULL, &matched, &when);
+            if (matched) fprintf(log, "matched_id=CCPp.1 event_at=%.9f\n", when);
             int after = foreground();
             fprintf(log, "receive_status=%d matched=%d foreground_after=%d\n",
                     (int)status, matched, after);
@@ -123,19 +128,19 @@ static int cycle(FILE *log, const char *phase, int human)
 
 static int measure(FILE *log, const char *phase)
 {
-    int human = strcmp(phase, "human") == 0;
+    int listen = !strcmp(phase, "human") || !strcmp(phase, "synthetic");
     if (!clean(log, "before")) {
         fprintf(log, "registration=skipped background_trigger=untested reason=unsuitable_session\n");
         return Finding;
     }
-    if (!human) {
+    if (!listen) {
         fprintf(log, "background_trigger=untested\n");
         int matched = 0;
         OSStatus status = TestQueue(&matched);
         fprintf(log, "local_fixture_status=%d local_fixture_match=%d\n", (int)status, matched);
         if (status != noErr || !matched) return HarnessError;
     }
-    int result = cycle(log, phase, human);
+    int result = cycle(log, phase, listen);
     if (!result && strcmp(phase, "initial") == 0)
         result = clean(log, "before_rebind") ? cycle(log, "rebind", 0) : Finding;
     if (!clean(log, "after") && result == 0) result = Finding;
@@ -147,7 +152,7 @@ int main(int argc, const char *argv[])
     alarm(16); // Independent limit even if the LaunchServices client goes away.
     @autoreleasepool {
         if (argc != 4 || (strcmp(argv[1], "initial") && strcmp(argv[1], "relaunch") &&
-                          strcmp(argv[1], "human"))) return HarnessError;
+                          strcmp(argv[1], "human") && strcmp(argv[1], "synthetic"))) return HarnessError;
         NSString *identifier = [NSString stringWithUTF8String:argv[2]];
         if (![identifier hasPrefix:@"org.ccp.s3.x"] ||
             ![NSBundle.mainBundle.bundleIdentifier isEqualToString:identifier]) return HarnessError;

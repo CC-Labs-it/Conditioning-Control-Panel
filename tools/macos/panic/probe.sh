@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the repository root on an isolated runner. Only --human waits for a press.
+# Run from the repository root. Only the dedicated hosted dispatch builds a sender.
 set -euo pipefail
 export GIT_LFS_SKIP_SMUDGE=1 GIT_NO_LAZY_FETCH=1
 umask 077
@@ -44,9 +44,16 @@ fi
 
 # Use only the installed SDKs. Keep profiles, build products and diagnostics out of evidence.
 stage=setup
-git ls-files --error-unmatch "$src"/{probe.sh,Carbon.m,Program.cs,PanicProbe.csproj} >/dev/null
+git ls-files --error-unmatch "$src"/{probe.sh,Carbon.m,Sender.m,Program.cs,PanicProbe.csproj} >/dev/null
 git diff --quiet HEAD -- "$src"
-work=$(mktemp -d "${TMPDIR:-/tmp}/ccp-panic.XXXXXXXX")
+trial_allowed() {
+    [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
+       ${RUNNER_OS:-} == macOS && ${GITHUB_REPOSITORY:-} == CC-Labs-it/Conditioning-Control-Panel &&
+       ${GITHUB_REF:-} == refs/heads/mac/ci-gate-a && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
+}
+temp=${TMPDIR:-/tmp}
+if [[ $# == 1 ]] && trial_allowed; then temp=${RUNNER_TEMP:?}; fi
+work=$(mktemp -d "$temp/ccp-panic.XXXXXXXX")
 work=$(cd "$work" && pwd -P)
 export CCP_USERDATA_DIR="$work/profile" DOTNET_CLI_HOME="$work/cli" NUGET_PACKAGES="$work/packages"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
@@ -85,6 +92,12 @@ bounded 30 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -Wall 
     -fobjc-arc -framework AppKit -framework ApplicationServices -framework Carbon \
     "$src/Carbon.m" -o "$work/PanicProbe"
 
+if [[ $# == 1 ]] && trial_allowed; then
+    bounded 30 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -Wall -Wextra \
+        -fobjc-arc -fblocks -framework AppKit -framework ApplicationServices -framework Carbon \
+        "$src/Sender.m" -o "$work/out/Sender"
+fi
+
 stage=sign
 # Replace only the linker's temporary signature on our new executable, before bundling.
 if /usr/bin/codesign --display "$work/PanicProbe" 2>/dev/null; then
@@ -99,11 +112,15 @@ stage=launch
 mode=ci
 if [[ ${2:-} == --human ]]; then mode=human; fi
 rc=0
-bounded 50 dotnet "$work/out/PanicProbe.dll" "$report" "$app" "$identifier" "$mode" || rc=$?
+bounded 75 dotnet "$work/out/PanicProbe.dll" "$report" "$app" "$identifier" "$mode" || rc=$?
 case $rc in
-    0) grep -Eq '^(clean_registration_repeat=observed|human_check=observed_inactive)$' "$report" ;;
+    0)
+        expected=clean_registration_repeat
+        if [[ $mode == human ]]; then expected=human_check
+        elif trial_allowed; then expected=synthetic; fi
+        grep -Eq "^${expected}=observed(_inactive)?$" "$report" ;;
     10)
-        grep -Eq '^completed=(initial|relaunch|human) exit=10$' "$report"
+        grep -Eq '^(completed=(initial|relaunch|human|synthetic) exit=10|synthetic=unconfirmed)$' "$report"
         echo 'outcome=safety_stop' | tee -a "$report"
         exit 0 ;;
     *) exit "$rc" ;;
