@@ -1,20 +1,25 @@
 # S2 overlay windows and Spaces
 
-**not seen yet.** Mac build, window measurements and visual review are pending.
-The Linux x86_64 Cloud check exercised the unsupported-host exit, timeout and
-error handling. It had no .NET SDK. The product remains unchanged.
+**not seen yet.** The coordinator reviewed combined run [53193116722](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53193116722)
+on macOS 15.8.3 arm64 at `d6d560becc373d77c7a0b7aeb8b1d0d0d6364bdf`.
+The owned window lost collection flags on show and during Topmost changes.
+Reapplying the mask restored them. The regular display 0 view cache (PID 5908)
+was blank. Its cause is unconfirmed. A verified window screenshot is pending.
 
 Run `bash tools/macos/overlay/probe.sh "$RUNNER_TEMP/mac-evidence"` from the
 repo root on an isolated Apple silicon macOS 15+ runner with .NET 10 and
 Xcode tools. The managed and native builds have 120 s and 30 s limits.
-Each Dock policy gets a fresh process and 25 s. A nonzero exit indicates a
-harness failure. A completed run can report unsupported behavior.
+Each Dock policy gets a fresh process and 25 s. Capture failures return 3
+after both trials. Other harness errors also return nonzero.
 
 ## Evidence to review in `overlay/`
 
 - Match `status.txt` (OS, architecture and build SHA) to each policy log and
-  NSView PNG by SHA and PID. AppKit caches only the probe's content view.
-  A blank layer cache is inconclusive. A cache cannot establish desktop order.
+  PNG by SHA, PID and window ID. After permission preflight, `screencapture`
+  has two seconds to capture that single window. The probe verifies ownership
+  before and after capture and exports only images with a translucent 56 x 32
+  SlateGray center and a transparent surround. Denied access, blank pixels
+  and inconclusive images fail without a permission request or desktop fallback.
 - Compare the passive 112 x 72 Avalonia windows on up to four displays with
   the owned sample on the first. Check NSWindow level at show, after settling,
   after Topmost off/on and after reapplying floating level. Check the mask

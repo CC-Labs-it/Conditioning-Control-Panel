@@ -17,7 +17,9 @@ scratch=
 phase=platform
 finish() {
     code=$?
-    if (( code != 0 )); then
+    if [[ $phase == capture ]]; then
+        echo 'result=capture-failed' >> "$status"
+    elif (( code != 0 )); then
         echo "harness-error phase=$phase exit=$code" | tee -a "$status" >&2
     fi
     if [[ -n $scratch ]]; then rm -rf -- "$scratch"; fi
@@ -62,9 +64,16 @@ bounded 120 dotnet build "$src/OverlayProbe.csproj" -c Release --disable-build-s
     -p:BaseIntermediateOutputPath="$scratch/obj/" -p:UseAppHost=false -o "$scratch/bin"
 phase=native-build
 bounded 30 xcrun clang -arch arm64 -mmacosx-version-min=15.0 -fobjc-arc -dynamiclib \
-    -framework AppKit "$src/Window.m" -o "$scratch/bin/libOverlayWindow.dylib"
+    -framework AppKit -framework CoreGraphics "$src/Window.m" -o "$scratch/bin/libOverlayWindow.dylib"
+failed=0
 for phase in regular accessory; do
-    bounded 25 dotnet "$scratch/bin/OverlayProbe.dll" "$phase" "$out" "$sha"
-    grep -qx 'run=complete' "$out/$phase-$sha-"*.txt
+    rc=0
+    bounded 25 dotnet "$scratch/bin/OverlayProbe.dll" "$phase" "$out" "$sha" || rc=$?
+    case $rc in
+        0) grep -qx 'run=complete' "$out/$phase-$sha-"*.txt ;;
+        3) echo "$phase capture-failed" | tee -a "$status" >&2; failed=1 ;;
+        *) exit "$rc" ;;
+    esac
 done
+if (( failed )); then phase=capture; exit 3; fi
 echo 'harness=complete' >> "$status"
