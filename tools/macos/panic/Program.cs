@@ -29,7 +29,8 @@ internal static class Program
         string? Env(string name) => Environment.GetEnvironmentVariable(name);
         return Env("GITHUB_ACTIONS") == "true" && Env("RUNNER_ENVIRONMENT") == "github-hosted" &&
             Env("RUNNER_OS") == "macOS" && Env("GITHUB_REPOSITORY") == "CC-Labs-it/Conditioning-Control-Panel" &&
-            Env("GITHUB_REF") == "refs/heads/mac/ci-gate-a" && Env("GITHUB_EVENT_NAME") == "workflow_dispatch";
+            Env("GITHUB_REF") == "refs/heads/mac/ci-gate-a" && Env("GITHUB_EVENT_NAME") == "workflow_dispatch" &&
+            Env("CCP_PANIC_SYNTHETIC_OPT_IN") == "send-ctrl-cmd-esc-once";
     }
 
     private static double Stamp(string[] lines, string prefix) =>
