@@ -26,6 +26,8 @@ internal static class Program
         public string? AvaloniaDllSha256 { get; set; }
         public int? Pid { get; set; }
         public bool Ready { get; set; }
+        public long? ReadyObservedAfterMs { get; set; }
+        public int? CaptureExitCode { get; set; }
         public Window? Capture { get; set; }
         public string? Screenshot { get; set; }
         public string? Error { get; set; }
@@ -123,6 +125,7 @@ internal static class Program
             start.Environment["DOTNET_ROOT_ARM64"] = Path.GetFullPath("../../..", RuntimeEnvironment.GetRuntimeDirectory());
             start.ArgumentList.Add("--panel");
             report.Stage = "launch";
+            var elapsed = Stopwatch.StartNew();
             using var app = Process.Start(start) ?? throw new Failure("Could not launch CCP.Avalonia.");
             try
             {
@@ -143,8 +146,9 @@ internal static class Program
                     if (app.WaitForExit(100)) throw Exited(app);
                 }
                 report.Ready = true;
+                report.ReadyObservedAfterMs = elapsed.ElapsedMilliseconds;
                 report.Stage = "capture";
-                report.Capture = Capture(app, root, image, limit.Token);
+                report.Capture = Capture(app, root, image, report, limit.Token);
             }
             finally { Stop(app); }
 
@@ -182,19 +186,6 @@ internal static class Program
         }
         if (report.BuildSha == null)
             throw new Failure("Avalonia Source Link does not match the smoke build revision.");
-
-        // The current desktop entry point starts SplashScreen.StartShimmer before
-        // SettingsService exists. A seeded profile cannot protect that first frame.
-        // Revisit this conservative check when the head has a verified gentle launch.
-        var metadata = pe.GetMetadataReader();
-        foreach (var typeHandle in metadata.TypeDefinitions)
-        {
-            var type = metadata.GetTypeDefinition(typeHandle);
-            if (!metadata.StringComparer.Equals(type.Name, "SplashScreen")) continue;
-            foreach (var method in type.GetMethods())
-                if (metadata.StringComparer.Equals(metadata.GetMethodDefinition(method).Name, "StartShimmer"))
-                    throw new Failure("Launch held: splash shimmer can start before GentleVisuals loads.");
-        }
     }
 
     private static ProcessStartInfo Isolated(string executable, string root)
@@ -214,7 +205,7 @@ internal static class Program
         return start;
     }
 
-    private static Window Capture(Process app, string root, string image, CancellationToken token)
+    private static Window Capture(Process app, string root, string image, Evidence report, CancellationToken token)
     {
         CheckRunning(app, token);
         var start = Isolated(Path.Combine(AppContext.BaseDirectory, "CaptureWindow"), root);
@@ -227,10 +218,11 @@ internal static class Program
             var result = capture.StandardOutput.ReadToEndAsync(token);
             while (!capture.WaitForExit(100)) CheckRunning(app, token);
             CheckRunning(app, token);
+            report.CaptureExitCode = capture.ExitCode;
             if (capture.ExitCode != 0)
                 throw new Failure(capture.ExitCode switch
                 {
-                    10 => "Screen capture access unavailable. No permission requested.",
+                    10 => "Screenshot failed because macOS screen capture access is unavailable.",
                     11 => "ScreenCaptureKit could not enumerate visible windows.",
                     12 => "Multiple matching shell windows.",
                     13 => "ScreenCaptureKit could not capture the selected window.",

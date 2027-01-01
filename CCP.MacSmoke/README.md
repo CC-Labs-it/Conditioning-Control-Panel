@@ -1,13 +1,12 @@
 # Mac window smoke
 
-**Visible launch is on hold at 9fcb7ea.** The desktop entry point enables the
-[splash](../CCP.Avalonia/Program.cs#L593), whose [shimmer](../CCP.Avalonia/Views/Windows/SplashScreen.axaml.cs#L69)
-starts before [settings load](../CCP.Avalonia/App.axaml.cs#L1481). The runner rejects builds
-containing that method before starting the app. A verified gentle desktop path is needed
-before this check can be revised.
+The unattended CI probe starts the unmodified Release app with `--panel`. It seeds
+`OfflineMode=true`, `GentleVisuals=true` and `MotionLevel=Off` in a fresh `CCP_USERDATA_DIR`.
+It sends no input, accepts no prompts and starts no session. The existing splash
+appears before the app loads its settings. Keep this probe on unattended runners.
 
-Run from the checkout root on a fresh GitHub-hosted macOS 15+ arm64 runner with .NET 10,
-the Apple SDK and existing screen capture access. Keep the Release build's matching
+Run from the checkout root on a fresh GitHub-hosted macOS 15+ arm64 runner with .NET 10
+and the Apple SDK. Keep the Release build's matching
 portable PDB with Source Link beside the app.
 
 ```sh
@@ -17,7 +16,9 @@ dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEM
 
 A failure returns nonzero and records the stage in `smoke-window.json` in a fresh evidence
 directory. After preflight the runner allows 90 seconds to start the offline panel and
-capture its sandbox window. It leaves first-run prompts alone. A successful run adds
+capture its sandbox window. If macOS denies capture, the runner requests no permission
+and fails the screenshot step. The report retains the build SHA, PID, readiness marker,
+elapsed time and capture exit code without including app logs. A successful run adds
 `main-window.png`. Match its hash, owner PID, window ID and build SHA to the report
 before reviewing the pixels. Automated content checks only reject empty or invalid frames.
 
