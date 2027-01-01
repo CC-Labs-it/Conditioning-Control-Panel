@@ -30,13 +30,23 @@ class ControllerTests(unittest.TestCase):
         self.child.wait.return_value = 0
 
     def launch(self, owner=781, error=None):
-        def observe(child, row, deadline):
-            if error:
-                raise error
-            row["window_owner"] = owner
-
-        with patch.object(probe, "wait_for_splash", side_effect=observe):
+        self.row["window_owner"] = owner
+        with patch.object(probe, "wait_for_splash", side_effect=error):
             probe.launch(self.work, self.env, self.row)
+
+    @patch.object(probe.shutil, "which", return_value=__file__)
+    @patch.object(probe, "run")
+    def test_sdk_selection(self, run, which):
+        run.return_value.stdout = b"warning: runtime 10.0.16\r\n\x1b[32m10.0.405\x1b[0m\nworkload message"
+        report = {}
+        probe.environment(self.work / "sdk", report)
+        self.assertEqual(report, {"sdk": "10.0.405"})
+        policy = json.loads((run.call_args.kwargs["cwd"] / "global.json").read_text())["sdk"]
+        self.assertEqual((policy["version"], policy["rollForward"]), ("10.0.100", "latestFeature"))
+        for reason, output in (("missing", b"10.0.16"), ("mismatch", b"11.0.101"), ("ambiguous", b"10.0.405\n11.0.101")):
+            run.return_value.stdout = output
+            with self.assertRaisesRegex(probe.ProbeError, "sdk-version-" + reason):
+                probe.environment(self.work / reason, {})
 
     def test_release_panel_only(self):
         self.launch()
@@ -81,23 +91,17 @@ class ControllerTests(unittest.TestCase):
         deps = {"runtimeTarget": {"name": target}, "targets": {target: {"Avalonia": package}}}
         manifest = self.work / "CCP.Avalonia.deps.json"
         manifest.write_text(json.dumps(deps))
-        (self.work / "settings.json").touch()
-        (self.work / "libAvaloniaNative.dylib").touch()
-        en = self.work / "Localization/Languages/en.json"
-        en.parent.mkdir(parents=True)
-        en.touch()
+        for name in ("settings.json", "libAvaloniaNative.dylib", "Localization/Languages/en.json",
+                     "ThirdPartyNotices/FluentIcons.txt", "ThirdPartyNotices/NLayer.txt"):
+            (self.work / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.work / name).touch()
         return target, deps, manifest
 
     def test_release_manifest_excludes_private_files(self):
         target, deps, manifest = self.release_fixture()
-        notices = self.work / "ThirdPartyNotices"
-        notices.mkdir()
-        for name in ("FluentIcons.txt", "NLayer.txt"):
-            (notices / name).touch()
         with patch.object(probe, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"arm64")):
             files = probe.payload(self.work)
-        self.assertIn(Path("Avalonia.dll"), files)
-        self.assertIn(Path("LICENSE"), files)
+        self.assertTrue({Path("Avalonia.dll"), Path("LICENSE")} <= files)
         self.assertNotIn(Path("settings.json"), files)
         deps["runtimeTarget"]["name"] = target.replace("arm64", "x64")
         manifest.write_text(json.dumps(deps))
@@ -106,12 +110,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_requirement_rejection_is_distinct_from_tool_failure(self):
         def command(*args, **_):
-            if "-dv" in args:
-                detail = b"Signature=adhoc\nIdentifier=test\nCDHash=" + b"a" * 40
-                return subprocess.CompletedProcess(args, 0, stderr=detail)
-            if "-R=fixture" in args:
-                return subprocess.CompletedProcess(args, status)
-            return subprocess.CompletedProcess(args, 0, stdout=b"")
+            detail = b"Signature=adhoc\nIdentifier=test\nCDHash=" + b"a" * 40
+            return subprocess.CompletedProcess(args, status if "-R=fixture" in args else 0, stdout=b"", stderr=detail)
 
         with patch.object(probe, "run", side_effect=command):
             for status, matches in ((0, True), (3, False)):
@@ -129,9 +129,9 @@ class ControllerTests(unittest.TestCase):
             sources.update({notices / p.name: p for p in Path(folder).rglob("OFL*.txt")})
         self.release_fixture()
         for dest, source in sources.items():
-            (self.work / dest).parent.mkdir(exist_ok=True)
             (self.work / dest).write_bytes(source.read_bytes())
         (self.work / "CCP.Avalonia").write_bytes(b"CCP.Avalonia.dll\0")
+        (self.work / "CCP.Avalonia").chmod(0o700)
         for name in ("CCP.Avalonia.dll", "CCP.Core.dll", "Avalonia.dll", "CCP.Avalonia.runtimeconfig.json"):
             (self.work / name).touch()
         with patch.object(probe, "BUILD", self.work), patch.object(probe, "run", side_effect=self.mac_tools):
@@ -155,16 +155,13 @@ class ControllerTests(unittest.TestCase):
 
     def test_archive_rejects_profile_and_link(self):
         app = self.work / "Test.app"
-        expected = {probe.EXE, probe.PLIST, Path("Contents/_CodeSignature/CodeResources")}
-        for path in expected:
-            (app / path).parent.mkdir(parents=True, exist_ok=True)
-            (app / path).touch()
+        app.mkdir()
         (app / "settings.json").touch()
         with self.assertRaisesRegex(probe.ProbeError, "archive-files"):
-            probe.archive(self.work, app, expected)
+            probe.archive(self.work, app, set())
         (app / "link").symlink_to(self.work)
         with self.assertRaisesRegex(probe.ProbeError, "archive-symlink"):
-            probe.archive(self.work, app, expected)
+            probe.archive(self.work, app, set())
         self.assertFalse((self.work / "bundle.zip").exists())
 
     def test_failure_zip_omits_raw_output_and_paths(self):
