@@ -113,10 +113,12 @@ class ControllerTests(unittest.TestCase):
             detail = b"Signature=adhoc\nIdentifier=test\nCDHash=" + b"a" * 40
             return subprocess.CompletedProcess(args, status if "-R=fixture" in args else 0, stdout=b"", stderr=detail)
 
-        with patch.object(probe, "run", side_effect=command):
+        with patch.object(probe, "run", side_effect=command) as calls:
             for status, matches in ((0, True), (3, False)):
                 probe.sign(self.work, self.row, "fixture")
                 self.assertIs(self.row["matches_initial_requirement"], matches)
+                calls.assert_any_call("codesign", "--remove-signature", self.work / probe.EXE)
+                calls.assert_any_call("codesign", "--verify", "--deep", "--strict", self.work)
             status = 1
             with self.assertRaisesRegex(probe.ProbeError, "requirement-check"):
                 probe.sign(self.work, self.row, "fixture")
@@ -143,7 +145,7 @@ class ControllerTests(unittest.TestCase):
         with zipfile.ZipFile(self.work / "bundle.zip") as z:
             self.assertEqual(z.read("LICENSE"), Path("LICENSE").read_bytes())
             for path, source in {**sources, Path("LICENSE"): Path("LICENSE")}.items():
-                entry = app / "Contents/MacOS" / path
+                entry = app / "Contents/Resources" / path
                 self.assertEqual(entry.read_bytes(), source.read_bytes())
                 self.assertEqual(z.read(str(entry.relative_to(self.work))), source.read_bytes())
 
@@ -166,13 +168,13 @@ class ControllerTests(unittest.TestCase):
 
     def test_failure_zip_omits_raw_output_and_paths(self):
         root = self.work / "evidence"
-        error = subprocess.CalledProcessError(1, ["codesign", str(root)], stderr=b"private")
+        error = subprocess.CalledProcessError(1, ["codesign", "--sign", str(root)], stderr=b"private: already signed")
         with patch.object(probe, "probe", side_effect=error), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(probe.main(root), 1)
         with zipfile.ZipFile(root / "bundle/bundle.zip") as z:
             self.assertEqual(z.namelist(), ["evidence.json"])
             data = z.read("evidence.json").decode()
-        self.assertEqual(json.loads(data)["result"], "fail")
+        self.assertEqual([json.loads(data)[k] for k in ("result", "operation", "reason")], ["fail", "--sign", "already signed"])
         self.assertNotIn(str(root), data)
         self.assertNotIn("private", data)
 

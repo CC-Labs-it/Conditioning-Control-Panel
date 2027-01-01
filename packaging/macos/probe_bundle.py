@@ -21,6 +21,7 @@ BUILD = Path(NAME) / "bin/Release/net10.0/osx-arm64"
 EXE = Path("Contents/MacOS") / NAME
 PLIST = Path("Contents/Info.plist")
 LICENSE = Path("LICENSE")
+RESOURCES = Path("Contents/Resources")
 IDENTIFIER = "invalid.example.ccp.bundleprobe"
 FLAGS = {"OfflineMode": True, "GentleVisuals": True}
 OFFLINE = ["/usr/bin/sandbox-exec", "-p", "(version 1) (allow default) (deny network*)"]
@@ -92,11 +93,14 @@ def payload(build):
 def stage(app, report):
     require(os.access(BUILD / NAME, os.X_OK), "release-apphost-missing")
     files = payload(BUILD)
+    expected = {PLIST, Path("Contents/_CodeSignature/CodeResources")}
     for path in files:
         root = Path.cwd() if path == LICENSE else BUILD
         src = root / path
         require(src.is_file() and src.resolve() == root.resolve() / path, "build-file")
-        dest = app / EXE.parent / path
+        folder = RESOURCES if path == LICENSE or path.parts[0] == "ThirdPartyNotices" else EXE.parent
+        expected.add(folder / path)
+        dest = app / folder / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dest)
     shutil.copyfile(SOURCE / PLIST.name, app / PLIST)
@@ -110,10 +114,19 @@ def stage(app, report):
         run("codesign", "--sign", "-", "--timestamp=none", lib)
         run("codesign", "--verify", "--strict", "--all-architectures", lib)
         report["nested_signed"] += 1
-    return {EXE.parent / p for p in files} | {PLIST, Path("Contents/_CodeSignature/CodeResources")}
+    return expected
 
 
 def sign(app, row, initial):
+    host = app / EXE
+    display = run("codesign", "--display", "--verbose=4", host, check=False)
+    if display.returncode:
+        require(b"not signed at all" in display.stderr, "apphost-inspection")
+    else:
+        require(b"Signature=adhoc" in display.stderr.splitlines() or b"(adhoc,linker-signed)" in display.stderr,
+                "unexpected-apphost-signature")
+        run("codesign", "--remove-signature", host)
+    row["apphost_stripped"] = display.returncode == 0
     run("codesign", "--sign", "-", "--timestamp=none", app)
     run("codesign", "--verify", "--deep", "--strict", app)
     display = run("codesign", "-dv", "--verbose=4", app).stderr.decode()
@@ -241,12 +254,12 @@ def archive(work, app, expected):
     require(not any(p.is_symlink() for p in paths), "archive-symlink")
     require({p.relative_to(app) for p in paths if not p.is_dir()} == expected, "archive-files")
     with zipfile.ZipFile(work / "bundle.zip", "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(app / EXE.parent / LICENSE, LICENSE)
+        z.write(app / RESOURCES / LICENSE, LICENSE)
         for path in sorted(expected):
             z.write(app / path, Path(app.name) / path)
     run("ditto", "-x", "-k", work / "bundle.zip", work / "unpacked")
     restored = work / "unpacked" / app.name
-    require((restored / EXE.parent / LICENSE).read_bytes() == LICENSE.read_bytes(), "license-bytes")
+    require((restored / RESOURCES / LICENSE).read_bytes() == LICENSE.read_bytes(), "license-bytes")
     run("codesign", "--verify", "--deep", "--strict", restored)
     return restored
 
@@ -269,8 +282,6 @@ def probe(work, out, report):
         report["stage"] = "sign"
         if initial is not None:
             run("codesign", "--remove-signature", app)
-        elif run("codesign", "-d", app / EXE, check=False).returncode == 0:
-            run("codesign", "--remove-signature", app / EXE)
         if step == "version-change":
             run("plutil", "-replace", "CFBundleVersion", "-string", "2", info)
         run("plutil", "-lint", info)
@@ -317,6 +328,11 @@ def main(root):
         if isinstance(error, subprocess.CalledProcessError):
             report["tool"] = Path(error.cmd[0]).name
             report["exit"] = error.returncode
+            if report["tool"] == "codesign":
+                tags = ("already signed", "bundle format", "subcomponent", "resource", "not signed", "invalid")
+                report["operation"] = next((v for v in error.cmd if v in ("--entitlements", "-r-", "--sign",
+                    "--verify", "--remove-signature", "--display", "-dv")), "other")
+                report["reason"] = next((v for v in tags if v.encode() in (error.stderr or b"").lower()), "other")
     finally:
         # Never upload command output, the environment, paths, a crash log or a profile.
         data = json.dumps(report, indent=2) + "\n"
