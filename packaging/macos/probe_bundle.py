@@ -35,8 +35,8 @@ def require(condition, check):
         raise ProbeError(check)
 
 
-def run(*args, env=None, check=True, timeout=30):
-    return subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+def run(*args, env=None, cwd=None, check=True, timeout=30):
+    return subprocess.run(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                           check=check, timeout=timeout)
 
 
@@ -51,9 +51,15 @@ def environment(work, report):
                DOTNET_CLI_HOME=str(home), DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
                DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
                CCP_USERDATA_DIR=str(home / "ccp"))
-    sdk = run(*OFFLINE, dotnet, "--version", env=env).stdout.decode().strip()
-    require(re.fullmatch(r"10\.0\.\d+", sdk), "sdk-version")
-    report["sdk"] = sdk
+    # The combined runner also has SDK 11. Scope selection to this scratch directory.
+    (work / "global.json").write_text('{"sdk":{"version":"10.0.100","rollForward":"latestFeature","allowPrerelease":false}}')
+    result = run(*OFFLINE, dotnet, "--version", cwd=work, env=env)
+    clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stdout.decode("utf-8-sig", "replace"))
+    versions = {v.strip() for v in clean.splitlines() if re.fullmatch(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{3}", v.strip())}
+    require(versions, "sdk-version-missing")
+    require(len(versions) == 1, "sdk-version-ambiguous")
+    report["sdk"] = versions.pop()
+    require(report["sdk"].startswith("10.0."), "sdk-version-mismatch")
     return env
 
 
@@ -84,6 +90,7 @@ def payload(build):
 
 
 def stage(app, report):
+    require(os.access(BUILD / NAME, os.X_OK), "release-apphost-missing")
     files = payload(BUILD)
     for path in files:
         root = Path.cwd() if path == LICENSE else BUILD
@@ -251,9 +258,10 @@ def probe(work, out, report):
     commit = run("git", "rev-parse", "--verify", "HEAD").stdout.decode().strip()
     require(re.fullmatch("[0-9a-f]{40}", commit), "revision")
     run("git", "diff", "--quiet", "HEAD", "--", SOURCE, NAME, "CCP.Core", LICENSE)
-    report.update(commit=commit, macos=version, arch="arm64", stage="release-build")
+    report.update(commit=commit, macos=version, arch="arm64", stage="sdk")
     app = work / (NAME + ".app")
     env = environment(work, report)
+    report["stage"] = "release-build"
     expected = stage(app, report)
     info = app / PLIST
     initial = None
