@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Platform;
 
 internal static class MacWindow
@@ -11,18 +14,15 @@ internal static class MacWindow
     [DllImport(ObjC)] private static extern nint objc_getClass(string name);
     [DllImport(ObjC)] private static extern nint sel_registerName(string name);
     [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint Send(nint obj, nint sel);
-    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern Rect Bounds(nint obj, nint sel);
-    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint Bitmap(nint obj, nint sel, Rect rect);
-    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern void Cache(nint obj, nint sel, Rect rect, nint image);
-    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint Encode(nint obj, nint sel, nint format, nint options);
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public double X, Y, Width, Height; }
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint Lookup(nint app, nint sel, nint id);
+    [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    [return: MarshalAs(UnmanagedType.I1)] private static extern bool CGPreflightScreenCaptureAccess();
 
     private static nint Get(nint obj, string name) => Send(obj, sel_registerName(name));
     private static string? Text(nint value) => Marshal.PtrToStringUTF8(Get(value, "UTF8String"));
 
     public static bool TemporaryHome()
     {
-        // Foundation may spell the runner temp root /var or /private/var. Python resolves it.
         var home = NSHomeDirectory();
         var expected = Path.Combine(Environment.CurrentDirectory, "home");
         var path = StringFrom(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), expected);
@@ -35,28 +35,40 @@ internal static class MacWindow
         id.StartsWith("org.ccp.s5.x", StringComparison.Ordinal)
         && Text(Get(Get(objc_getClass("NSBundle"), "mainBundle"), "bundleIdentifier")) == id;
 
-    // Only the NSWindow containing this WKWebView. No desktop enumeration or screen recording API.
-    public static bool Capture(IAppleWKWebViewPlatformHandle apple)
+    // Resolve the live WKWebView's window through this process's NSApplication on both sides.
+    private static (nint Window, nint Id) Owned(NativeWebView view)
     {
+        if (pthread_main_np() == 0 || view.TryGetPlatformHandle() is not IAppleWKWebViewPlatformHandle apple) return default;
         var web = apple.GetWKWebViewRetained();
-        if (web == 0) return false;
+        if (web == 0) return default;
         try
         {
-            var view = Get(Get(web, "window"), "contentView");
-            if (view == 0) return false;
-            var bounds = Bounds(view, sel_registerName("bounds"));
-            var image = Bitmap(view, sel_registerName("bitmapImageRepForCachingDisplayInRect:"), bounds);
-            if (image == 0) return false;
-            Cache(view, sel_registerName("cacheDisplayInRect:toBitmapImageRep:"), bounds, image);
-            var png = Encode(image, sel_registerName("representationUsingType:properties:"), 4,
-                Get(objc_getClass("NSDictionary"), "dictionary"));
-            var length = checked((int)Get(png, "length"));
-            if (length <= 0) return false;
-            byte[] data = new byte[length];
-            Marshal.Copy(Get(png, "bytes"), data, 0, length);
-            File.WriteAllBytes("window.png", data);
-            return true;
+            var window = Get(web, "window");
+            var id = Get(window, "windowNumber");
+            var app = Get(objc_getClass("NSApplication"), "sharedApplication");
+            return window != 0 && id > 0 && id <= int.MaxValue &&
+                Lookup(app, sel_registerName("windowWithWindowNumber:"), id) == window ? (window, id) : default;
         }
         finally { Get(web, "release"); }
+    }
+
+    public static async Task<string> Capture(NativeWebView view, Action<int> recordId)
+    {
+        if (!CGPreflightScreenCaptureAccess()) return "no-access";
+        var before = Owned(view);
+        if (before.Id <= 0) return "no-owned-window";
+        recordId((int)before.Id);
+        var path = Path.GetFullPath("window.png");
+        using var task = Process.Start(new ProcessStartInfo("/usr/sbin/screencapture") {
+            UseShellExecute = false, ArgumentList = { "-x", "-o", $"-l{before.Id}", path }
+        }) ?? throw new InvalidOperationException();
+        try { await task.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (TimeoutException) { task.Kill(); throw new IOException(); }
+        if (Owned(view) != before || task.ExitCode != 0) throw new InvalidOperationException();
+        using var image = SkiaSharp.SKBitmap.Decode(path) ?? throw new InvalidDataException();
+        // Compare the flat video centre with the page margin, excluding window chrome.
+        var centre = image.GetPixel(image.Width / 2, image.Height / 2);
+        var edge = image.GetPixel(image.Width / 16, image.Height / 2);
+        return centre.Alpha > 240 && edge.Alpha > 240 && centre.Green > edge.Green + 20 ? "contrast-ok" : "blank-or-unexpected";
     }
 }
