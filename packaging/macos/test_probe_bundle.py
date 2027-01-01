@@ -65,9 +65,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_window_filter(self):
         self.assertTrue(probe.is_splash(781, 781, 400, 215, 1))
-        self.assertFalse(probe.is_splash(781, 900, 400, 215, 1))
-        self.assertFalse(probe.is_splash(781, 781, 400, 215, 0))
-        self.assertFalse(probe.is_splash(781, 781, 500, 300, 1))
+        for window in ((900, 400, 215, 1), (781, 400, 215, 0), (781, 500, 300, 1)):
+            self.assertFalse(probe.is_splash(781, *window))
         with self.assertRaisesRegex(probe.ProbeError, "missing-window"):
             self.launch(owner=900)
 
@@ -138,10 +137,10 @@ class ControllerTests(unittest.TestCase):
             (self.work / name).touch()
         with patch.object(probe, "BUILD", self.work), patch.object(probe, "run", side_effect=self.mac_tools):
             expected = probe.stage(app, {})
-            seal = app / "Contents/_CodeSignature/CodeResources"
-            seal.parent.mkdir()
-            seal.touch()
-            probe.archive(self.work, app, expected)
+            (app / "Contents/_CodeSignature").mkdir()
+            (app / "Contents/_CodeSignature/CodeResources").touch()
+            restored = probe.archive(self.work, app, expected)
+            self.assertTrue((restored / probe.LINK / "Languages/en.json").is_file())
         with zipfile.ZipFile(self.work / "bundle.zip") as z:
             self.assertEqual(z.read("LICENSE"), Path("LICENSE").read_bytes())
             for path, source in {**sources, Path("LICENSE"): Path("LICENSE")}.items():
@@ -152,7 +151,12 @@ class ControllerTests(unittest.TestCase):
     def mac_tools(self, *args, **kwargs):
         if args[0] == "ditto":
             with zipfile.ZipFile(args[-2]) as z:
-                z.extractall(args[-1])
+                for item in z.infolist():
+                    if item.external_attr >> 16 == 0o120777:
+                        self.assertEqual(z.read(item), probe.TARGET.encode())
+                        (Path(args[-1]) / item.filename).symlink_to(probe.TARGET)
+                    else:
+                        z.extract(item, args[-1])
         return subprocess.CompletedProcess(args, 0, stdout=b"arm64")
 
     def test_archive_rejects_profile_and_link(self):
@@ -168,13 +172,14 @@ class ControllerTests(unittest.TestCase):
 
     def test_failure_zip_omits_raw_output_and_paths(self):
         root = self.work / "evidence"
-        error = subprocess.CalledProcessError(1, ["codesign", "--sign", str(root)], stderr=b"private: already signed")
+        error = subprocess.CalledProcessError(1, ["codesign", "--sign", str(root)], stderr=b"private: already signed\nIn subcomponent: /private/Localization")
         with patch.object(probe, "probe", side_effect=error), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(probe.main(root), 1)
         with zipfile.ZipFile(root / "bundle/bundle.zip") as z:
             self.assertEqual(z.namelist(), ["evidence.json"])
             data = z.read("evidence.json").decode()
         self.assertEqual([json.loads(data)[k] for k in ("result", "operation", "reason")], ["fail", "--sign", "already signed"])
+        self.assertEqual(json.loads(data)["component"], "Localization")
         self.assertNotIn(str(root), data)
         self.assertNotIn("private", data)
 
