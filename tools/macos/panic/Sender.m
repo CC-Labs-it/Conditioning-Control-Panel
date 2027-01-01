@@ -19,7 +19,8 @@ static int authorized(void)
 {
     return env("GITHUB_ACTIONS", "true") && env("RUNNER_ENVIRONMENT", "github-hosted") &&
         env("RUNNER_OS", "macOS") && env("GITHUB_REPOSITORY", "CC-Labs-it/Conditioning-Control-Panel") &&
-        env("GITHUB_REF", "refs/heads/mac/ci-gate-a") && env("GITHUB_EVENT_NAME", "workflow_dispatch");
+        env("GITHUB_REF", "refs/heads/mac/ci-gate-a") && env("GITHUB_EVENT_NAME", "workflow_dispatch") &&
+        env("CCP_PANIC_SYNTHETIC_OPT_IN", "send-ctrl-cmd-esc-once");
 }
 
 // Refuse known recording contexts. There is no general recording detector.

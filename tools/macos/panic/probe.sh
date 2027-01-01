@@ -49,7 +49,8 @@ git diff --quiet HEAD -- "$src"
 trial_allowed() {
     [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
        ${RUNNER_OS:-} == macOS && ${GITHUB_REPOSITORY:-} == CC-Labs-it/Conditioning-Control-Panel &&
-       ${GITHUB_REF:-} == refs/heads/mac/ci-gate-a && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
+       ${GITHUB_REF:-} == refs/heads/mac/ci-gate-a && ${GITHUB_EVENT_NAME:-} == workflow_dispatch &&
+       ${CCP_PANIC_SYNTHETIC_OPT_IN:-} == send-ctrl-cmd-esc-once ]]
 }
 temp=${TMPDIR:-/tmp}
 if [[ $# == 1 ]] && trial_allowed; then temp=${RUNNER_TEMP:?}; fi
