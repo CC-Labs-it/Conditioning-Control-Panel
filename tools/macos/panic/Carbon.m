@@ -1,6 +1,10 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 // Only this ID can count as a press. No raw key events or global monitors.
 static const EventHotKeyID shortcut = { 'CCPp', 1 };
@@ -31,7 +35,6 @@ static OSStatus ReceiveShortcut(double timeout, EventRef fixture, int *matched)
     EventRef event = NULL;
     *matched = 0;
     OSStatus status = ReceiveNextEvent(1, &pressed, timeout, true, &event);
-    if (status == eventLoopTimedOutErr && !fixture) return noErr;
     if (status != noErr) return status;
     if (!event) return paramErr;
 
@@ -62,15 +65,102 @@ OSStatus TestQueue(int *matched)
     return status;
 }
 
-// Only the separate human check waits for the registered hot key. Inspect our own
-// activation state without identifying the frontmost application.
-OSStatus WaitForShortcut(int *matched, int *background)
+// LaunchServices starts this executable directly. No managed host or terminal
+// makes the access queries on behalf of the bundle.
+enum { Finding = 10, HarnessError = 2 };
+
+static int clean(FILE *log, const char *phase)
 {
+    int ax, listen, post, secure;
+    ReadAccessFlags(&ax, &listen, &post, &secure);
+    fprintf(log, "%s ax_trusted=%d listen_access=%d post_access=%d secure_input=%d\n",
+            phase, ax, listen, post, secure);
+    return !ax && !listen && !post && !secure;
+}
+
+static int foreground(void)
+{
+    NSRunningApplication *app = NSRunningApplication.currentApplication;
+    return app ? (int)app.active : -1;
+}
+
+static int cycle(FILE *log, const char *phase, int human)
+{
+    EventHotKeyRef binding = NULL;
+    OSStatus status = RegisterShortcut(&binding);
+    fprintf(log, "%s register_status=%d\n", phase, (int)status);
+    if (status != noErr) {
+        if (human) fprintf(log, "background_trigger=untested\n");
+        return status == paramErr ? HarnessError : Finding;
+    }
+    if (!binding) return HarnessError;
+
+    int result = 0;
+    @try {
+        if (human) {
+            int before = foreground(), matched = 0;
+            fprintf(log, "armed_seconds=8 foreground_before=%d\n", before);
+            status = ReceiveShortcut(8.0, NULL, &matched);
+            int after = foreground();
+            fprintf(log, "receive_status=%d matched=%d foreground_after=%d\n",
+                    (int)status, matched, after);
+            if (status != noErr && status != eventLoopTimedOutErr) {
+                result = HarnessError;
+            } else {
+                int inactive = before == 0 && after == 0;
+                fprintf(log, "background_trigger=%s\n", !matched ? "not_observed" :
+                        inactive ? "observed_inactive" : "focus_unconfirmed");
+                if (!matched || !inactive) result = Finding;
+            }
+        }
+    } @finally {
+        OSStatus release = UnregisterShortcut(binding);
+        fprintf(log, "%s unregister_status=%d\n", phase, (int)release);
+        if (release != noErr) result = HarnessError;
+    }
+    return result;
+}
+
+static int measure(FILE *log, const char *phase)
+{
+    int human = strcmp(phase, "human") == 0;
+    if (!clean(log, "before")) {
+        fprintf(log, "registration=skipped background_trigger=untested reason=unsuitable_session\n");
+        return Finding;
+    }
+    if (!human) {
+        fprintf(log, "background_trigger=untested\n");
+        int matched = 0;
+        OSStatus status = TestQueue(&matched);
+        fprintf(log, "local_fixture_status=%d local_fixture_match=%d\n", (int)status, matched);
+        if (status != noErr || !matched) return HarnessError;
+    }
+    int result = cycle(log, phase, human);
+    if (!result && strcmp(phase, "initial") == 0)
+        result = clean(log, "before_rebind") ? cycle(log, "rebind", 0) : Finding;
+    if (!clean(log, "after") && result == 0) result = Finding;
+    return result;
+}
+
+int main(int argc, const char *argv[])
+{
+    alarm(16); // Independent limit even if the LaunchServices client goes away.
     @autoreleasepool {
-        NSRunningApplication *app = NSRunningApplication.currentApplication;
-        BOOL startedInactive = app && !app.active;
-        OSStatus status = ReceiveShortcut(8.0, NULL, matched);
-        *background = startedInactive && !app.active;
-        return status;
+        if (argc != 4 || (strcmp(argv[1], "initial") && strcmp(argv[1], "relaunch") &&
+                          strcmp(argv[1], "human"))) return HarnessError;
+        NSString *identifier = [NSString stringWithUTF8String:argv[2]];
+        if (![identifier hasPrefix:@"org.ccp.s3.x"] ||
+            ![NSBundle.mainBundle.bundleIdentifier isEqualToString:identifier]) return HarnessError;
+        NSString *profile = [NSString stringWithUTF8String:argv[3]];
+        if (!profile.isAbsolutePath || setenv("CCP_USERDATA_DIR", argv[3], 1)) return HarnessError;
+        NSString *name = [NSString stringWithUTF8String:argv[1]];
+        FILE *log = fopen([profile stringByAppendingPathComponent:name].fileSystemRepresentation, "wx");
+        if (!log) return HarnessError;
+        setvbuf(log, NULL, _IONBF, 0);
+        fprintf(log, "launch=%s pid=%d identity_verified=1\n", argv[1], getpid());
+        int result = measure(log, argv[1]);
+        fprintf(log, "completed=%s exit=%d\n", argv[1], result);
+        fclose(log);
+        return result;
     }
 }
