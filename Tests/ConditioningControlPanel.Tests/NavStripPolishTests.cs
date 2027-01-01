@@ -81,8 +81,8 @@ public class NavStripPolishTests
     [Fact]
     public void PlayPillsFollowThePageOrder()
     {
-        Assert.Equal(new[] { "playeyes", "deeper" },   // declutter wave 2: Games left for the launcher
-            NavStripRules.Pills(NavSections.Play).Select(t => t.Key).Take(3).ToArray());
+        Assert.Equal(new[] { "playeyes", "deeper", "play" },   // The last pill opens Games in the launcher.
+            NavStripRules.Pills(NavSections.Play).Select(t => t.Key).ToArray());
     }
 
     [Fact]
