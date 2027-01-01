@@ -6,6 +6,8 @@ internal static class MacWindow
     private const string ObjC = "/usr/lib/libobjc.A.dylib";
     [DllImport("/System/Library/Frameworks/Foundation.framework/Foundation")]
     private static extern nint NSHomeDirectory();
+    [DllImport("/usr/lib/libSystem.B.dylib")] internal static extern int pthread_main_np();
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint StringFrom(nint obj, nint sel, string value);
     [DllImport(ObjC)] private static extern nint objc_getClass(string name);
     [DllImport(ObjC)] private static extern nint sel_registerName(string name);
     [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern nint Send(nint obj, nint sel);
@@ -18,13 +20,20 @@ internal static class MacWindow
     private static nint Get(nint obj, string name) => Send(obj, sel_registerName(name));
     private static string? Text(nint value) => Marshal.PtrToStringUTF8(Get(value, "UTF8String"));
 
-    public static bool Isolated(string id)
+    public static bool TemporaryHome()
     {
-        var home = Text(NSHomeDirectory());
-        var bundle = Get(objc_getClass("NSBundle"), "mainBundle");
-        return id.StartsWith("org.ccp.s5.x", StringComparison.Ordinal) && Text(Get(bundle, "bundleIdentifier")) == id
-            && home == Path.Combine(Environment.CurrentDirectory, "home");
+        // Foundation may spell the runner temp root /var or /private/var. Python resolves it.
+        var home = NSHomeDirectory();
+        var expected = Path.Combine(Environment.CurrentDirectory, "home");
+        var path = StringFrom(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), expected);
+        var resolved = Text(Get(home, "stringByResolvingSymlinksInPath"));
+        return resolved != null && resolved == Text(Get(path, "stringByResolvingSymlinksInPath"))
+            && Directory.Exists(expected) && Environment.GetEnvironmentVariable("HOME") == expected;
     }
+
+    public static bool OwnBundle(string id) =>
+        id.StartsWith("org.ccp.s5.x", StringComparison.Ordinal)
+        && Text(Get(Get(objc_getClass("NSBundle"), "mainBundle"), "bundleIdentifier")) == id;
 
     // Only the NSWindow containing this WKWebView. No desktop enumeration or screen recording API.
     public static bool Capture(IAppleWKWebViewPlatformHandle apple)

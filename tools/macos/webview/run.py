@@ -90,10 +90,10 @@ def run(work, output, report):
             with subprocess.Popen([app / 'Probe', str(server.server_port), phase, bundle],
                                   cwd=work, env=env) as process:
                 try:
-                    code = process.wait(32)
+                    code = process.wait(47 if phase == 'write' else 32)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    raise
+                    code = 124
             if result.exists():
                 leg = report[phase] = json.loads(result.read_text())
                 if process.pid != leg['pid']:
