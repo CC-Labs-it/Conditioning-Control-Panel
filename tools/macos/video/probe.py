@@ -24,6 +24,14 @@ def pattern(path):
             clip.write(bytes([128]) * (160 * 96 // 2))
 
 
+def sdk_version(output):
+    # The CLI can emit terminal progress (OSC), colors (CSI) and first-run messages.
+    text = output.decode("utf-8-sig", errors="replace")
+    text = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    versions = re.findall(r"(?m)^[ \t]*([0-9]+\.[0-9]+\.[0-9]+)[ \t]*$", text.replace("\r", "\n"))
+    return versions[0] if len(set(versions)) == 1 else None
+
+
 def run(work, report):
     deadline = time.monotonic() + 210
     env = dict(PATH=os.environ["PATH"], HOME=str(work), TMPDIR=str(work),
@@ -37,39 +45,58 @@ def run(work, report):
         print(f"stage={stage}", file=report, flush=True)
         with subprocess.Popen(args, env=env, cwd=work, start_new_session=True,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT) as proc:
+                              stderr=subprocess.PIPE) as proc:
             if stage == "playback":
                 print(f"pid={proc.pid}", file=report, flush=True)
             try:
-                output, _ = proc.communicate(timeout=min(limit, deadline - time.monotonic()))
+                output, errors = proc.communicate(timeout=min(limit, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 raise
+            if stage in ("sdk", "sdk_property"):
+                print(f"{stage}_stdout_bytes={len(output)} stderr_bytes={len(errors)}", file=report)
             if proc.returncode:
+                output += errors
                 if allow_unsigned and b"not signed at all" in output:
-                    return ""
+                    return False
                 codes = sorted(set(re.findall(rb"\b(?:NU|CS|NETSDK|MSB|AVLN)\d+\b", output)))
                 print(f"exit={proc.returncode} codes={b','.join(codes).decode()}", file=report)
                 raise RuntimeError(stage)
-            return output.decode(errors="replace").strip()
+            # codesign --display writes details to stderr even when it succeeds.
+            return True if allow_unsigned else output
 
     mac = platform.mac_ver()[0]
     if platform.machine() != "arm64" or not re.fullmatch(r"\d+(\.\d+)*", mac) or int(mac.split(".")[0]) < 15:
         raise RuntimeError("requires macOS 15+ arm64")
     root = Path.cwd()
-    sha = command("revision", "git", "-C", root, "rev-parse", "--verify", "HEAD")
+    sha = command("revision", "git", "-C", root, "rev-parse", "--verify", "HEAD").decode("ascii").strip()
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
         raise RuntimeError("invalid revision")
     print(f"os=macOS-{mac} arch=arm64 sha={sha}", file=report)
-    sdk = command("sdk", "dotnet", "--version")
-    if not re.fullmatch(r"10\.\d+\.\d+", sdk):
-        raise RuntimeError("requires .NET 10 SDK")
-    print(f"sdk={sdk} VideoLAN.LibVLC.Mac=3.1.3.2 LibVLCSharp=3.10.1 Avalonia=12.2.1", file=report)
-    env["DOTNET_ROOT"] = str(Path(shutil.which("dotnet")).resolve().parent)
+    print("stage=sdk_lookup", file=report)
+    host = shutil.which("dotnet", path=env["PATH"])
+    if not host:
+        raise RuntimeError("dotnet missing from PATH")
+    dotnet = Path(host).resolve()
+    env.update(DOTNET_ROOT=str(dotnet.parent), DOTNET_ROOT_ARM64=str(dotnet.parent))
+    # Pin selection in the isolated working directory, including on multi-SDK runners.
+    (work / "global.json").write_text(
+        '{"sdk":{"version":"10.0.100","rollForward":"latestFeature","allowPrerelease":false}}')
     project = root / "tools/macos/video/VideoProbe.csproj"
+    sdk = sdk_version(command("sdk", dotnet, "--version", limit=20))
+    if sdk is None:
+        # Ask for the selected SDK only. Runtime versions and installed SDK lists are ambiguous.
+        sdk = sdk_version(command("sdk_property", dotnet, "msbuild", project,
+                                  "-nologo", "-getProperty:NETCoreSdkVersion", limit=20))
+    if sdk is None:
+        raise RuntimeError("unrecognized SDK output")
+    print(f"sdk={sdk}", file=report)
+    if not sdk.startswith("10.0."):
+        raise RuntimeError("requires .NET 10.0.x SDK")
+    print("VideoLAN.LibVLC.Mac=3.1.3.2 LibVLCSharp=3.10.1 Avalonia=12.2.1", file=report)
     app = work / "VideoProbe.app"
     contents = app / "Contents"
     binaries = contents / "MacOS"
@@ -79,11 +106,14 @@ def run(work, report):
     config.write_text('<configuration><packageSources><clear/>'
                       '<add key="nuget.org" value="https://api.nuget.org/v3/index.json"/>'
                       '</packageSources></configuration>')
-    command("publish", "dotnet", "publish", project, "-c", "Release", "-r", "osx-arm64",
+    command("publish", dotnet, "publish", project, "-c", "Release", "-r", "osx-arm64",
             "--artifacts-path", work / "build", f"-p:RestoreConfigFile={config}", "--disable-build-servers",
             "-o", binaries, limit=150)
 
     # Preserve the RID tree and keep plugin resources outside the app's executable directory.
+    print("stage=package_layout", file=report)
+    if not (binaries / "libvlc/osx-arm64/lib/vlc/plugins").is_dir():
+        raise RuntimeError("missing osx-arm64 plugin tree")
     (binaries / "libvlc").rename(resources / "libvlc")
     lib = resources / "libvlc/osx-arm64/lib"
     plugins = lib / "vlc/plugins"
@@ -93,6 +123,7 @@ def run(work, report):
     print(f"plugin_dylibs={len(list(plugins.glob('*.dylib')))}", file=report)
 
     executable = binaries / "VideoProbe"
+    command("arm64_apphost", "/usr/bin/lipo", executable, "-verify_arch", "arm64")
     with (contents / "Info.plist").open("xb") as info:
         plistlib.dump(dict(CFBundleExecutable="VideoProbe", CFBundleIdentifier="org.ccp.probe.video",
                            CFBundlePackageType="APPL", CFBundleVersion="1",
