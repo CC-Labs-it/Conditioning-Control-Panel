@@ -13,8 +13,8 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: build-macos-ci-gate-a
-      cancel-in-progress: true
+      group: build-macos-ci-gate-a-${{ github.sha }}
+      cancel-in-progress: false
     env:
       GIT_LFS_SKIP_SMUDGE: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -31,7 +31,8 @@ jobs:
         env:
           STAGING_SHA: ${{ github.sha }}
         run: |
-          mkdir -p "$RUNNER_TEMP/mac-results" "$RUNNER_TEMP/mac-proofs" "$RUNNER_TEMP/mac-profiles/build"
+          mkdir "$RUNNER_TEMP/mac-results" "$RUNNER_TEMP/mac-proofs" "$RUNNER_TEMP/mac-profiles"
+          mkdir "$RUNNER_TEMP/mac-profiles/build"
           echo "CCP_USERDATA_DIR=$RUNNER_TEMP/mac-profiles/build" >> "$GITHUB_ENV"
           {
             echo "Dispatch $STAGING_SHA"
@@ -62,6 +63,7 @@ jobs:
       # Run the optional checks before the long test suite. A failed check must
       # stay red without suppressing independent probes or their evidence.
       - name: Run Mac smoke harness when present
+        id: smoke
         if: hashFiles('CCP.MacSmoke/CCP.MacSmoke.csproj') != ''
         timeout-minutes: 10
         run: |
@@ -69,20 +71,36 @@ jobs:
           test ! -L CCP.MacSmoke/CCP.MacSmoke.csproj
           git diff --quiet HEAD -- CCP.MacSmoke/CCP.MacSmoke.csproj
           export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/smoke"
-          mkdir -p "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence"
+          mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/mac-smoke"
           collect() {
             local rc=$?
-            local root="$RUNNER_TEMP/mac-evidence"
-            if [[ -L "$root" || ! -f "$root/smoke-window.json" || ! -s "$root/smoke-window.json" || -L "$root/smoke-window.json" ]]; then
-              echo "::error::Missing or invalid smoke evidence"
-              exit 1
-            fi
-            mv "$root" "$RUNNER_TEMP/mac-proofs/smoke" || exit 1
+            local root="$RUNNER_TEMP/mac-evidence" dest="$RUNNER_TEMP/mac-smoke"
+            [[ -d "$root" && ! -L "$root" && ! -L "$dest" ]] || exit 1
+            for file in smoke-window.json main-window.png; do
+              if [[ -f "$root/$file" && -s "$root/$file" && ! -L "$root/$file" ]]; then
+                mv "$root/$file" "$dest/$file" || exit 1
+              else
+                echo "::error::Missing or invalid smoke file $file"
+                rc=1
+              fi
+            done
             exit "$rc"
           }
           trap collect EXIT
           dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/mac-evidence"
+      - name: Upload smoke report and captured window immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-smoke
+          path: |
+            ${{ runner.temp }}/mac-smoke/smoke-window.json
+            ${{ runner.temp }}/mac-smoke/main-window.png
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Probe the app bundle when present
+        id: bundle
         if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('packaging/macos/probe-bundle.sh') != '' }}
         timeout-minutes: 10
         run: |
@@ -90,30 +108,51 @@ jobs:
           test ! -L packaging/macos/probe-bundle.sh
           git diff --quiet HEAD -- packaging/macos/probe-bundle.sh
           export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/bundle"
-          mkdir -p "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence"
+          root="$RUNNER_TEMP/mac-evidence"
+          dest="$RUNNER_TEMP/mac-proofs/bundle"
+          mkdir -p "$root"
+          [[ ! -L "$root" && ! -L "$root/bundle" && ! -e "$root/bundle" ]]
+          mkdir "$CCP_USERDATA_DIR" "$dest"
           collect() {
             local rc=$?
-            local root="$RUNNER_TEMP/mac-evidence"
-            if [[ -L "$root" || -L "$root/bundle" || ! -f "$root/bundle/evidence.json" || ! -s "$root/bundle/evidence.json" || -L "$root/bundle/evidence.json" ]]; then
-              echo "::error::Missing or invalid bundle evidence"
-              exit 1
-            fi
-            mv "$root/bundle" "$RUNNER_TEMP/mac-proofs/bundle" || exit 1
+            [[ ! -L "$root" && ! -L "$root/bundle" && ! -L "$dest" ]] || exit 1
+            for file in evidence.json bundle.zip; do
+              if [[ -f "$root/bundle/$file" && -s "$root/bundle/$file" && ! -L "$root/bundle/$file" ]]; then
+                mv "$root/bundle/$file" "$dest/$file" || exit 1
+              else
+                echo "::error::Missing or invalid bundle file $file"
+                rc=1
+              fi
+            done
             exit "$rc"
           }
           trap collect EXIT
           bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
       - name: Run tracked Mac probes from the repository root
+        id: probes
         if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
         run: |
           python3 - <<'PY'
-          import os, signal, subprocess, sys
+          import os, re, signal, subprocess, sys
           from pathlib import Path
 
           temp = Path(os.environ["RUNNER_TEMP"])
           root = Path.cwd()
           failed = []
-          for name in ("overlay", "panic", "video", "webview", "audio", "native"):
+          sha = os.environ["GITHUB_SHA"]
+          reports = {
+              "overlay": r"status\.txt",
+              "panic": r"run\.[A-Za-z0-9]{8}",
+              "video": r"probe\.txt",
+              "webview": r"result\.json",
+              "audio": r"probe\.txt",
+              "native": r"probe\.json",
+          }
+          captures = {
+              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)\.png)",
+              "webview": rf"{sha}-[0-9]+\.png",
+          }
+          for name, report in reports.items():
               script = Path("tools/macos") / name / "probe.sh"
               result = temp / "mac-results" / f"{name}.txt"
               entry = subprocess.check_output(["git", "ls-tree", "HEAD", "--", script], text=True)
@@ -132,7 +171,10 @@ jobs:
               evidence.mkdir(exist_ok=True)
               output = evidence / name
               if evidence.is_symlink() or output.is_symlink() or output.exists():
-                  sys.exit(f"Refusing stale or linked evidence for {name}")
+                  print(f"::error::Refusing stale or linked evidence for {name}")
+                  result.write_text("stale or linked output\n")
+                  failed.append(name)
+                  continue
               profile = temp / "mac-profiles" / name
               profile.mkdir()
               env = dict(os.environ, CCP_USERDATA_DIR=str(profile))
@@ -146,41 +188,92 @@ jobs:
                   proc.wait()
                   result.write_text("timeout\n")
                   code = 124
-              if (evidence.is_symlink() or output.is_symlink() or not output.is_dir()
-                      or any(p.is_symlink() for p in output.rglob("*"))
-                      or not any(p.is_file() and p.stat().st_size for p in output.glob("*")
-                                 if not p.name.startswith("."))):
+              dest = temp / "mac-proofs" / name
+              dest.mkdir()
+              found = False
+              if not evidence.is_symlink() and output.is_dir() and not output.is_symlink():
+                  if any(p.is_symlink() for p in output.rglob("*")):
+                      print(f"::error::Linked evidence for {name}")
+                      code = code or 1
+                  for file in output.iterdir():
+                      primary = bool(re.fullmatch(report, file.name))
+                      if not (primary or re.fullmatch(captures.get(name, ""), file.name)):
+                          continue
+                      if file.is_symlink() or not file.is_file() or file.stat().st_size == 0:
+                          code = code or 1
+                          continue
+                      file.rename(dest / file.name)
+                      found |= primary
+              if not found:
                   print(f"::error::Missing or invalid evidence for {name}")
                   with result.open("a") as log:
                       log.write("missing or invalid evidence\n")
-                  failed.append(name)
-                  continue
-              output.rename(temp / "mac-proofs" / name)
+                  code = code or 1
               if code:
                   failed.append(name)
           if failed:
               sys.exit("Failed Mac probes: " + ", ".join(failed))
           PY
+      - name: Record staging outcomes before tests
+        if: always()
+        run: |
+          {
+            echo "sha=$GITHUB_SHA arch=$(uname -m) macos=$(sw_vers -productVersion)"
+            echo "sdk=${{ steps.sdk.outcome }} build=${{ steps.build.outcome }}"
+            if [[ -f "$RUNNER_TEMP/mac-results/runner.txt" ]]; then
+              grep -E '^[[:space:]]*(Version: +[0-9.]+|RID: +osx-arm64)$' "$RUNNER_TEMP/mac-results/runner.txt" || echo 'SDK metadata unavailable'
+            fi
+            echo "smoke=${{ steps.smoke.outcome }} bundle=${{ steps.bundle.outcome }} probes=${{ steps.probes.outcome }}"
+            for name in overlay panic video webview audio native; do
+              file="$RUNNER_TEMP/mac-results/$name.txt"
+              if [[ -f "$file" && ! -L "$file" ]]; then
+                printf '%s ' "$name"
+                grep -E '^(absent|invalid path|stale or linked output|timeout|exit -?[0-9]+|missing or invalid evidence)$' "$file" || echo invalid
+              fi
+            done
+          } > "$RUNNER_TEMP/mac-status.txt"
+      - name: Upload small diagnostics before the bundle archive
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-diagnostics
+          path: ${{ runner.temp }}/mac-status.txt
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-arm64-evidence
-          path: ${{ runner.temp }}/mac-proofs/
+          path: |
+            ${{ runner.temp }}/mac-proofs/bundle/evidence.json
+            ${{ runner.temp }}/mac-proofs/bundle/bundle.zip
+            ${{ runner.temp }}/mac-proofs/overlay/status.txt
+            ${{ runner.temp }}/mac-proofs/overlay/*-${{ github.sha }}-*.txt
+            ${{ runner.temp }}/mac-proofs/overlay/*-${{ github.sha }}-*.png
+            ${{ runner.temp }}/mac-proofs/panic/run.*
+            ${{ runner.temp }}/mac-proofs/video/probe.txt
+            ${{ runner.temp }}/mac-proofs/webview/result.json
+            ${{ runner.temp }}/mac-proofs/webview/${{ github.sha }}-*.png
+            ${{ runner.temp }}/mac-proofs/audio/probe.txt
+            ${{ runner.temp }}/mac-proofs/native/probe.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Run the Core and Avalonia test projects from core-linux
+        id: core_tests
         if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
         run: |
           failed=0
           test_project() {
-            local project=$1 run=$2
+            local project=$1 run=$2 rc=0
             shift 2
-            mkdir -p "$RUNNER_TEMP/mac-profiles/$run"
+            mkdir "$RUNNER_TEMP/mac-profiles/$run" "$RUNNER_TEMP/mac-results/$run"
             CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/$run" \
               dotnet test "Tests/$project/$project.csproj" -c Release "$@" \
                 --logger "trx;LogFileName=$run.trx" --results-directory "$RUNNER_TEMP/mac-results/$run" \
-                || failed=1
+                || rc=$?
+            printf '%s %d\n' "$run" "$rc" >> "$RUNNER_TEMP/mac-results/tests.tsv"
+            if (( rc != 0 )); then failed=1; fi
           }
           frame=ConditioningControlPanel.Tests.BoardTilesTests.A_frame_fits_the_budget
           test_project CCP.Core.Tests core --filter "FullyQualifiedName!=$frame"
@@ -195,15 +288,85 @@ jobs:
           test_project CCP.Avalonia.Migration.Tests in-place
           CCP_MIGRATION_COPIED=1 test_project CCP.Avalonia.Migration.Tests copied --no-build
           exit "$failed"
+      - name: Extract first-group failures without test output or attachments
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          def clean(value):
+              value = " ".join(value.split())
+              if re.search(r"(?i)authorization|bearer |password|secret|cookie|(?:api[_-]?key|token)\s*[:=]|gh[pousr]_|github_pat_|sk-", value):
+                  return "[sensitive message omitted]"
+              value = re.sub(r"https?://\S+|\S+@\S+|(?:[A-Za-z]:[\\/]|/(?:Users|home|private|var|tmp)/)\S+", "[redacted]", value)
+              return re.sub(r"\b(?=[A-Za-z0-9_+/=-]*[0-9])[A-Za-z0-9_+/=-]{32,}", "[redacted]", value)[:800]
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          root = temp / "mac-results"
+          index = root / "tests.tsv"
+          invalid = False
+          with (temp / "mac-first-tests.txt").open("x") as out:
+              print("sha", os.environ["GITHUB_SHA"], "group", "${{ steps.core_tests.outcome }}", file=out)
+              rows = index.read_text().splitlines() if index.is_file() and not index.is_symlink() else []
+              for row in rows:
+                  if not re.fullmatch(r"(core|frame|CCP[.][A-Za-z.]+[.]Tests|in-place|copied) [0-9]+", row):
+                      invalid = True
+                      continue
+                  run, rc = row.split()
+                  print(run, "exit", rc, file=out)
+                  trx = root / run / (run + ".trx")
+                  try:
+                      if trx.is_symlink() or trx.parent.is_symlink() or not trx.is_file():
+                          raise ValueError()
+                      tree = ET.parse(trx)
+                      counts = tree.find(".//{*}Counters")
+                      if counts is None:
+                          raise ValueError()
+                      print(" ".join(f"{key}={int(counts.get(key, 0))}" for key in ("total", "passed", "failed", "notExecuted")), file=out)
+                      for test in tree.iterfind(".//{*}UnitTestResult"):
+                          if test.get("outcome") in ("Passed", "NotExecuted"):
+                              continue
+                          name = test.get("testName", "unknown").split("(")[0]
+                          message = test.findtext(".//{*}ErrorInfo/{*}Message") or "No test message"
+                          name = re.sub(r"[^A-Za-z0-9_.+\x60]", "_", name)[:300]
+                          print(name, clean(message), sep=" | ", file=out)
+                  except (OSError, ET.ParseError, ValueError):
+                      print("Missing or incomplete TRX", file=out)
+                      invalid = True
+          if invalid or (not rows and "${{ steps.core_tests.outcome }}" == "success"):
+              sys.exit("Incomplete first-group test results")
+          PY
+      - name: Upload first-group results before shards
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-first-tests
+          path: ${{ runner.temp }}/mac-first-tests.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run all CCP.Avalonia.Tests shards and check the total
+        id: shards
         if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/shards"
           mkdir -p "$CCP_USERDATA_DIR"
           bash .github/scripts/avalonia-tests-sharded.sh 2>&1 | tee "$RUNNER_TEMP/mac-results/avalonia-shards.txt"
+      - name: Retain shard totals even on failure
+        if: always()
+        run: |
+          {
+            echo "sha=$GITHUB_SHA shards=${{ steps.shards.outcome }}"
+            log="$RUNNER_TEMP/mac-results/avalonia-shards.txt"
+            if [[ -f "$log" && ! -L "$log" ]]; then
+              grep -Eo 'avalonia shards ran [0-9]+ of [0-9]+ tests|(Total|Passed|Failed|Skipped): +[0-9]+' "$log" || true
+            fi
+          } > "$RUNNER_TEMP/mac-shards.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-arm64-results
-          path: ${{ runner.temp }}/mac-results/
+          path: ${{ runner.temp }}/mac-shards.txt
+          if-no-files-found: error
           retention-days: 7
