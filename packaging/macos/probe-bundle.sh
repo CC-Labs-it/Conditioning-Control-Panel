@@ -3,7 +3,7 @@
 set -euo pipefail
 export GIT_LFS_SKIP_SMUDGE=1
 umask 077
-if [[ $# != 1 || $1 != /* || ! -f packaging/macos/BundleProbe.csproj ]]; then
+if [[ $# != 1 || $1 != /* || ! -f CCP.Avalonia/CCP.Avalonia.csproj ]]; then
     echo 'Run bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence" from the repository root.' >&2
     exit 2
 fi

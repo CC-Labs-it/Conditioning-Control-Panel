@@ -1,35 +1,38 @@
-# S8 | Owner review of the diagnostic bundle
+# S8 | Owner review of the Avalonia bundle
 
-**Pending on Apple silicon.** Signing, startup and persistence have no Mac result yet.
-On a clean macOS 15+ runner with the native .NET 10 SDK, Python 3, Apple command line
-tools and `sandbox-exec`, run this once from the checkout root.
+**Mac launch unproven.** Signing, re-sign behavior and the foreground window check
+need a clean macOS 15+ Apple silicon CI runner. After the same checkout's .NET 10
+`dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64`, run this command from the root.
 
 ```bash
 bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
 ```
 
-The framework-dependent background app links this checkout's `SandboxNet.cs`. Build and
-launch deny network access. The temporary identifier and ad hoc signature need no
-certificate or entitlements because the probe uses neither hardened runtime nor protected
-devices. It starts no desktop head, account services or effects.
+The foreground app uses the Release apphost, managed runtime dependencies, arm64
+libraries, language files and notices. Loose media stays out. The script signs staged
+native libraries before the bundle. This temporary ID needs no certificate or
+entitlements for an ordinary desktop launch without hardened runtime or device access.
 
-**Evidence.** Review `mac-evidence/bundle/bundle.zip` for `evidence.json` and, on success,
-`BundleProbe.app`. Check the commit, OS and SDK. Each run must pass strict signature
-verification, report its own PID and Core Foundation bundle ID within 15 seconds and
-acknowledge quit with exit 0 within 5 seconds. The final launch uses the extracted zip.
-Direct execution leaves Finder launch and product startup untested.
+**Use only the script.** Opening the app directly omits the network denial and isolated
+home. The script runs the extracted apphost once with `--panel` and a fresh
+`CCP_USERDATA_DIR` containing only `OfflineMode` and `GentleVisuals` set true.
+It sends no input, accepts no consent and starts no session.
 
-| Potential feature | Access to assess separately |
+**Evidence.** Inspect `mac-evidence/bundle/bundle.zip` and `evidence.json` for the
+commit, assembly SHA-256, seals and launch result. A signed archive can accompany a
+failed launch. Require the active bundle and an on-screen window matching the
+400 x 215 point splash owned by the launched PID within 30 seconds, then exit 0
+within 10 seconds of SIGTERM. This checks window metadata only. Appearance, full
+initialization and onboarding remain unverified.
+
+| Feature | Potential permission |
 | --- | --- |
-| Webcam tracking, voice input | Camera and Microphone respectively. Apple speech recognition adds Speech Recognition. |
-| Screen OCR or system audio capture | Screen & System Audio Recording, scoped to the capture API |
-| Global key observation or controlling other apps | Input Monitoring or Accessibility as applicable. Assess registered shortcuts separately. |
-| Notifications, device discovery | Notification authorization, Local Network for LAN discovery or Bluetooth for direct BLE |
+| Webcam and voice input | Camera and Microphone respectively |
+| Screen OCR or system audio capture | Screen & System Audio Recording |
+| Global input observation or UI control | Input Monitoring or Accessibility, depending on API |
+| Alerts and device discovery | Notifications, Local Network for LAN or Bluetooth for BLE |
 
-**Recommendation.** Keep ad hoc signing limited to diagnostics. Compare each CDHash and
-`matches_initial_requirement` after re-signing unchanged code and after changing only
-the bundle build number. A mismatch means the original signing requirement rejected
-the new build. The repeat launches test whether the synthetic `OfflineMode` and
-`GentleVisuals` flags survive in a temporary `CCP_USERDATA_DIR`. Since the probe never
-requests or reads macOS privacy grants, their persistence remains unknown. Treat any
-rebuild as potentially requiring fresh authorization.
+**Recommendation.** Keep ad hoc signing diagnostic only. Compare CDHashes and
+`matches_initial_requirement` after an unchanged re-sign and a build number change.
+Rejection indicates loss of signing continuity. The probe never requests or reads
+privacy grants, so their persistence across builds remains unknown.
