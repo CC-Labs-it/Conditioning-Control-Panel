@@ -455,12 +455,15 @@ public sealed class ClickthroughCamVoiceFixesTests
 
             // Rapid stop click.
             tab.BtnBlinkTrainerStartStopTracker_Click(null, new RoutedEventArgs());
-            for (int i = 0; i < 200 && (tracker.IsRunning || tracker.IsClosing); i++)
+            for (int i = 0; i < 200 && (tracker.IsRunning || tracker.IsClosing ||
+                !btn.IsEnabled || label.Text != "Start tracker"); i++)
             {
                 Dispatcher.UIThread.RunJobs();
                 await Task.Delay(25);
             }
+            Dispatcher.UIThread.RunJobs();
             Assert.False(tracker.IsRunning);
+            Assert.False(tracker.IsClosing);
             Assert.True(second.Disposed);
             Assert.Equal("Start tracker", label.Text);
             Assert.True(btn.IsEnabled);
