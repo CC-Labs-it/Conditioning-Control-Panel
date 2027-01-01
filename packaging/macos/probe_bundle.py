@@ -22,6 +22,8 @@ EXE = Path("Contents/MacOS") / NAME
 PLIST = Path("Contents/Info.plist")
 LICENSE = Path("LICENSE")
 RESOURCES = Path("Contents/Resources")
+LINK = EXE.parent / "Localization"
+TARGET = "../Resources/Localization"
 IDENTIFIER = "invalid.example.ccp.bundleprobe"
 FLAGS = {"OfflineMode": True, "GentleVisuals": True}
 OFFLINE = ["/usr/bin/sandbox-exec", "-p", "(version 1) (allow default) (deny network*)"]
@@ -65,7 +67,6 @@ def environment(work, report):
 
 
 def payload(build):
-    # The CI job builds CCP.Avalonia.csproj -c Release -r osx-arm64 before this step.
     deps = NAME + ".deps.json"
     config = NAME + ".runtimeconfig.json"
     manifest = json.loads((build / deps).read_bytes())
@@ -85,8 +86,7 @@ def payload(build):
     for pattern in ("Localization/Languages/*.json", "ThirdPartyNotices/*.txt"):
         files.update(p.relative_to(build) for p in build.glob(pattern))
     require(Path("Localization/Languages/en.json") in files, "missing-localization")
-    require(all(Path("ThirdPartyNotices", name) in files for name in ("FluentIcons.txt", "NLayer.txt")),
-            "missing-notices")
+    require(all(Path("ThirdPartyNotices", n) in files for n in ("FluentIcons.txt", "NLayer.txt")), "missing-notices")
     return files | {LICENSE}
 
 
@@ -98,11 +98,13 @@ def stage(app, report):
         root = Path.cwd() if path == LICENSE else BUILD
         src = root / path
         require(src.is_file() and src.resolve() == root.resolve() / path, "build-file")
-        folder = RESOURCES if path == LICENSE or path.parts[0] == "ThirdPartyNotices" else EXE.parent
+        folder = RESOURCES if path == LICENSE or len(path.parts) > 1 else EXE.parent
         expected.add(folder / path)
         dest = app / folder / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dest)
+    (app / LINK).symlink_to(TARGET, target_is_directory=True)
+    check_link(app)
     shutil.copyfile(SOURCE / PLIST.name, app / PLIST)
     require(run("lipo", "-archs", app / EXE).stdout.strip() == b"arm64", "host-architecture")
     require(b"CCP.Avalonia.dll\0" in (app / EXE).read_bytes(), "apphost-entry-point")
@@ -249,16 +251,27 @@ def launch(app, env, row):
     row["sandbox_flags_after_exit"] = True
 
 
+def check_link(app):
+    link = app / LINK
+    require(link.is_symlink() and os.readlink(link) == TARGET and link.is_dir()
+            and link.resolve(strict=True) == app.resolve() / RESOURCES / LINK.name, "localization-link")
+
+
 def archive(work, app, expected):
     paths = list(app.rglob("*"))
-    require(not any(p.is_symlink() for p in paths), "archive-symlink")
+    require(not any(p.is_symlink() and p != app / LINK for p in paths), "archive-symlink")
     require({p.relative_to(app) for p in paths if not p.is_dir()} == expected, "archive-files")
+    check_link(app)
     with zipfile.ZipFile(work / "bundle.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(app / RESOURCES / LICENSE, LICENSE)
         for path in sorted(expected):
             z.write(app / path, Path(app.name) / path)
+        info = zipfile.ZipInfo(str(Path(app.name) / LINK))
+        info.external_attr = 0o120777 << 16
+        z.writestr(info, TARGET)
     run("ditto", "-x", "-k", work / "bundle.zip", work / "unpacked")
     restored = work / "unpacked" / app.name
+    check_link(restored)
     require((restored / RESOURCES / LICENSE).read_bytes() == LICENSE.read_bytes(), "license-bytes")
     run("codesign", "--verify", "--deep", "--strict", restored)
     return restored
@@ -333,6 +346,9 @@ def main(root):
                 report["operation"] = next((v for v in error.cmd if v in ("--entitlements", "-r-", "--sign",
                     "--verify", "--remove-signature", "--display", "-dv")), "other")
                 report["reason"] = next((v for v in tags if v.encode() in (error.stderr or b"").lower()), "other")
+                component = re.search(rb"(?im)^ *in subcomponent: *(?:[^\r\n]*/)?([a-z0-9_+-][a-z0-9._+-]{0,99})\r?$", error.stderr or b"")
+                if component:
+                    report["component"] = component[1].decode("ascii")
     finally:
         # Never upload command output, the environment, paths, a crash log or a profile.
         data = json.dumps(report, indent=2) + "\n"
