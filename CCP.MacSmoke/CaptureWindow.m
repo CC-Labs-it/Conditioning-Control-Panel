@@ -78,6 +78,7 @@ static void capture(pid_t pid, SCWindow *window, NSString *path)
     config.height = (size_t)(filter.contentRect.size.height * filter.pointPixelScale);
     if (config.width < 640 || config.height < 360) exit(15);
     checkParent(pid);
+    fprintf(stderr, "capture-stage=screenshot-manager\n");
     [SCScreenshotManager captureImageWithFilter:filter configuration:config
         completionHandler:^(CGImageRef image, NSError *error) {
             if (error || !image) exit(13);
@@ -106,7 +107,7 @@ static void waitForShell(pid_t pid, NSString *path, int attempts)
 {
     findShell(pid, ^(SCWindow *window) {
         if (window) {
-            capture(pid, window, path);
+            dispatch_async(dispatch_get_main_queue(), ^{ capture(pid, window, path); });
         } else if (attempts > 1) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC),
                            dispatch_get_main_queue(), ^{ waitForShell(pid, path, attempts - 1); });
@@ -116,13 +117,71 @@ static void waitForShell(pid_t pid, NSString *path, int attempts)
     });
 }
 
+// Independent of ScreenCaptureKit. Resolve only the sandbox shell, both before
+// and after the window-only command. Never select by screen coordinates.
+static CGWindowID shellID(pid_t pid, CGSize *size)
+{
+    checkParent(pid);
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    CGWindowID match = 0;
+    for (NSDictionary *row in windows) {
+        int owner = [row[(__bridge id)kCGWindowOwnerPID] intValue];
+        if (owner != pid) continue;
+        CGWindowID wid = [row[(__bridge id)kCGWindowNumber] unsignedIntValue];
+        CGRect frame;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)row[(__bridge id)kCGWindowBounds], &frame)) continue;
+        if (![row[(__bridge id)kCGWindowAlpha] doubleValue]) continue;
+        if (!isShell(pid, owner, wid, [row[(__bridge id)kCGWindowLayer] intValue],
+                     [row[(__bridge id)kCGWindowIsOnscreen] boolValue], frame.size.width,
+                     frame.size.height, [row[(__bridge id)kCGWindowName] UTF8String])) continue;
+        if (match) exit(12);
+        match = wid;
+        *size = frame.size;
+    }
+    return match;
+}
+
+static int windowOnly(pid_t pid, NSString *path)
+{
+    CGSize size = CGSizeZero;
+    CGWindowID wid = 0;
+    for (int i = 0; i < 40 && !(wid = shellID(pid, &size)); i++) usleep(250000);
+    if (!wid) return 17;
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
+    task.arguments = @[@"-x", @"-o", [NSString stringWithFormat:@"-l%u", wid], path];
+    fprintf(stderr, "capture-stage=window-command\n");
+    if (shellID(pid, &size) != wid) return 14;
+    if (![task launchAndReturnError:NULL]) return 19;
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) return 19;
+    if (shellID(pid, &size) != wid) return 14;
+    NSData *png = [NSData dataWithContentsOfFile:path];
+    if (!png || png.length < 8 || memcmp(png.bytes, "\211PNG\r\n\032\n", 8)) return 15;
+    for (int scale = 1; scale <= 2; scale++) {
+        size_t w = (size_t)size.width * scale, h = (size_t)size.height * scale;
+        if (!verifyPNG(png, w, h)) continue;
+        printf("%d %u %zu %zu\n", pid, wid, w, h);
+        return 0;
+    }
+    return 15;
+}
+
 int main(int argc, char **argv)
 {
     @autoreleasepool {
-        if (argc != 3 || atoi(argv[1]) <= 0) return 2;
-        checkParent(atoi(argv[1]));
+        if (argc != 4 || atoi(argv[1]) <= 0) return 2;
+        pid_t pid = atoi(argv[1]);
+        checkParent(pid);
+        fprintf(stderr, "capture-stage=preflight\n");
         if (!CGPreflightScreenCaptureAccess()) return 10;
-        waitForShell(atoi(argv[1]), [NSString stringWithUTF8String:argv[2]], 80);
+        NSString *path = [NSString stringWithUTF8String:argv[2]];
+        if (!strcmp(argv[3], "window-only")) return windowOnly(pid, path);
+        fprintf(stderr, "capture-stage=shareable-content\n");
+        waitForShell(pid, path, 80);
+        // Keep the main thread alive for macOS framework callbacks.
+        [[NSRunLoop mainRunLoop] run];
+        return 11;
     }
-    dispatch_main();
 }
