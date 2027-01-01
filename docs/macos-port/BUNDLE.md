@@ -18,6 +18,9 @@ home. The script runs the extracted apphost once with `--panel` and a fresh
 `CCP_USERDATA_DIR` containing only `OfflineMode` and `GentleVisuals` set true.
 It sends no input, accepts no consent and starts no session.
 
+The ZIP contains the only exported app copy. The repository's MIT `LICENSE` appears
+verbatim at the ZIP root and in `Contents/MacOS` beside `ThirdPartyNotices`.
+
 **Evidence.** Inspect `mac-evidence/bundle/bundle.zip` and `evidence.json` for the
 commit, assembly SHA-256, seals and launch result. A signed archive can accompany a
 failed launch. Require the active bundle and an on-screen window matching the

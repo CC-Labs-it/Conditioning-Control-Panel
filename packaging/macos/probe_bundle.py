@@ -20,6 +20,7 @@ NAME = "CCP.Avalonia"
 BUILD = Path(NAME) / "bin/Release/net10.0/osx-arm64"
 EXE = Path("Contents/MacOS") / NAME
 PLIST = Path("Contents/Info.plist")
+LICENSE = Path("LICENSE")
 IDENTIFIER = "invalid.example.ccp.bundleprobe"
 FLAGS = {"OfflineMode": True, "GentleVisuals": True}
 OFFLINE = ["/usr/bin/sandbox-exec", "-p", "(version 1) (allow default) (deny network*)"]
@@ -77,14 +78,17 @@ def payload(build):
     for pattern in ("Localization/Languages/*.json", "ThirdPartyNotices/*.txt"):
         files.update(p.relative_to(build) for p in build.glob(pattern))
     require(Path("Localization/Languages/en.json") in files, "missing-localization")
-    return files
+    require(all(Path("ThirdPartyNotices", name) in files for name in ("FluentIcons.txt", "NLayer.txt")),
+            "missing-notices")
+    return files | {LICENSE}
 
 
 def stage(app, report):
     files = payload(BUILD)
     for path in files:
-        src = BUILD / path
-        require(src.is_file() and src.resolve() == BUILD.resolve() / path, "build-file")
+        root = Path.cwd() if path == LICENSE else BUILD
+        src = root / path
+        require(src.is_file() and src.resolve() == root.resolve() / path, "build-file")
         dest = app / EXE.parent / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dest)
@@ -230,10 +234,12 @@ def archive(work, app, expected):
     require(not any(p.is_symlink() for p in paths), "archive-symlink")
     require({p.relative_to(app) for p in paths if not p.is_dir()} == expected, "archive-files")
     with zipfile.ZipFile(work / "bundle.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(app / EXE.parent / LICENSE, LICENSE)
         for path in sorted(expected):
             z.write(app / path, Path(app.name) / path)
     run("ditto", "-x", "-k", work / "bundle.zip", work / "unpacked")
     restored = work / "unpacked" / app.name
+    require((restored / EXE.parent / LICENSE).read_bytes() == LICENSE.read_bytes(), "license-bytes")
     run("codesign", "--verify", "--deep", "--strict", restored)
     return restored
 
@@ -244,7 +250,7 @@ def probe(work, out, report):
             and int(version.split(".")[0]) >= 15, "platform")
     commit = run("git", "rev-parse", "--verify", "HEAD").stdout.decode().strip()
     require(re.fullmatch("[0-9a-f]{40}", commit), "revision")
-    run("git", "diff", "--quiet", "HEAD", "--", SOURCE, NAME, "CCP.Core")
+    run("git", "diff", "--quiet", "HEAD", "--", SOURCE, NAME, "CCP.Core", LICENSE)
     report.update(commit=commit, macos=version, arch="arm64", stage="release-build")
     app = work / (NAME + ".app")
     env = environment(work, report)
@@ -276,8 +282,7 @@ def probe(work, out, report):
     require(hashlib.sha256(assembly.read_bytes()).hexdigest() == report["assembly_sha256"],
             "restored-assembly")
     report["archive_verified"] = True
-    # Retain only the pre-launch tree. Even a failed launch cannot add logs to the archive.
-    app.rename(out / app.name)
+    # Only export the pre-launch ZIP. Both unpacked trees stay in private scratch.
     (work / "bundle.zip").rename(out / "bundle.zip")
     report["stage"] = "launch"
     report["launch"] = dict(executable=NAME, argument="--panel", cdhash=row["cdhash"])

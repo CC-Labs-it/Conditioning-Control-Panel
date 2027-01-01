@@ -75,7 +75,7 @@ class ControllerTests(unittest.TestCase):
         self.child.kill.assert_called_once_with()
         self.assertEqual(self.row["exit"], -9)
 
-    def test_release_manifest_excludes_private_files(self):
+    def release_fixture(self):
         target = ".NETCoreApp,Version=v10.0/osx-arm64"
         package = {"runtime": {"lib/net10.0/Avalonia.dll": {}}}
         deps = {"runtimeTarget": {"name": target}, "targets": {target: {"Avalonia": package}}}
@@ -86,9 +86,18 @@ class ControllerTests(unittest.TestCase):
         en = self.work / "Localization/Languages/en.json"
         en.parent.mkdir(parents=True)
         en.touch()
+        return target, deps, manifest
+
+    def test_release_manifest_excludes_private_files(self):
+        target, deps, manifest = self.release_fixture()
+        notices = self.work / "ThirdPartyNotices"
+        notices.mkdir()
+        for name in ("FluentIcons.txt", "NLayer.txt"):
+            (notices / name).touch()
         with patch.object(probe, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"arm64")):
             files = probe.payload(self.work)
         self.assertIn(Path("Avalonia.dll"), files)
+        self.assertIn(Path("LICENSE"), files)
         self.assertNotIn(Path("settings.json"), files)
         deps["runtimeTarget"]["name"] = target.replace("arm64", "x64")
         manifest.write_text(json.dumps(deps))
@@ -111,6 +120,38 @@ class ControllerTests(unittest.TestCase):
             status = 1
             with self.assertRaisesRegex(probe.ProbeError, "requirement-check"):
                 probe.sign(self.work, self.row, "fixture")
+
+    def test_notice_bytes_in_app_and_zip(self):
+        app = self.work / "CCP.Avalonia.app"
+        notices = Path("ThirdPartyNotices")
+        sources = {notices / p.name: p for p in Path("CCP.Avalonia/ThirdPartyNotices").glob("*.txt")}
+        for folder in ("Assets/fonts", "Assets/emi/fonts", "ConditioningControlPanel/Fonts"):
+            sources.update({notices / p.name: p for p in Path(folder).rglob("OFL*.txt")})
+        self.release_fixture()
+        for dest, source in sources.items():
+            (self.work / dest).parent.mkdir(exist_ok=True)
+            (self.work / dest).write_bytes(source.read_bytes())
+        (self.work / "CCP.Avalonia").write_bytes(b"CCP.Avalonia.dll\0")
+        for name in ("CCP.Avalonia.dll", "CCP.Core.dll", "Avalonia.dll", "CCP.Avalonia.runtimeconfig.json"):
+            (self.work / name).touch()
+        with patch.object(probe, "BUILD", self.work), patch.object(probe, "run", side_effect=self.mac_tools):
+            expected = probe.stage(app, {})
+            seal = app / "Contents/_CodeSignature/CodeResources"
+            seal.parent.mkdir()
+            seal.touch()
+            probe.archive(self.work, app, expected)
+        with zipfile.ZipFile(self.work / "bundle.zip") as z:
+            self.assertEqual(z.read("LICENSE"), Path("LICENSE").read_bytes())
+            for path, source in {**sources, Path("LICENSE"): Path("LICENSE")}.items():
+                entry = app / "Contents/MacOS" / path
+                self.assertEqual(entry.read_bytes(), source.read_bytes())
+                self.assertEqual(z.read(str(entry.relative_to(self.work))), source.read_bytes())
+
+    def mac_tools(self, *args, **kwargs):
+        if args[0] == "ditto":
+            with zipfile.ZipFile(args[-2]) as z:
+                z.extractall(args[-1])
+        return subprocess.CompletedProcess(args, 0, stdout=b"arm64")
 
     def test_archive_rejects_profile_and_link(self):
         app = self.work / "Test.app"
