@@ -21,6 +21,7 @@ internal sealed class ProbeApp : Application
     private static readonly ConcurrentDictionary<string, object> Results = new();
     private static string stage = "entry", file = "";
     private static int exit = 2;
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(6);
 
     private static void Step(string name)
     {
@@ -40,7 +41,6 @@ internal sealed class ProbeApp : Application
             .Select(f => new { type = f.GetMethod()?.DeclaringType?.Name, method = f.GetMethod()?.Name,
                 line = f.GetFileLineNumber(), il = f.GetILOffset() }).ToArray();
     }
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(6);
     public override void Initialize()
     {
         Step("theme");
@@ -230,7 +230,9 @@ internal sealed class ProbeApp : Application
             Results["readyAt15s"] = WebViewZoom.IsReady(view.TryGetPlatformHandle());
             Results["scriptAt15s"] = await Eval("document.title") == "S5 Home";
             Step("capture");
-            Results["capture"] = handle is IAppleWKWebViewPlatformHandle apple && MacWindow.Capture(apple);
+            var capture = await MacWindow.Capture(view, id => Results["windowId"] = id);
+            Results["captureStatus"] = capture;
+            Results["capture"] = capture == "contrast-ok";
         }
         finally { window.Close(); }
     }
