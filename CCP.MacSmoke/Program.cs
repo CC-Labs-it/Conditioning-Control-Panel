@@ -28,8 +28,7 @@ internal static class Program
         public bool Ready { get; set; }
         public long? ReadyObservedAfterMs { get; set; }
         public int? CaptureExitCode { get; set; }
-        public string CaptureMethod { get; set; } = "ScreenCaptureKit";
-        public string? PrimaryFailure { get; set; }
+        public string CaptureMethod => "window-only";
         public List<string> CaptureDiagnostics { get; } = new();
         public Window? Capture { get; set; }
         public string? Screenshot { get; set; }
@@ -151,19 +150,7 @@ internal static class Program
                 report.Ready = true;
                 report.ReadyObservedAfterMs = elapsed.ElapsedMilliseconds;
                 report.Stage = "capture";
-                using var first = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
-                first.CancelAfter(TimeSpan.FromSeconds(25));
-                try { report.Capture = Capture(app, root, image, report, first.Token); }
-                catch (Exception e) when ((e is Failure or OperationCanceledException) &&
-                    report.CaptureExitCode is not (10 or 12 or 14 or 18))
-                {
-                    CheckRunning(app, limit.Token);
-                    report.PrimaryFailure = e is Failure ? e.Message : "ScreenCaptureKit timed out.";
-                    report.CaptureExitCode = null;
-                    report.CaptureMethod = "window-only";
-                    image = Path.Combine(root, "fallback.png");
-                    report.Capture = Capture(app, root, image, report, limit.Token);
-                }
+                report.Capture = Capture(app, root, image, report, limit.Token);
             }
             finally { Stop(app); }
 
@@ -226,8 +213,7 @@ internal static class Program
         var start = Isolated(Path.Combine(AppContext.BaseDirectory, "CaptureWindow"), root);
         start.ArgumentList.Add(app.Id.ToString());
         start.ArgumentList.Add(image);
-        start.ArgumentList.Add(report.CaptureMethod);
-        using var capture = Process.Start(start) ?? throw new Failure("Could not start ScreenCaptureKit probe.");
+        using var capture = Process.Start(start) ?? throw new Failure("Could not start window-only capture.");
         try
         {
             var errors = capture.StandardError.ReadToEndAsync(token);
@@ -237,8 +223,7 @@ internal static class Program
             report.CaptureExitCode = capture.ExitCode;
             // Keep only known stderr markers. Framework diagnostics can contain paths and names.
             var stderr = errors.GetAwaiter().GetResult();
-            foreach (var marker in new[] { "capture-stage=preflight", "capture-stage=shareable-content",
-                "capture-stage=screenshot-manager", "capture-stage=window-command", "NSInternalInconsistencyException",
+            foreach (var marker in new[] { "capture-stage=preflight", "capture-stage=window-command", "NSInternalInconsistencyException",
                 "NSInvalidArgumentException", "main thread", "uncaught exception", "could not create image" })
                 if (stderr.Contains(marker, StringComparison.OrdinalIgnoreCase))
                     report.CaptureDiagnostics.Add(report.CaptureMethod + " " + marker);
@@ -246,12 +231,9 @@ internal static class Program
                 throw new Failure(capture.ExitCode switch
                 {
                     10 => "Screenshot failed because macOS screen capture access is unavailable.",
-                    11 => "ScreenCaptureKit could not enumerate visible windows.",
                     12 => "Multiple matching shell windows.",
-                    13 => "ScreenCaptureKit could not capture the selected window.",
                     14 => "Window identity or visibility changed during capture.",
                     15 => "PNG failed decode, dimensions or content checks.",
-                    16 => "Could not write the private capture.",
                     17 => "Timed out waiting for a visible sandbox main window.",
                     18 => "App PID no longer belongs to the smoke runner.",
                     19 => "Window-only screencapture command failed.",

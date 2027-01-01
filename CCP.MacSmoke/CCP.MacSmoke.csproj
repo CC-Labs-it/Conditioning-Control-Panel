@@ -8,8 +8,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
 
-  <!-- Use the runner's Apple SDK for ScreenCaptureKit. Linux can build the managed driver. -->
+  <!-- Use the runner's Apple SDK for CoreGraphics and ImageIO. Linux can build the managed driver. -->
   <Target Name="BuildWindowCapture" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
-    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -fobjc-arc -fblocks -Wall -framework Foundation -framework CoreGraphics -framework ImageIO -framework ScreenCaptureKit CaptureWindow.m -o &quot;$(TargetDir)CaptureWindow&quot;" />
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -fobjc-arc -Wall -framework Foundation -framework CoreGraphics -framework ImageIO CaptureWindow.m -o &quot;$(TargetDir)CaptureWindow&quot;" />
   </Target>
 </Project>
