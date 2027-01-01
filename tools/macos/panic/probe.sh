@@ -47,6 +47,7 @@ stage=setup
 git ls-files --error-unmatch "$src"/{probe.sh,Carbon.m,Program.cs,PanicProbe.csproj} >/dev/null
 git diff --quiet HEAD -- "$src"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ccp-panic.XXXXXXXX")
+work=$(cd "$work" && pwd -P)
 export CCP_USERDATA_DIR="$work/profile" DOTNET_CLI_HOME="$work/cli" NUGET_PACKAGES="$work/packages"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
@@ -65,21 +66,46 @@ bounded 60 dotnet build "$work/PanicProbe.csproj" -p:RestoreConfigFile="$work/Nu
 stage=native_build
 # Avoid invoking the developer tool installer on an unprovisioned host.
 xcode-select -p >/dev/null
+app="$work/PanicProbe.app"
+identifier="org.ccp.s3.x$(/usr/bin/uuidgen)"
+[[ $identifier =~ ^org\.ccp\.s3\.x[0-9A-Fa-f-]{36}$ ]]
+mkdir -p "$app/Contents/MacOS"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$identifier</string>
+  <key>CFBundleExecutable</key><string>PanicProbe</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
 bounded 30 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -Wall -Wextra \
-    -dynamiclib -fobjc-arc -framework AppKit -framework ApplicationServices -framework Carbon \
-    "$src/Carbon.m" -o "$work/out/libPanicProbe.dylib"
+    -fobjc-arc -framework AppKit -framework ApplicationServices -framework Carbon \
+    "$src/Carbon.m" -o "$work/PanicProbe"
 
-launches=(initial relaunch)
-if [[ ${2:-} == --human ]]; then launches=(human); fi
-for stage in "${launches[@]}"; do
-    rc=0
-    bounded 15 dotnet "$work/out/PanicProbe.dll" "$report" "$stage" || rc=$?
-    if (( rc != 0 && rc != 10 )); then exit "$rc"; fi
-    # A host exit code alone cannot establish that the probe ran.
-    [[ $(tail -n 1 "$report") == "completed=$stage exit=$rc" ]]
-    if (( rc == 10 )); then
+stage=sign
+# Replace only the linker's temporary signature on our new executable, before bundling.
+if /usr/bin/codesign --display "$work/PanicProbe" 2>/dev/null; then
+    bounded 10 /usr/bin/codesign --remove-signature "$work/PanicProbe"
+fi
+mv "$work/PanicProbe" "$app/Contents/MacOS/"
+bounded 10 /usr/bin/codesign --sign - --timestamp=none "$app"
+bounded 10 /usr/bin/codesign --verify --strict "$app"
+echo "bundle=$identifier signature=ad_hoc_verified launcher=LaunchServices" >> "$report"
+
+stage=launch
+mode=ci
+if [[ ${2:-} == --human ]]; then mode=human; fi
+rc=0
+bounded 50 dotnet "$work/out/PanicProbe.dll" "$report" "$app" "$identifier" "$mode" || rc=$?
+case $rc in
+    0) grep -Eq '^(clean_registration_repeat=observed|human_check=observed_inactive)$' "$report" ;;
+    10)
+        grep -Eq '^completed=(initial|relaunch|human) exit=10$' "$report"
         echo 'outcome=safety_stop' | tee -a "$report"
-        exit 0
-    fi
-done
+        exit 0 ;;
+    *) exit "$rc" ;;
+esac
 echo 'outcome=probe_complete' | tee -a "$report"

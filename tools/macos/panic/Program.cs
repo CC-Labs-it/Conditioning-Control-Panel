@@ -1,106 +1,81 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
+// Launch a fresh instance of the same signed native app each time. The exit code
+// from open only describes LaunchServices, so require the app's own result too.
 internal static class Program
 {
-    private const string Library = "libPanicProbe.dylib";
-    private const int Finding = 10;
-    private const int ParameterError = -50;
-
-    [DllImport(Library)] private static extern void ReadAccessFlags(out int ax, out int listen, out int post, out int secure);
-    [DllImport(Library)] private static extern int RegisterShortcut(out nint binding);
-    [DllImport(Library)] private static extern int UnregisterShortcut(nint binding);
-    [DllImport(Library)] private static extern int TestQueue(out int matched);
-    [DllImport(Library)] private static extern int WaitForShortcut(out int matched, out int background);
-
-    private readonly record struct Access(int Ax, int Listen, int Post, int Secure)
+    private static bool Valid(string phase, string[] lines)
     {
-        public static Access Read(TextWriter log, string phase)
-        {
-            ReadAccessFlags(out int ax, out int listen, out int post, out int secure);
-            log.WriteLine($"{phase} ax_trusted={ax} listen_access={listen} post_access={post} secure_input={secure}");
-            return new Access(ax, listen, post, secure);
-        }
-    }
-
-    private static void Require(bool ok, string step)
-    {
-        if (!ok) throw new InvalidOperationException(step);
-    }
-
-    private static bool Cycle(TextWriter log, string phase, bool human)
-    {
-        int status = RegisterShortcut(out nint binding);
-        if (status != 0)
-        {
-            log.WriteLine($"{phase} register_status={status} unregister=not_applicable");
-            Require(status != ParameterError, "registration_parameters");
-            if (human) log.WriteLine("background_trigger=untested");
+        const string clear = "ax_trusted=0 listen_access=0 post_access=0 secure_input=0";
+        bool Cycle(string name) => lines.Contains($"{name} register_status=0") &&
+                                   lines.Contains($"{name} unregister_status=0");
+        if (!lines.Contains($"before {clear}") || !lines.Contains($"after {clear}") || !Cycle(phase))
             return false;
-        }
-        Require(binding != 0, "missing_binding");
-        try
-        {
-            log.WriteLine($"{phase} register_status=0");
-            if (!human) return true;
+        if (phase == "human")
+            return lines.Contains("armed_seconds=8 foreground_before=0") &&
+                   lines.Contains("receive_status=0 matched=1 foreground_after=0") &&
+                   lines.Contains("background_trigger=observed_inactive") &&
+                   !lines.Any(line => line.StartsWith("local_fixture_status="));
 
-            Console.WriteLine("Fixed shortcut armed for eight seconds.");
-            status = WaitForShortcut(out int matched, out int background);
-            log.WriteLine($"receive_status={status}");
-            Require(status == 0, "receive");
-            string result = matched == 0 ? "not_observed" :
-                background == 1 ? "observed_inactive" : "focus_unconfirmed";
-            log.WriteLine($"background_trigger={result}");
-            return matched == 1 && background == 1;
-        }
-        finally
-        {
-            int release = UnregisterShortcut(binding);
-            log.WriteLine($"{phase} unregister_status={release}");
-            Require(release == 0, "unregister");
-        }
+        return lines.Contains("background_trigger=untested") &&
+               lines.Contains("local_fixture_status=0 local_fixture_match=1") &&
+               (phase != "initial" || (lines.Contains($"before_rebind {clear}") && Cycle("rebind")));
     }
 
     public static int Main(string[] args)
     {
-        if (args.Length != 2 || args[1] is not ("initial" or "relaunch" or "human") ||
-            !OperatingSystem.IsMacOSVersionAtLeast(15) || RuntimeInformation.ProcessArchitecture != Architecture.Arm64 ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")))
+        if (args.Length != 4 || args[3] is not ("ci" or "human") ||
+            !OperatingSystem.IsMacOSVersionAtLeast(15) ||
+            RuntimeInformation.ProcessArchitecture != Architecture.Arm64 ||
+            Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is not { Length: > 0 } profile)
             return 2;
 
-        using var log = new StreamWriter(args[0], append: true) { AutoFlush = true };
-        try
+        using var report = new StreamWriter(args[0], append: true) { AutoFlush = true };
+        string[] phases = args[3] == "human" ? ["human"] : ["initial", "relaunch"];
+        var pids = new HashSet<int>();
+        foreach (string phase in phases)
         {
-            string phase = args[1];
-            bool human = phase == "human";
-            int Finish(int code)
+            string path = Path.Combine(profile, phase);
+            if (File.Exists(path)) return 2;
+            var launch = new ProcessStartInfo("/usr/bin/open")
             {
-                log.WriteLine($"completed={phase} exit={code}");
-                return code;
+                UseShellExecute = false,
+                ArgumentList = { "-n", "-g", "-W", args[1], "--args", phase, args[2], profile }
+            };
+            using var client = Process.Start(launch) ?? throw new InvalidOperationException();
+            var timer = Stopwatch.StartNew();
+            bool announced = false;
+            while (!client.WaitForExit(100))
+            {
+                if (timer.Elapsed.TotalSeconds > 22)
+                {
+                    client.Kill();
+                    report.WriteLine($"launch_timeout={phase}");
+                    return 2;
+                }
+                if (phase == "human" && !announced && File.Exists(path) &&
+                    File.ReadAllText(path).Contains("armed_seconds=8"))
+                {
+                    Console.WriteLine("Fixed shortcut armed for eight seconds.");
+                    announced = true;
+                }
             }
 
-            log.WriteLine($"launch={phase} pid={Environment.ProcessId}");
-            Access before = Access.Read(log, "before");
-            if (before.Secure != 0 || (human && before != default))
-            {
-                log.WriteLine("registration=skipped background_trigger=untested reason=unsuitable_session");
-                return Finish(Finding);
-            }
-            if (!human) log.WriteLine("background_trigger=untested");
-            int status = TestQueue(out int matched);
-            log.WriteLine($"local_fixture_status={status} local_fixture_match={matched}");
-            Require(status == 0 && matched == 1, "local_fixture");
+            report.WriteLine($"open_phase={phase} open_exit={client.ExitCode}");
+            if (!File.Exists(path)) return 2;
+            string[] lines = File.ReadAllLines(path);
+            foreach (string line in lines) report.WriteLine(line);
+            if (client.ExitCode != 0 || lines.Length < 2) return 2;
+            string[] header = lines[0].Split(' ');
+            if (header.Length != 3 || header[0] != $"launch={phase}" ||
+                !header[1].StartsWith("pid=") || !int.TryParse(header[1].AsSpan(4), out int pid) ||
+                pid <= 0 || !pids.Add(pid) || header[2] != "identity_verified=1") return 2;
 
-            bool ok = Cycle(log, phase, human);
-            if (ok && phase == "initial") ok = Cycle(log, "rebind", false);
-            Access after = Access.Read(log, "after");
-            if (after != before) log.WriteLine("condition_changed=true");
-            if (before != default) log.WriteLine("permissionless_evidence=unavailable");
-            return Finish(ok && before == default && after == default ? 0 : Finding);
+            if (lines[^1] == $"completed={phase} exit=10") return 10;
+            if (lines[^1] != $"completed={phase} exit=0" || !Valid(phase, lines)) return 2;
         }
-        catch (InvalidOperationException failure)
-        {
-            Console.Error.WriteLine($"Panic probe failed at {failure.Message}");
-            return 2;
-        }
+        report.WriteLine(args[3] == "ci" ? "clean_registration_repeat=observed" : "human_check=observed_inactive");
+        return 0;
     }
 }
