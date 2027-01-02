@@ -266,6 +266,15 @@ def package(work, output, report):
     report.update(commit=sha, macos=version, arch="arm64", identifier=IDENTIFIER, stage="publish",
                   signing="developer-id" if identity else "ad-hoc", notarization="pending" if profile else "skipped")
     env = probe.environment(work, report)
+    panel = None
+    if os.getenv("CCP_MAC_MOUNTED_PANEL") == "1":
+        require(not identity and not profile and os.getenv("GITHUB_ACTIONS") == "true"
+                and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted", "mounted-panel-host")
+        helper = work / "CaptureWindow"
+        run("/usr/bin/xcrun", "--sdk", "macosx", "clang", "-arch", "arm64", "-mmacosx-version-min=15.0",
+            "-fobjc-arc", "-Wall", "-framework", "Foundation", "-framework", "CoreGraphics",
+            "-framework", "ImageIO", "CCP.MacSmoke/CaptureWindow.m", "-o", helper)
+        panel = helper, work / "main-window.png"
     build = publish(work, env)
     folder = work / "volume"
     app, image = folder / APP, work / DMG
@@ -304,7 +313,7 @@ def package(work, output, report):
         report.update(stage="mounted-launch", launch={})
         for name in ("DOTNET_ROOT", "DOTNET_ROOT_ARM64"):
             env.pop(name, None)
-        probe.launch(copy, env, report["launch"])
+        probe.launch(copy, env, report["launch"], panel)
         report["stage"] = "verify-after-exit"
         verify(copy, expected, bool(identity))
     digest = hashlib.sha256()
@@ -314,6 +323,11 @@ def package(work, output, report):
     report.update(dmg_sha256=digest.hexdigest(), stage="export")
     export = work / "export"
     export.mkdir()
+    if panel:
+        image_file = panel[1]
+        require(not image_file.is_symlink() and hashlib.sha256(image_file.read_bytes()).hexdigest()
+                == report["launch"]["png_sha256"], "mounted-panel-integrity")
+        image_file.rename(export / "main-window.png")
     app.rename(export / APP)
     image.rename(export / DMG)
     export.rename(output)
