@@ -1,6 +1,6 @@
 # S8 | Owner review of the Avalonia bundle
 
-Mac bundle launch remains unproven. On clean macOS 15+ Apple silicon CI with .NET 10, run from the checkout root.
+The [hosted Mac check](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53234911587/job/164856475142) at 6d6dc195 passed 13 tests, verified 308 nested signatures and the extracted ZIP, and detected the foreground splash of PID 8660 before SIGTERM. This does not verify a usable session. Native app libraries are signed once under MacOS and linked from Resources. The private VLC tree stays together under Resources. On clean macOS 15+ Apple silicon CI with .NET 10, run from the checkout root.
 ```bash
 dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
 bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
