@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-desktop-finder-ocr:
+  macos-activity-privacy:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,35 +684,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c3c55501160ef645eff366f105466bf16a72132c
+          ref: 84fe2bf31c9591fa43ead1be58e3b647177a3966
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "c3c55501160ef645eff366f105466bf16a72132c" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "84fe2bf31c9591fa43ead1be58e3b647177a3966" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check desktop exit, Mac menu ownership, activation filtering and revoked grants
+      - name: Check private paths and the unchanged idle and away rules
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~HandoffQueueTests|FullyQualifiedName~LauncherDropTests|FullyQualifiedName~LauncherHandoffTests|FullyQualifiedName~SingleInstanceTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MainShellChromeC5Tests|FullyQualifiedName~WindowChromeLifecycleTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~ScreenOcrServiceTests|FullyQualifiedName~LinuxScreenOcrTests|FullyQualifiedName~ScreenFrameSourceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLogPathsTests|FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~AudioDiagnosticTraceTests|FullyQualifiedName~SandboxNetTests|FullyQualifiedName~ScrolllerAwayRuleTests|FullyQualifiedName~ActivityIdleTrackerTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Require only the two temporary preview associations
+      - name: Exercise fake topology, grant loss, elapsed times, keychain fakes and wake calibration
         if: ${{ !cancelled() }}
         run: |
-          plutil -lint packaging/macos/Info.plist
-          python3 - <<'PY'
-          import plistlib
-          from pathlib import Path
-          app = plistlib.loads(Path("packaging/macos/Info.plist").read_bytes())
-          assert app["LSMinimumSystemVersion"] == "15.0"
-          assert app["CFBundleIdentifier"] == "invalid.example.ccp.bundleprobe"
-          links, = app["CFBundleURLTypes"]
-          assert links["CFBundleURLSchemes"] == ["ccp-mac-preview"]
-          doc, = app["CFBundleDocumentTypes"]
-          assert doc["LSHandlerRank"] == "Alternate"
-          kind, = app["UTImportedTypeDeclarations"]
-          assert doc["LSItemContentTypes"] == [kind["UTTypeIdentifier"]]
-          assert kind["UTTypeTagSpecification"]["public.filename-extension"] == ["ccpmod"]
-          PY
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacDisplayGeometryTests|FullyQualifiedName~MacWindowsTests|FullyQualifiedName~AwarenessForegroundPrivacyTests|FullyQualifiedName~ForegroundGrabTests|FullyQualifiedName~X11ForegroundProbeTests|FullyQualifiedName~WaylandForegroundTests|FullyQualifiedName~ActivityIdleSourceTests|FullyQualifiedName~ScrolllerAwayHostTests|FullyQualifiedName~LinuxScreenBlankTests|FullyQualifiedName~VideoSystemAwayTests|FullyQualifiedName~SherpaWakeSpotterTests|FullyQualifiedName~SherpaWakeCaptureTests|FullyQualifiedName~MacKeychainTests|FullyQualifiedName~SecretStoreTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
