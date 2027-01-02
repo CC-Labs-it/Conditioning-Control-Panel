@@ -509,6 +509,17 @@ public sealed class QuickRecalHotkeyTests
             shell2.RegisterCameraHotkey = (_, _, _, _) => new Registration();
             try
             {
+                if (OperatingSystem.IsMacOS())
+                {
+                    // The Mac host currently declines both shortcuts. Check that real
+                    // default first, then test the hint using the two inert fakes above.
+                    Assert.False(shell2.QuickRecalPlatformSupported);
+                    shell2.StartQuickRecalHotkey();
+                    Assert.False(shell2.QuickRecalHotkeyArmed);
+                    Assert.False(shell2.CameraHotkeyArmed);
+                    Assert.False(Hint().IsVisible);
+                    shell2.QuickRecalPlatformSupported = true;
+                }
                 shell2.StartQuickRecalHotkey();
                 var hint = Hint();
                 Assert.Equal(!OperatingSystem.IsLinux() || waylandDisplay == null, hint.IsVisible);
