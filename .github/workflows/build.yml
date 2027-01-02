@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-shell-and-ocr:
+  macos-mounted-payload:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,44 +684,55 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4ea4fbf8b77d7fa64cf36ae298eeaf19bcd18e32
+          ref: 8f371a3453d3b6c392b2fbda74f5ba0c2cb31ebc
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "4ea4fbf8b77d7fa64cf36ae298eeaf19bcd18e32" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "8f371a3453d3b6c392b2fbda74f5ba0c2cb31ebc" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Verify the offline app window on the current Mac build
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/blank-profile"
-          mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/blank-evidence"
-          dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
-          dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/blank-evidence"
-          cd "$RUNNER_TEMP/blank-evidence"
-          test -s main-window.png && test ! -L main-window.png
-          sips -Z 1050 -s format jpeg -s formatOptions 86 main-window.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
-          import base64, sys
-          from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "main-window.png", start, preview[start:start+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-clean-start
-          path: |
-            ${{ runner.temp }}/blank-evidence/main-window.png
-            ${{ runner.temp }}/blank-evidence/smoke-window.json
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Check the window buttons, menu commands, grant changes and OCR shutdown
+      - name: Validate ad hoc packaging and mounting in isolation
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~ScreenOcrServiceTests|FullyQualifiedName~WindowChromeLifecycleTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MainShellChromeC5Tests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+          python3 -B packaging/macos/test_probe_bundle.py
+          python3 -I -B packaging/macos/test_package_disk.py
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
+      - name: Check the package report without retaining the app or disk
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+              sys.exit("No package report")
+          data = json.loads(path.read_text())
+          result = {}
+          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
+                      "app_sha256", "dmg_sha256", "nested_signed", "sha",
+                      "mounted_capture_exports", "mounted_onnx_exports", "mounted_ocr_files"):
+              value = str(data.get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result[key] = value
+          for key in ("exit", "pid", "startup", "quit", "diagnosis"):
+              value = str(data.get("launch", {}).get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result["launch_" + key] = value
+          print(result)
+          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
+          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
+              sys.exit("Expected sandboxed ad hoc packaging")
+          if (result.get("mounted_capture_exports") != "5" or result.get("mounted_onnx_exports") != "1"
+                  or int(result.get("mounted_ocr_files", "0")) < 10):
+              sys.exit("Missing mounted OCR or capture components")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-disk-report
+          path: ${{ runner.temp }}/disk-result.json
+          if-no-files-found: error
+          retention-days: 7
