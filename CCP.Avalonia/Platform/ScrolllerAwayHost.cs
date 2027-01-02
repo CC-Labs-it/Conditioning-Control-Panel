@@ -34,6 +34,7 @@ internal static class ScrolllerAwayHost
         try
         {
             if (OperatingSystem.IsWindows()) Win32.Start();
+            else if (OperatingSystem.IsMacOS()) MacDesktopActivity.Start();
             else if (OperatingSystem.IsLinux()) { _ = Logind.StartAsync(); LinuxScreenWatch.Start(); }
         }
         catch (Exception ex) { Log.Debug("ScrolllerAway: no hooks: {E}", ex.Message); }
@@ -45,6 +46,7 @@ internal static class ScrolllerAwayHost
         try
         {
             if (OperatingSystem.IsWindows()) Win32.Stop();
+            else if (OperatingSystem.IsMacOS()) MacDesktopActivity.Stop();
             else if (OperatingSystem.IsLinux()) { Logind.Stop(); LinuxScreenWatch.Stop(); }
         }
         catch (Exception ex) { Log.Debug("ScrolllerAway: stop failed: {E}", ex.Message); }
