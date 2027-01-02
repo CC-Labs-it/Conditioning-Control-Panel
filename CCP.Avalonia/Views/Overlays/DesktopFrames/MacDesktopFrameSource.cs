@@ -30,6 +30,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         internal readonly bool Primary = primary;
         internal IMacDisplayStream? Stream;
         internal int Width, Height;
+        internal uint Display;
     }
 
     private sealed class PrivatePool : ArrayPool<byte>
@@ -98,7 +99,11 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         return match;
     }
 
-    public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale)
+    internal IEnumerable<MacDisplay> DisplayLayout() => _capture.Displays();
+
+    public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) => Capture(monitor, downscale, 0);
+
+    internal BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale, uint expected)
     {
         var (w, h) = DesktopFrameRules.SmallSize(monitor.Width, monitor.Height, downscale);
         if (monitor.Width <= 0 || monitor.Height <= 0 || (long)w * h > 16_777_216) return null;
@@ -118,14 +123,17 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
             {
                 // An existing stream can still hold its last frame after a grant is withdrawn.
                 if (!Allowed) throw new InvalidOperationException();
+                var display = Match(_capture.Displays(), monitor, target.Scale, target.Primary);
+                if (display == 0 || (expected != 0 && display != expected) ||
+                    (target.Display != 0 && target.Display != display))
+                    throw new InvalidOperationException();
                 if (target.Stream == null || target.Width != w || target.Height != h)
                 {
-                    var display = Match(_capture.Displays(), monitor, target.Scale, target.Primary);
-                    if (display == 0) throw new InvalidOperationException();
                     lock (_gate)
                     {
                         if (!Current()) return null;
                         var next = _capture.Start(display, w, h, Environment.ProcessId) ?? throw new InvalidOperationException();
+                        target.Display = display;
                         target.Stream?.Dispose();
                         (target.Stream, target.Width, target.Height) = (next, w, h);
                     }
@@ -143,6 +151,9 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
                     if (result < 0 || !Allowed) throw new InvalidOperationException();
                     if (result == 0) return null;
                     for (int i = 3; i < size; i += 4) pixels[i] = 255;
+                    // Recheck identity after the native copy, including same-size swaps and mirroring.
+                    if (Match(_capture.Displays(), monitor, target.Scale, target.Primary) != display || !Allowed)
+                        throw new InvalidOperationException();
                     lock (_gate) { if (!Current()) return null; }
                     var frame = new BrainDrainCapturePump.Frame(w, h, pixels, Frames);
                     pixels = null!;
