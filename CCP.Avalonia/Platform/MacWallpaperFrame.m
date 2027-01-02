@@ -350,3 +350,25 @@ int ccp_wallpaper_external_power(void)
     CFRelease(info);
     return ac;
 }
+
+// Watch for changes, without querying private Space IDs or changing desktops.
+// A single observer lasts for this process and holds no screen or picture data.
+static uint64_t spaceVersion = 1;
+static void advanceSpaceVersion(void) { if (spaceVersion) ++spaceVersion; }
+
+uint64_t ccp_wallpaper_space_version(void)
+{
+    if (!appKitThread()) return 0;
+    @try {
+        static id observer;
+        if (!observer) {
+            observer = [NSWorkspace.sharedWorkspace.notificationCenter
+                addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification object:nil
+                queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                    (void)note;
+                    advanceSpaceVersion();
+                }];
+        }
+        return observer ? spaceVersion : 0;
+    } @catch (NSException *exception) { return 0; }
+}
