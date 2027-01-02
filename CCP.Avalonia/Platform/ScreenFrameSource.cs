@@ -22,6 +22,7 @@ internal static class ScreenFrameSourceFactory
     {
         if (SandboxNet.Active) return new UnavailableScreenFrames();
         if (OperatingSystem.IsWindows()) return new DesktopScreenFrames(Win32ScreenCapture.Read);
+        if (OperatingSystem.IsMacOS()) return MacScreenFrames.Create();
         if (!OperatingSystem.IsLinux()) return new UnavailableScreenFrames();
         // The app always runs through XWayland, and on KWin 6 (live 2026-11-15) an XWayland root grab is all
         // black over native windows, so a Wayland session reads through the Screenshot portal instead.
