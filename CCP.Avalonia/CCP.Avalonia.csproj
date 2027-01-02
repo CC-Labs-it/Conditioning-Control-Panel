@@ -669,6 +669,10 @@
     <MacCaptureFile>$(BaseIntermediateOutputPath)mac-capture/$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libCCPDesktopCapture.dylib</MacCaptureFile>
   </PropertyGroup>
   <ItemGroup Condition="'$(MacCaptureFile)' != ''">
+    <!-- Same packaged and repository OCR models as the Linux head. -->
+    <Content Include="$(PkgRapidOcrNet)/models/v5/*;../Assets/OcrModels/*" Condition="'$(PkgRapidOcrNet)' != ''"
+             Link="models/v5/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MacCaptureFile)" Link="libCCPDesktopCapture.dylib"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

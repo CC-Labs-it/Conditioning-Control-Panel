@@ -92,6 +92,13 @@ private final class DesktopStream: NSObject, SCStreamOutput, SCStreamDelegate, @
         gate.unlock()
     }
 
+    func status() -> Int32 {
+        gate.lock()
+        defer { gate.unlock() }
+        if stopped { return -1 }
+        return latest == nil ? 0 : 1
+    }
+
     // 0 while starting, 1 for a copied frame, -1 once capture has ended.
     func copy(to output: UnsafeMutableRawPointer, capacity: Int) -> Int32 {
         gate.lock()
@@ -130,6 +137,11 @@ public func desktopStart(_ displayID: UInt32, _ width: Int32, _ height: Int32, _
     let stream = DesktopStream(width: Int(width), height: Int(height))
     stream.start(displayID: displayID, excludingPID: excludingPID)
     return Unmanaged.passRetained(stream).toOpaque()
+}
+
+@_cdecl("ccp_desktop_status")
+public func desktopStatus(_ handle: UnsafeMutableRawPointer) -> Int32 {
+    Unmanaged<DesktopStream>.fromOpaque(handle).takeUnretainedValue().status()
 }
 
 @_cdecl("ccp_desktop_copy")

@@ -53,11 +53,11 @@ internal sealed class ScreenOcrService : IDisposable
         catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal notice failed"); }
     }
 
-    /// <summary>The Linux source: X11 root grab or, on Wayland, the Screenshot portal (ScreenFrameSourceFactory), read by
-    /// RapidOcrNet. Built once on first use; null off Linux, in a sandboxed run (no capture) or with the models missing.
+    /// <summary>The shared RapidOcrNet scanner uses X11 or the Screenshot portal on Linux
+    /// and ScreenCaptureKit on Mac. Sandboxes and missing models leave it unavailable.
     /// Windows keeps the WinRT helper (WindowsOcrSource).</summary>
     internal static Lazy<Func<CancellationToken, Task<IReadOnlyList<Word>>>?> Linux = // settable: tests swap in a fake engine path
-        new(() => OperatingSystem.IsLinux() ? CreateSource() : null);
+        new(() => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() ? CreateSource() : null);
 
     // WPF ScreenOcrService.cs:41-43 only logs why OCR cannot run; so does this.
     internal static Func<CancellationToken, Task<IReadOnlyList<Word>>>? CreateSource(IScreenFrameSource? frames = null, IScreenOcrEngine? engine = null)
@@ -80,13 +80,14 @@ internal sealed class ScreenOcrService : IDisposable
         var readers = ""; // so do new recognizers (a language change): unchanged screens must be read with them
         return async token =>
         {
+            if (frames is MacScreenFrames && !engine.IsAvailable) return [];
             var result = await frames.CaptureAsync(token).ConfigureAwait(false);
             if (result.Status != ScreenFrameStatus.Available)
             {
                 if (!token.IsCancellationRequested && frames is PortalScreenFrames && PortalScreenFrames.Refused) NotifyPortalRefused();
                 return [];
             }
-            return await Task.Run<IReadOnlyList<Word>>(() =>
+            var recognition = Task.Run<IReadOnlyList<Word>>(() =>
             {
                 lock (cache)
                 {
@@ -100,7 +101,12 @@ internal sealed class ScreenOcrService : IDisposable
                         return cache[f.Screen] = words.Select(w => new Word(w.Text, f.ToScreen(w.Bounds), f.Screen)).ToArray();
                     }).ToArray();
                 }
-            }, token).ConfigureAwait(false);
+            }, token);
+            try { return await recognition.ConfigureAwait(false); }
+            finally
+            {
+                if (frames is MacScreenFrames) MacScreenFrames.Clear(result.Frames);
+            }
         };
     }
 

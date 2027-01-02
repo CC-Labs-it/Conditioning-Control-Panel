@@ -11,6 +11,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 internal readonly record struct MacDisplay(uint Id, double X, double Y, double Width, double Height, bool Primary);
 internal interface IMacDisplayStream : IDisposable
 {
+    int Status => 1;
     int Copy(byte[] output, int length);
 }
 
@@ -45,11 +46,12 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
     public string Name => "ScreenCaptureKit";
     public bool Usable => _usable;
 
-    internal static MacDesktopFrameSource? Create() =>
+    internal static bool Eligible =>
         OperatingSystem.IsMacOSVersionAtLeast(15) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 &&
         !SandboxNet.Active && Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null &&
-        Environment.GetEnvironmentVariable("CI") is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null
-            ? new MacDesktopFrameSource(new Native()) : null;
+        Environment.GetEnvironmentVariable("CI") is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null;
+
+    internal static MacDesktopFrameSource? Create() => Eligible ? new MacDesktopFrameSource(new Native()) : null;
 
     internal MacDesktopFrameSource(IMacDisplayCapture capture)
     {
@@ -125,6 +127,11 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
                         (target.Stream, target.Width, target.Height) = (next, w, h);
                     }
                 }
+                // An OCR request can be a full Retina frame. Don't rent and clear
+                // that many bytes for each poll while the first sample is pending.
+                int status = target.Stream.Status;
+                if (status < 0) throw new InvalidOperationException();
+                if (status == 0) return null;
                 int size = w * h * 4;
                 var pixels = Frames.Rent(size);
                 try
@@ -173,6 +180,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         [DllImport(Quartz)] private static extern uint CGDisplayIsMain(uint id);
         [DllImport(Library)] private static extern int ccp_desktop_allowed();
         [DllImport(Library)] private static extern IntPtr ccp_desktop_start(uint display, int width, int height, int excludingProcess);
+        [DllImport(Library)] private static extern int ccp_desktop_status(Stream stream);
         [DllImport(Library)] private static extern int ccp_desktop_copy(Stream stream, [Out] byte[] pixels, int length);
         [DllImport(Library)] private static extern void ccp_desktop_stop(IntPtr handle);
 
@@ -199,6 +207,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         private sealed class Stream : SafeHandleZeroOrMinusOneIsInvalid, IMacDisplayStream
         {
             internal Stream(IntPtr value) : base(true) => SetHandle(value);
+            public int Status => ccp_desktop_status(this);
             public int Copy(byte[] output, int length) => ccp_desktop_copy(this, output, length);
             protected override bool ReleaseHandle() { ccp_desktop_stop(handle); return true; }
         }
