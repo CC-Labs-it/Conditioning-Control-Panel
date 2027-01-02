@@ -16,6 +16,16 @@ int make_passive(void *handle)
     return w.ignoresMouseEvents;
 }
 
+// Showing a non-key window does not always relinquish launch activation.
+// Yield our own status once without activating, naming or polling another app.
+int yield_launch_activation(void *handle)
+{
+    NSWindow *w = resolve(handle);
+    if (!w || !NSApp || !w.ignoresMouseEvents || w.isKeyWindow || !w.isVisible) return 0;
+    if (NSApp.isActive) [NSApp deactivate];
+    return 1;
+}
+
 // Require a passive window that is at least partly visible. Never identify the front app.
 int visibility(void *handle)
 {

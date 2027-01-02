@@ -18,6 +18,7 @@ internal static class Program
     private static class Native
     {
         [DllImport("CadenceActivity")] internal static extern int make_passive(nint handle);
+        [DllImport("CadenceActivity")] internal static extern int yield_launch_activation(nint handle);
         [DllImport("CadenceActivity")] internal static extern int visibility(nint handle);
         [DllImport("CadenceActivity")] internal static extern int start_activity();
         [DllImport("CadenceActivity")] internal static extern int stop_activity();
@@ -141,7 +142,9 @@ internal static class Program
             if (TopLevel.GetTopLevel(tile) != window) return 2;
             clock.Tick += Tick;
             clock.Start();
-            await Task.Delay(TimeSpan.FromSeconds(2)); // Warm up outside the sample.
+            await Task.Delay(500);
+            if (Native.yield_launch_activation(Handle(window)) != 1) return 3;
+            await Task.Delay(1500); // Complete the warmup after yielding launch activation.
             Dispatcher.UIThread.VerifyAccess();
             if (Native.visibility(Handle(window)) < 0) return 3;
             if (expected == 1 && (acquired = Native.start_activity()) != 1) return 2;

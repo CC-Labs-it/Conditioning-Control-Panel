@@ -18,7 +18,9 @@ a 110-second process limit.
 
 The test uses the application's actual Avalonia FrameClock at 30 Hz on a static,
 non-activating 96 by 48 tile. It invalidates the unchanged tile on each tick.
-The host owns its own application lifetime. The on process requests one
+During warmup the host asks its own application to deactivate once. This
+does not identify or select an app to bring forward. The measured ticks still
+have to show that this process was inactive. The on process requests one
 NSActivityUserInitiatedAllowingIdleSystemSleep activity during measurement and
 ends it before closing. Neither mode requests display or system sleep prevention.
 
