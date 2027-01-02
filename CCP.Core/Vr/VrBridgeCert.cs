@@ -73,11 +73,13 @@ namespace CCP.Core.Vr
             return cert.Export(X509ContentType.Pkcs12);
         }
 
-        /// <summary>Loads the PKCS#12 bytes with a key SslStream can use: on Windows a user key (SChannel refuses an
-        /// ephemeral one), removed again when the certificate is disposed; elsewhere an ephemeral key.</summary>
+        /// <summary>Windows SChannel needs a user key. On macOS .NET imports into a temporary keychain
+        /// and cleans it up on disposal. The remaining platforms support ephemeral import.</summary>
         internal static X509Certificate2 Load(byte[] pfx)
         {
-            var flags = OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
+            var flags = OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet
+                : OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet
+                : X509KeyStorageFlags.EphemeralKeySet;
 #if NET9_0_OR_GREATER
             return X509CertificateLoader.LoadPkcs12(pfx, null, flags);
 #else
