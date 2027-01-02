@@ -36,6 +36,14 @@ public class MacDesktopDiagnosticsTests
     }
 
     [Fact]
+    public void AnUnavailablePrivateCounterIsNeverReportedAsResidentMemory()
+    {
+        Assert.Equal("unavailable", MacPerf.FormatPrivate(0));
+        Assert.Equal("unavailable", MacPerf.FormatPrivate(-1));
+        Assert.Equal("324 MB", MacPerf.FormatPrivate(324L * 1024 * 1024));
+    }
+
+    [Fact]
     public void MemorySeparatesProcessResidentManagedAndMachineTotals()
     {
         const long mib = 1024 * 1024;

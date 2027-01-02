@@ -49,6 +49,7 @@ internal static class RenderFailureReport
             Safe(sb, Session);
             if (OperatingSystem.IsMacOS())
             {
+                Safe(sb, () => "- Private memory: " + MacPerf.PrivateMemory());
                 Safe(sb, () => "- Runtime: " + MacPerf.RuntimeLine());
                 Safe(sb, () => "- Memory: " + MacPerf.MemoryLine());
             }

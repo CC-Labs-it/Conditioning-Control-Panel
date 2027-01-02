@@ -127,6 +127,14 @@ public class BrainDrainOverlayLifecycleTests
             settings.Current.BrainDrainEnabled = true;
             settings.Current.StopEffectsOnRemoteDisconnect = false;
             App.WireBrainDrainQuestMinutes();
+            // The test drives every sample with Step. A real stopwatch tick between
+            // 121 and 122 would replace the synthetic timestamp and lose one second.
+            var timer = Assert.IsType<DispatcherTimer>(typeof(App).GetField("_brainDrainQuestTimer",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?.GetValue(null));
+            Assert.True(timer.IsEnabled);
+            Assert.Equal(TimeSpan.FromSeconds(1), timer.Interval);
+            timer.Stop();
+            Assert.False(timer.IsEnabled);
             shell = new MainShellWindow();
             shell.Show();
             Dispatcher.UIThread.RunJobs();

@@ -49,6 +49,20 @@ internal sealed class MacPerf : IDisposable
             $"macOS {Environment.OSVersion.Version}, process={arch}, OS={RuntimeInformation.OSArchitecture}, {mode}, logical CPUs={Environment.ProcessorCount}");
     }
 
+    internal static string PrivateMemory()
+    {
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            return FormatPrivate(process.PrivateMemorySize64);
+        }
+        catch { return FormatPrivate(0); }
+    }
+
+    // Some platforms return zero for an unsupported process counter.
+    internal static string FormatPrivate(long bytes) =>
+        bytes > 0 ? (bytes / MiB).ToString(CultureInfo.InvariantCulture) + " MB" : "unavailable";
+
     // Darwin has no Windows commit-limit equivalent. Report distinct quantities
     // without treating the GC budget as physical RAM or RSS as private bytes.
     internal static string MemoryLine()
