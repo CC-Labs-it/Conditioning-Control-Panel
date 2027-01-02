@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-comparison-layout:
+  macos-ui-deadlines:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,46 +684,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9605a68d73dea0f5fd5818f87bcb4484ffef228e
+          ref: bea2a2c615b9f57f8fa8cf5e505f10ffe6658dad
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "9605a68d73dea0f5fd5818f87bcb4484ffef228e" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "bea2a2c615b9f57f8fa8cf5e505f10ffe6658dad" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Measure offline ticket layouts with the real Mac fonts
+      - name: Measure the 40 ms rearm against the 80 ms dispatcher timer
         if: ${{ !cancelled() }}
         run: |
-          export CCP_TICKETS="$RUNNER_TEMP/tickets"
-          mkdir "$CCP_TICKETS"
+          export CCP_TIMER_SURVEY="$RUNNER_TEMP/timers.txt"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacTicketSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacTimerSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record comparison sizes and private offline review images
+      - name: Exercise the original layout timing and simulated shortcut hint expectations
         if: ${{ !cancelled() }}
         run: |
-          cd "$RUNNER_TEMP/tickets"
-          python3 - <<'PY'
-          import base64, re, subprocess
-          from pathlib import Path
-          for locale in ("en","ja","zh-CN"):
-              for bill in ("month","year"):
-                  base=locale+"-"+bill
-                  report=Path(base+".txt").read_text()
-                  assert re.fullmatch(r"[ .0-9/x]+",report)
-                  print("TICKET",base,report)
-                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
-                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
-                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
-                  assert len(data)<400000
-                  for i in range(0,len(data),2048):
-                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-comparison-layout
-          path: ${{ runner.temp }}/tickets/*.png
-          retention-days: 7
-          if-no-files-found: error
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~ChaosEStimChargeTests.Player_click_spends_only_with_near_targets_and_pays_nearest|FullyQualifiedName~EmiDeskMoveTests.ReplacingPulseStartsAtTheCurrentScale|FullyQualifiedName~ExploreGuideTests.TheStreetMovesAndCanBeLeftAtAnyMoment|FullyQualifiedName~FavoritesRailParityTests.DrawerReversesFromCurrentWidth|FullyQualifiedName~QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed|FullyQualifiedName~SectionTabStripShellTests.ChangedCrumbFadesAndAnUnchangedCrumbKeepsItsAnimation|FullyQualifiedName~UiThreadStackCaptureTests.LinuxNamesWhyThereIsNoStack|FullyQualifiedName~VaultCompareReviewTests.DealAndKnobSettleWithOvershoot' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Record only elapsed milliseconds and event counts
+        if: ${{ !cancelled() }}
+        run: |
+          echo 'iteration mode scheduled rearm done count events'
+          grep -E '^[0-9 ]+$' "$RUNNER_TEMP/timers.txt"
