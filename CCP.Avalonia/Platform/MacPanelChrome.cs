@@ -17,9 +17,15 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // both reach the same existing event handlers, state checks and localized automation names.
 internal static class MacPanelChrome
 {
-    // The tray probe can run off the UI thread. Only the UI thread reads the Dock property.
-    private static volatile NativeMenu? _restoreMenu;
-    internal static bool DockRestoreAvailable => _restoreMenu != null;
+    // A worker cannot verify UI state. Only the current owner of the actual
+    // Dock menu can offer the user a second route back to a hidden window.
+    private static NativeMenu? _restoreMenu;
+    internal static bool DockRestoreAvailable =>
+        global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess() &&
+        Application.Current is { } app && OwnsMenu(_restoreMenu, NativeDock.GetMenu(app));
+
+    internal static bool OwnsMenu(NativeMenu? installed, NativeMenu? active) =>
+        installed != null && ReferenceEquals(installed, active);
 
     internal static void Install(MainShellWindow shell)
     {

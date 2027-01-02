@@ -20,6 +20,18 @@ public sealed class MacPanelChromeTests
     }
 
     [Fact]
+    public Task AReplacedOrMissingDockMenuIsNotARouteBack() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var installed = new NativeMenu();
+        Assert.True(MacPanelChrome.OwnsMenu(installed, installed));
+        Assert.False(MacPanelChrome.OwnsMenu(installed, new NativeMenu()));
+        Assert.False(MacPanelChrome.OwnsMenu(installed, null));
+        Assert.False(MacPanelChrome.OwnsMenu(null, null));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task MovesOnlyTheOriginalWindowButtonsAndKeepsTheTitle() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();

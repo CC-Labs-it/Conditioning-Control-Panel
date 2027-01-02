@@ -51,7 +51,8 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         // Desktop shutdown waits for the host's worker on the UI thread. Complete
         // a timed-out restore here on that thread, before the dispatcher exits.
         lifetime.ShutdownRequested += (_, e) => { if (!e.Cancel) platform.Retry(); };
-        lifetime.Exit += (_, _) => platform.Retry();
+        // Leave the single desktop Exit handler in charge of the teardown order.
+        Dispatcher.UIThread.ShutdownStarted += (_, _) => platform.Retry();
         return platform;
     }
 
