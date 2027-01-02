@@ -113,8 +113,9 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
 
     public bool Apply(string path, WallpaperFit fit) => Run(() =>
     {
-        if (_session is not { } before || !Local(path) || !_exists(path) ||
-            !Valid(before.Original, requireFiles: true)) return false;
+        if (!Local(path) || !_exists(path)) return false;
+        if (_session is { Pending: not null } pending && !RestoreCore(pending.Handle, forRetry: true)) return false;
+        if (_session is not { } before || !Valid(before.Original, requireFiles: true)) return false;
         var current = _desktop.Read();
         if (!Same(current, before.Active ?? before.Original)) return false;
         var target = before.Original.Select(s => new MacScreen(s.Id, Fit(s.Picture, path, fit))).ToArray();
@@ -133,7 +134,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
             committed = true;
             return true;
         }
-        finally { if (!committed) RestoreCore(before.Handle); }
+        finally { if (!committed) RestoreCore(before.Handle, forRetry: true); }
     }, false);
 
     // NSImageScaling: independent axes = 1, no scaling = 2, proportional = 3.
@@ -159,7 +160,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         if (Volatile.Read(ref _retry) is { } handle) Restore(handle);
     }
 
-    private bool RestoreCore(string snapshot)
+    private bool RestoreCore(string snapshot, bool forRetry = false)
     {
         var entry = _session ?? (_load() is { } text ? Parse(text) : null);
         if (entry == null)
@@ -177,13 +178,14 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
             if (now == null) { complete = false; continue; }
             // Leave a wallpaper the owner changed in System Settings alone.
             if (now == original.Picture || (now != Find(entry.Active, original.Id) &&
-                now.Path != Find(entry.Pending, original.Id)?.Path)) continue;
+                now != Find(entry.Pending, original.Id))) continue;
             if (!_exists(original.Picture.Path) || !_desktop.Set(original.Id, original.Picture) ||
                 Find(_desktop.Read(), original.Id) != original.Picture) complete = false;
         }
         if (!complete) return false;
         _save(null);
-        _session = null;
+        // The host keeps its original handle after an apply failure. Only a stop ends the session.
+        _session = forRetry ? entry with { Active = null, Pending = null } : null;
         Interlocked.CompareExchange(ref _retry, null, snapshot);
         return true;
     }
