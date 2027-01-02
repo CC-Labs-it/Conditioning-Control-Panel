@@ -33,6 +33,16 @@ public sealed class MacOpenDocumentsTests
         bool accepted, bool locked, bool busy, bool allowed) =>
         Assert.Equal(allowed, MacOpenDocuments.Eligible(ready, enabled, welcomed, accepted, locked, busy));
 
+    [Theory]
+    [InlineData(false, true, 0, false, true)]
+    [InlineData(true, true, 0, false, false)]
+    [InlineData(false, false, 0, false, false)]
+    [InlineData(false, true, 1, false, false)]
+    [InlineData(false, true, 0, true, false)]
+    public void AGameModalOrActiveImportBlocksBothActivationKinds(
+        bool game, bool launcherEnabled, int dialogs, bool importing, bool expected) =>
+        Assert.Equal(expected, MacOpenDocuments.Free(game, launcherEnabled, dialogs, importing));
+
     [Fact]
     public void ALocalDocumentMustBeOneExistingModWithNoArguments()
     {
