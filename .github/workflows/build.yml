@@ -35,18 +35,43 @@ jobs:
       - id: paths
         shell: bash
         run: |
-          # Inspect both sides of renames in the actual PR merge. Unknown files always run everything.
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          test -s "$RUNNER_TEMP/changed"
-          suite=probes
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              .github/workflows/build.yml|CCP.MacSmoke/*|docs/macos-port/*|tools/macos/*|packaging/macos/*) ;;
-              *) suite=full ;;
-            esac
-          done < "$RUNNER_TEMP/changed"
-          echo "suite=$suite" >> "$GITHUB_OUTPUT"
-          echo "Mac test scope $suite"
+          python3 -B .github/scripts/mac-test-plan.py scope
+
+  mac-affected:
+    needs: mac-scope
+    if: needs.mac-scope.outputs.suite == 'focused'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DiffEngine_Disabled: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux media libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o APT::Update::Error-Mode=any update
+          sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base
+      - name: Run all affected fixtures
+        env:
+          CCP_NATIVE_DESKTOP_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
+        run: python -B .github/scripts/mac-test-plan.py test
 
   # THE ANTI-DRIFT JOB. Its entire value is that it runs on a machine where WPF cannot exist:
   # if CCP.Core ever grows a dependency on the Windows head, this job goes red the same day.
@@ -55,7 +80,7 @@ jobs:
   # only signal we have. The Windows build lives in the `windows` job below, on purpose.
   core-linux:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -198,7 +223,7 @@ jobs:
   # step is NOT report-only: it proves the bench can fail (exit 3), so a broken tab lookup cannot pass silently.
   perf-bench-linux:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     env:
       DiffEngine_Disabled: "true"
@@ -261,7 +286,7 @@ jobs:
   # Report-only until three consecutive stable paired runs have been reviewed.
   perf-bench-windows:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -338,7 +363,7 @@ jobs:
   # The "behaves identically on Windows" gate.
   windows:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -501,7 +526,7 @@ jobs:
   # .github/scripts/avalonia-tests-sharded.sh, the last shard is the complement of the others.
   avalonia-linux:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -569,7 +594,7 @@ jobs:
   # OutOfMemoryException 32 min into run 38144551173, failing three unrelated tests).
   avalonia-windows:
     needs: mac-scope
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -613,7 +638,7 @@ jobs:
   # Failed (but not cancelled) shards still reach the strict coverage check below.
   avalonia-coverage:
     needs: [mac-scope, avalonia-linux, avalonia-windows]
-    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && !contains(needs.*.result, 'cancelled') }}
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -715,6 +740,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
           lfs: false
       - name: Verify Apple silicon and record the tested revision
@@ -818,6 +844,9 @@ jobs:
           }
           trap collect EXIT
           python3 -B -Werror packaging/macos/test_probe_bundle.py
+          if [[ -f packaging/macos/test_package_disk.py ]]; then
+            python3 -I -B -Werror packaging/macos/test_package_disk.py
+          fi
           bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
       - name: Run tracked Mac probes from the repository root
         id: probes
@@ -972,7 +1001,10 @@ jobs:
             printf '%s %d\n' "$run" "$rc" >> "$RUNNER_TEMP/mac-results/tests.tsv"
             if (( rc != 0 )); then failed=1; fi
           }
-          if [[ "${{ needs.mac-scope.outputs.suite }}" == probes ]]; then
+          if [[ "${{ needs.mac-scope.outputs.suite }}" == focused ]]; then
+            python3 -B .github/scripts/mac-test-plan.py test || failed=1
+          fi
+          if [[ "${{ needs.mac-scope.outputs.suite }}" =~ ^(probes|focused)$ ]]; then
             test_project CCP.Core.Settings.Tests CCP.Core.Settings.Tests
             test_project CCP.Avalonia.CatalogueStartup.Tests CCP.Avalonia.CatalogueStartup.Tests
             exit "$failed"
@@ -1042,7 +1074,7 @@ jobs:
 
       - name: Build Avalonia tests once for all nine Mac shards
         id: shard_build
-        if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && steps.sdk.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && needs.mac-scope.outputs.suite != 'focused' && steps.sdk.outcome == 'success' }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/shards"
           mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-shards"
