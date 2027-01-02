@@ -382,6 +382,7 @@ internal static class Avatar3dLookBaker
         {
             if (OperatingSystem.IsWindows()) return GetSystemPowerStatus(out var s) && s.ACLineStatus == 0;
             if (OperatingSystem.IsLinux()) return X11DynamicWallpaper.OnBattery();
+            if (OperatingSystem.IsMacOS()) return !MacExternalPower.Connected;
         }
         catch (Exception ex) { Log.Debug("Avatar3d bake: power status: {E}", ex.Message); }
         return false;

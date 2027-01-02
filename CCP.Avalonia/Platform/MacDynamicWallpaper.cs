@@ -152,9 +152,8 @@ internal sealed class MacWallpaperOutput : IMacWallpaperOutput
     [DllImport(Library)] private static extern int ccp_wallpaper_present(nint token, nint pixels, int width, int height, int stride, int length);
     [DllImport(Library)] private static extern int ccp_wallpaper_visible(nint token);
     [DllImport(Library)] private static extern void ccp_wallpaper_close(nint token);
-    [DllImport(Library)] private static extern int ccp_wallpaper_external_power();
     public bool Animations => UiMotionPreference.AnimationsEnabled;
-    public bool Powered => ccp_wallpaper_external_power() == 1;
+    public bool Powered => MacExternalPower.Connected;
     public nint Open(int x, int y, int width, int height) => ccp_wallpaper_open(x, y, width, height);
     public bool Present(nint token, SKBitmap bitmap)
     {
