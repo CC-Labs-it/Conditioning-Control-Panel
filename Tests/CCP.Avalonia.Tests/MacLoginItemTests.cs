@@ -1,4 +1,9 @@
 using ConditioningControlPanel.Avalonia.Platform;
+using System.Linq;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.VisualTree;
+using CCP.Avalonia.Testing;
 using Xunit;
 using State = ConditioningControlPanel.Avalonia.Platform.MacLoginItem.State;
 
@@ -59,6 +64,41 @@ public sealed class MacLoginItemTests
         Assert.Equal(1, calls);
         Assert.Equal(State.Off, state);
     }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void HiddenStartupCannotMissPendingOrRecentlyApprovedRequests(bool pending, bool active, bool? displayed)
+    {
+        var state = active ? State.Enabled : pending ? State.RequiresApproval : State.Off;
+        Assert.True(MacLoginItem.WarnForHiddenStartup(state, displayed));
+        Assert.False(MacLoginItem.WarnForHiddenStartup(State.Off, false));
+    }
+
+    [Fact]
+    public void PendingPositionIsDistinctFromOffAndClearsAfterWithdrawal() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var toggle = new CheckBox
+        {
+            [!CheckBox.ThemeProperty] = new DynamicResourceExtension("ToggleStyle"), IsChecked = null
+        };
+        MacLoginItem.ShowPendingPosition(toggle);
+        var host = new Window { Width = 140, Height = 80, Content = toggle };
+        try
+        {
+            host.Show();
+            HeadlessRendering.RenderLiveTree(host);
+            var thumb = toggle.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "thumb");
+            Assert.Equal(14, thumb.Margin.Left);
+            toggle.IsChecked = false;
+            HeadlessRendering.RenderLiveTree(host);
+            Assert.Equal(3, thumb.Margin.Left);
+        }
+        finally { host.Close(); }
+    });
 
     [Fact]
     public void MissingServiceAndRefusedRequestsNeverReportSuccess()
