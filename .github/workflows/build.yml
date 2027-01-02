@@ -13,19 +13,49 @@ on:
         description: 'windows = only the Windows jobs; the Linux half ran locally (bin/rgate hybrid)'
 
 # rgate dispatches this workflow on throwaway avalonia-port/gate-* branches: a newer run there cancels
-# the older one. Internal Mac PRs also cancel superseded runs. Each integration push runs in full.
+# the older one. Internal Mac PRs also cancel superseded runs. The newest integration push runs in full.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.base_ref == 'port/macos' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'mac/') && format('build-mac-pr-{0}', github.event.pull_request.number) || startsWith(github.ref, 'refs/heads/avalonia-port/gate-') && format('build-{0}', github.ref) || format('build-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'port/macos' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'mac/') || startsWith(github.ref, 'refs/heads/avalonia-port/gate-') }}
+  group: ${{ github.ref == 'refs/heads/port/macos' && github.event_name == 'push' && 'build-port-macos' || github.event_name == 'pull_request' && github.base_ref == 'port/macos' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'mac/') && format('build-mac-pr-{0}', github.event.pull_request.number) || startsWith(github.ref, 'refs/heads/avalonia-port/gate-') && format('build-{0}', github.ref) || format('build-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/port/macos' && github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'port/macos' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'mac/') || startsWith(github.ref, 'refs/heads/avalonia-port/gate-') }}
 
 jobs:
+  mac-scope:
+    if: github.event_name == 'pull_request' && github.base_ref == 'port/macos' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'mac/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      suite: ${{ steps.paths.outputs.suite }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+      - id: paths
+        shell: bash
+        run: |
+          # Inspect both sides of renames in the actual PR merge. Unknown files always run everything.
+          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          test -s "$RUNNER_TEMP/changed"
+          suite=probes
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/build.yml|CCP.MacSmoke/*|docs/macos-port/*|tools/macos/*|packaging/macos/*) ;;
+              *) suite=full ;;
+            esac
+          done < "$RUNNER_TEMP/changed"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "Mac test scope $suite"
+
   # THE ANTI-DRIFT JOB. Its entire value is that it runs on a machine where WPF cannot exist:
   # if CCP.Core ever grows a dependency on the Windows head, this job goes red the same day.
   # Do NOT add EnableWindowsTargeting here and do NOT build ConditioningControlPanel here -
   # either change makes the job pass on code that cannot run on Linux, which destroys the
   # only signal we have. The Windows build lives in the `windows` job below, on purpose.
   core-linux:
-    if: github.event_name != 'workflow_dispatch' || inputs.scope != 'windows'
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -167,7 +197,8 @@ jobs:
   # The numbers are report-only (docs/avalonia-perf.html; Linux is never compared against WPF). The missing-tab
   # step is NOT report-only: it proves the bench can fail (exit 3), so a broken tab lookup cannot pass silently.
   perf-bench-linux:
-    if: github.event_name != 'workflow_dispatch' || inputs.scope != 'windows'
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     env:
       DiffEngine_Disabled: "true"
@@ -229,6 +260,8 @@ jobs:
 
   # Report-only until three consecutive stable paired runs have been reviewed.
   perf-bench-windows:
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -304,6 +337,8 @@ jobs:
 
   # The "behaves identically on Windows" gate.
   windows:
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -465,7 +500,8 @@ jobs:
   # Sharded: one testhost for the whole suite outgrew the 16 GB runner; the shard definitions live in
   # .github/scripts/avalonia-tests-sharded.sh, the last shard is the complement of the others.
   avalonia-linux:
-    if: github.event_name != 'workflow_dispatch' || inputs.scope != 'windows'
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -532,6 +568,8 @@ jobs:
   # Sharded like ubuntu: one testhost ran out of memory here too ("Unable to allocate pixels",
   # OutOfMemoryException 32 min into run 38144551173, failing three unrelated tests).
   avalonia-windows:
+    needs: mac-scope
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -574,8 +612,8 @@ jobs:
   # no complete shard set to count; keep the cancelled prerequisite as the blocking result.
   # Failed (but not cancelled) shards still reach the strict coverage check below.
   avalonia-coverage:
-    needs: [avalonia-linux, avalonia-windows]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
+    needs: [mac-scope, avalonia-linux, avalonia-windows]
+    if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -654,8 +692,9 @@ jobs:
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
   macos:
+    needs: mac-scope
     if: >-
-      github.repository == 'CC-Labs-it/Conditioning-Control-Panel' &&
+      github.repository == 'CC-Labs-it/Conditioning-Control-Panel' && !cancelled() &&
       ((github.event_name == 'pull_request' && github.base_ref == 'port/macos' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
         startsWith(github.head_ref, 'mac/')) ||
@@ -933,6 +972,11 @@ jobs:
             printf '%s %d\n' "$run" "$rc" >> "$RUNNER_TEMP/mac-results/tests.tsv"
             if (( rc != 0 )); then failed=1; fi
           }
+          if [[ "${{ needs.mac-scope.outputs.suite }}" == probes ]]; then
+            test_project CCP.Core.Settings.Tests CCP.Core.Settings.Tests
+            test_project CCP.Avalonia.CatalogueStartup.Tests CCP.Avalonia.CatalogueStartup.Tests
+            exit "$failed"
+          fi
           frame=ConditioningControlPanel.Tests.BoardTilesTests.A_frame_fits_the_budget
           test_project CCP.Core.Tests core --filter "FullyQualifiedName!=$frame"
           test_project CCP.Core.Tests frame --no-build --filter "FullyQualifiedName=$frame"
@@ -998,7 +1042,7 @@ jobs:
 
       - name: Build Avalonia tests once for all nine Mac shards
         id: shard_build
-        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.mac-scope.outputs.suite != 'probes' && steps.sdk.outcome == 'success' }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/shards"
           mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-shards"
