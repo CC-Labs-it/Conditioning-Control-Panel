@@ -95,7 +95,7 @@ shape='^steps=[012] dom=(yes|no) canvas=(yes|no) movie=(yes|no) seek=(yes|no) vi
 marks='^(main|trusted|shared_app|activation_policy|launch|inactive|movie|movie_ready|movie_unavailable|configuration|data_store|view|load|policy|loaded|script_one|script_two|snapshot_one|snapshot_two|pixels_one|pixels_two|cleanup|reported)$'
 
 run_phase() {
-    local phase=$1 rc=0 last=launcher exception=no summary='' line mark count=0
+    local phase=$1 rc=0 last=launcher exception=no initial=unknown summary='' line mark count=0
     bounded 26 /usr/bin/env CI=true GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
         RUNNER_ARCH=ARM64 RUNNER_OS=macOS GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
         CCP_THUMBNAIL_TRIAL=own-page CCP_THUMBNAIL_SOURCE="$source_kind" CCP_THUMBNAIL_PHASE="$phase" \
@@ -104,6 +104,10 @@ run_phase() {
         if [[ $line == checkpoint=* ]]; then
             mark=${line#checkpoint=}
             if [[ $mark =~ $marks ]]; then last=$mark; fi
+        elif [[ $line == initial=prohibited ]]; then
+            initial=prohibited
+        elif [[ $line == initial=other ]]; then
+            initial=other
         elif [[ $line == exception=yes ]]; then
             exception=yes
         elif [[ $line =~ $shape ]]; then
@@ -111,15 +115,15 @@ run_phase() {
             count=$((count+1))
         fi
     done < "$work/summary"
-    printf 'web_thumbnail phase=%s last=%s exit=%s exception=%s\n' \
-        "$phase" "$last" "$(exit_kind "$rc")" "$exception"
+    printf 'web_thumbnail phase=%s last=%s exit=%s exception=%s initial=%s\n' \
+        "$phase" "$last" "$(exit_kind "$rc")" "$exception" "$initial"
     if [[ $count != 1 ]]; then echo 'web_thumbnail=no_summary' >&2; return 2; fi
     if [[ $phase == page ]]; then
         printf 'phase=page %s stage=%s\n' "${summary%% movie=*}" "${summary##* stage=}"
     else
         printf 'phase=video %s\n' "$summary"
     fi
-    if [[ $last != reported || $exception != no ]]; then return 2; fi
+    if [[ $last != reported || $exception != no || $initial == unknown ]]; then return 2; fi
     case $rc in
         0) [[ $summary == 'steps=2 dom=yes canvas=yes '*' stage=done' ]] || return 2 ;;
         3) echo 'web_thumbnail=inconclusive'; return 3 ;;

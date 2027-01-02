@@ -15,6 +15,12 @@ static void checkpoint(const char *stage)
     fflush(stdout);
 }
 
+static BOOL passive(void)
+{
+    return NSThread.isMainThread && NSApp && !NSApp.isActive &&
+        NSApp.activationPolicy == NSApplicationActivationPolicyProhibited;
+}
+
 static BOOL env(const char *key, const char *value)
 {
     const char *actual = getenv(key);
@@ -109,10 +115,9 @@ static Evidence check(NSImage *snapshot, unsigned step)
 @implementation Trial
 - (BOOL)owns:(WKWebView *)web step:(unsigned)step
 {
-    return NSThread.isMainThread && !_stopped && _allowed && _loaded && _navigation &&
+    return passive() && !_stopped && _allowed && _loaded && _navigation &&
         step == _steps && step < 2 && web == _view && web.navigationDelegate == self &&
-        !web.window && !web.isLoading && !NSApp.isActive &&
-        NSApp.activationPolicy == NSApplicationActivationPolicyProhibited &&
+        !web.window && !web.isLoading &&
         [web.URL.absoluteString isEqualToString:@"about:blank"];
 }
 
@@ -120,7 +125,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
         decisionHandler:(void (^)(WKNavigationActionPolicy))decide
 {
     checkpoint("policy");
-    BOOL ok = NSThread.isMainThread && web == _view && !_allowed && !_stopped &&
+    BOOL ok = passive() && web == _view && !web.window && !_allowed && !_stopped &&
         action.targetFrame.isMainFrame && action.navigationType == WKNavigationTypeOther &&
         [action.request.URL.absoluteString isEqualToString:@"about:blank"];
     if (ok) _allowed = YES;
@@ -191,12 +196,18 @@ static int run(BOOL video)
 {
     checkpoint("shared_app");
     NSApplication *app = NSApplication.sharedApplication;
+    // A command-line process may already be prohibited. Request a transition
+    // only if necessary, then verify the actual state before and after launch.
+    BOOL prohibited = app.activationPolicy == NSApplicationActivationPolicyProhibited;
+    puts(prohibited ? "initial=prohibited" : "initial=other");
     checkpoint("activation_policy");
-    if (![app setActivationPolicy:NSApplicationActivationPolicyProhibited]) return 2;
+    if (app.isActive || (!prohibited && ![app setActivationPolicy:NSApplicationActivationPolicyProhibited]))
+        return 2;
+    if (!passive()) return 2;
     checkpoint("launch");
     [app finishLaunching];
     checkpoint("inactive");
-    if (app.isActive || app.activationPolicy != NSApplicationActivationPolicyProhibited) return 2;
+    if (!passive()) return 2;
     Trial *trial = [Trial new];
     trial.clip = @"";
     if (video) {
@@ -204,6 +215,7 @@ static int run(BOOL video)
         trial.clip = [silentMovie() base64EncodedStringWithOptions:0] ?: @"";
         checkpoint(trial.clip.length ? "movie_ready" : "movie_unavailable");
     }
+    if (!passive()) return 2;
     checkpoint("configuration");
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     checkpoint("data_store");
@@ -213,24 +225,27 @@ static int run(BOOL video)
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
     checkpoint("view");
     trial.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 256, 96) configuration:config];
+    if (!passive() || !trial.view || trial.view.window) return 2;
     trial.view.navigationDelegate = trial;
     trial.stage = "load";
     checkpoint("load");
     NSString *document = video ? [page stringByAppendingString:videoElement] : page;
     trial.navigation = [trial.view loadHTMLString:document baseURL:nil];
     double deadline = NSProcessInfo.processInfo.systemUptime + 12;
-    while (trial.navigation && !trial.stopped && !app.isActive &&
+    while (trial.navigation && !trial.stopped && passive() && !trial.view.window &&
            NSProcessInfo.processInfo.systemUptime < deadline) {
         @autoreleasepool {
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.04]];
         }
     }
-    BOOL complete = trial.steps == 2 && !app.isActive && !strcmp(trial.stage, "done");
+    BOOL held = passive() && !trial.view.window;
+    BOOL complete = held && trial.steps == 2 && !strcmp(trial.stage, "done");
     checkpoint("cleanup");
     trial.stopped = YES;
     trial.view.navigationDelegate = nil;
     [trial.view stopLoading];
     trial.view = nil;
+    if (!held || !passive()) return 2;
     Evidence e = trial.evidence;
     printf("steps=%u dom=%s canvas=%s movie=%s seek=%s video=%s stage=%s\n", trial.steps,
         answer(complete && e.dom), answer(complete && e.canvas), answer(trial.clip.length > 0),
