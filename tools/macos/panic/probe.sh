@@ -17,7 +17,7 @@ stage=metadata
 work=
 finish() {
     local rc=$?
-    if (( rc != 0 )); then
+    if (( rc != 0 )) && [[ $stage != safety_stop ]]; then
         echo "outcome=harness_error stage=$stage exit=$rc" | tee -a "$report" >&2
     fi
     if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
@@ -123,7 +123,8 @@ case $rc in
     10)
         grep -Eq '^(completed=(initial|relaunch|human|synthetic) exit=10|synthetic=unconfirmed)$' "$report"
         echo 'outcome=safety_stop' | tee -a "$report"
-        exit 0 ;;
+        stage=safety_stop
+        exit 10 ;;
     *) exit "$rc" ;;
 esac
 echo 'outcome=probe_complete' | tee -a "$report"
