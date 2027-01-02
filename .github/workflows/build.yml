@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-output-activity:
+  macos-login-state:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,17 +684,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f5caa466ad7babb4aca8947bb1fc59592c81a94b
+          ref: ef8e603779a5f787c634fa38e967b2f55d895051
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "f5caa466ad7babb4aca8947bb1fc59592c81a94b" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "ef8e603779a5f787c634fa38e967b2f55d895051" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Run simulated player routing and observer lifetime checks with no device access
+      - name: Check pending registration and the hidden startup warning
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~AwarenessInputProbeTests|FullyQualifiedName~AwarenessObserverHeadTests|FullyQualifiedName~AwarenessObserverHostTests|FullyQualifiedName~WaylandAwarenessIdleStartupTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~AudioSettingsTests|FullyQualifiedName~MacVlcNativeTests|FullyQualifiedName~WindowsAudioSessionTests|FullyQualifiedName~AudioOutputBreakerTests|FullyQualifiedName~WinterSoundsTests|FullyQualifiedName~RadioServiceTests|FullyQualifiedName~BackRoomVoiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~XdgConfigSandboxTests|FullyQualifiedName~StartupRepairTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Check settings with temporary startup entries
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.GeneralSettings.Tests/CCP.Avalonia.GeneralSettings.Tests.csproj -c Release  --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
