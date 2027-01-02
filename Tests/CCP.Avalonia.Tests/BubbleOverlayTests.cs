@@ -115,7 +115,7 @@ public sealed class BubbleOverlayTests
                 var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
                 try
                 {
-                    image.CopyPixels(new PixelRect((int)(250 * scale), (int)(150 * scale), 1, 1), buf, 4, 4);
+                    image.CopyBgraPixels(new PixelRect((int)(250 * scale), (int)(150 * scale), 1, 1), buf, 4, 4);
                     var pixel = unchecked((uint)System.Runtime.InteropServices.Marshal.ReadInt32(buf));
                     Assert.InRange(pixel >> 24, 63u, 64u);
                     var green = (pixel >> 8) & 255;
@@ -445,7 +445,7 @@ public sealed class BubbleOverlayTests
             var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(30 * 30 * 4);
             try
             {
-                image.CopyPixels(new PixelRect(395, 285, 30, 30), buffer, 30 * 30 * 4, 30 * 4);
+                image.CopyBgraPixels(new PixelRect(395, 285, 30, 30), buffer, 30 * 30 * 4, 30 * 4);
                 bool gold = false;
                 for (int i = 0; i < 30 * 30; i++)
                 {

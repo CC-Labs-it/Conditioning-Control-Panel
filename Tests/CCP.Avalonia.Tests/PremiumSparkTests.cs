@@ -223,7 +223,7 @@ public sealed class PremiumSparkTests
                 rt.Render(spark);
                 var px = new byte[54 * 42 * 4];
                 var h = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
-                try { rt.CopyPixels(new PixelRect(0, 0, 54, 42), h.AddrOfPinnedObject(), px.Length, 54 * 4); }
+                try { rt.CopyBgraPixels(new PixelRect(0, 0, 54, 42), h.AddrOfPinnedObject(), px.Length, 54 * 4); }
                 finally { h.Free(); }
                 int inked = 0;
                 (byte b, byte g, byte r, byte a) Px(int x, int y) { var i = (y * 54 + x) * 4; return (px[i], px[i + 1], px[i + 2], px[i + 3]); }

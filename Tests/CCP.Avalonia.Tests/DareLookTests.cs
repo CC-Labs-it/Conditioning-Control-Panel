@@ -444,7 +444,7 @@ public class DareLookTests
             var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
             try
             {
-                bmp.CopyPixels(new PixelRect(0, 0, 300, 200), buffer, px.Length, 300 * 4);
+                bmp.CopyBgraPixels(new PixelRect(0, 0, 300, 200), buffer, px.Length, 300 * 4);
                 System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
             }
             finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }

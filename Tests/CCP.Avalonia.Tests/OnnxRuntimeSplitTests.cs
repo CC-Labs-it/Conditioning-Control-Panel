@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,12 @@ public class OnnxRuntimeSplitTests(ITestOutputHelper output)
 {
     private static string Fixture([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
         Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "silero_vad.onnx");
+
+    [DllImport("/usr/lib/libSystem.B.dylib")]
+    private static extern uint _dyld_image_count();
+
+    [DllImport("/usr/lib/libSystem.B.dylib")]
+    private static extern IntPtr _dyld_get_image_name(uint index);
 
     [Fact]
     public void OcrAndSherpaEachRunASessionOnTheirOwnOnnxRuntimeInOneProcess()
@@ -61,6 +68,18 @@ public class OnnxRuntimeSplitTests(ITestOutputHelper output)
             output.WriteLine($"sherpa-onnx {version}, Silero VAD ran; mapped: {string.Join(", ", mapped)}");
             Assert.Equal(2, mapped.Length);
             Assert.Contains(Path.Combine(SherpaWakeSpotter.LinuxNativeDir, "libonnxruntime.so"), mapped);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            // Mach-O images come from dyld. ProcessModule's Windows DLL names cannot identify them.
+            var names = Enumerable.Range(0, checked((int)_dyld_image_count()))
+                .Select(i => Path.GetFileName(Marshal.PtrToStringUTF8(_dyld_get_image_name((uint)i))))
+                .Where(n => n is not null && n.StartsWith("libonnxruntime.", StringComparison.Ordinal)
+                    && n.EndsWith(".dylib", StringComparison.Ordinal)).ToArray();
+            output.WriteLine($"sherpa-onnx {version}, Silero VAD ran, mapped: {string.Join(", ", names)}");
+            Assert.Single(names, n => n == "libonnxruntime.dylib");
+            Assert.All(names, n => Assert.True(n is "libonnxruntime.dylib" or "libonnxruntime.1.24.4.dylib"));
+            Assert.StartsWith("1.32.", Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetVersionString());
         }
         else
         {

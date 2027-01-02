@@ -431,7 +431,7 @@ public sealed class BubbleNatashaTests
                 var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
                 try
                 {
-                    image.CopyPixels(new PixelRect(x, y, 1, 1), buf, 4, 4);
+                    image.CopyBgraPixels(new PixelRect(x, y, 1, 1), buf, 4, 4);
                     var v = unchecked((uint)System.Runtime.InteropServices.Marshal.ReadInt32(buf));
                     return ((byte)(v >> 16), (byte)(v >> 8), (byte)v, (byte)(v >> 24));
                 }

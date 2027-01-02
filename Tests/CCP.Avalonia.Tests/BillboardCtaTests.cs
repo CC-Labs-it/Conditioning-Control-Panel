@@ -171,7 +171,7 @@ public sealed class BillboardCtaTests
             var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(w * h * 4);
             try
             {
-                bitmap.CopyPixels(new PixelRect(0, 0, w, h), buffer, w * h * 4, w * 4);
+                bitmap.CopyBgraPixels(new PixelRect(0, 0, w, h), buffer, w * h * 4, w * 4);
                 var pixels = new int[w * h];
                 System.Runtime.InteropServices.Marshal.Copy(buffer, pixels, 0, pixels.Length);
                 return pixels;
