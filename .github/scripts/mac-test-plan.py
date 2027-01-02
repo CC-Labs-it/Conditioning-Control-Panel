@@ -14,6 +14,34 @@ TOOLS = ("CCP.MacSmoke/", "docs/macos-port/", "tools/macos/", "packaging/macos/"
 # Every selected feature is tested on all three platforms. These are exact path sets.
 # Keep the fixture names explicit so a missing or renamed class cannot disappear silently.
 FEATURES = {
+    "activity": ({
+        "CCP.Avalonia/Platform/DesktopIdle.cs",
+        "CCP.Avalonia/Platform/ScrolllerAwayHost.cs",
+        "CCP.Avalonia/Platform/MacDesktopActivity.cs",
+        "Tests/CCP.Avalonia.Tests/MacDesktopActivityTests.cs",
+    }, {
+        CORE: "ActivityIdleTrackerTests ScrolllerAwayRuleTests".split(),
+        UI: "MacDesktopActivityTests ActivityIdleSourceTests ScrolllerAwayHostTests LinuxScreenBlankTests VideoSystemAwayTests WaylandAwarenessIdleStartupTests".split(),
+    }),
+    "geometry": ({
+        "CCP.Avalonia/Platform/MacDisplayGeometry.cs",
+        "CCP.Avalonia/Platform/MonitorCentimetres.cs",
+        "Tests/CCP.Avalonia.Tests/MacDisplayGeometryTests.cs",
+    }, {
+        UI: "MacDisplayGeometryTests WebcamMonitorRecoveryTests OverlayPerMonitorBoundsTests GlobalTargetMonitorResolveTests".split(),
+    }),
+    "finder": ({
+        "CCP.Avalonia/Program.cs",
+        "CCP.Avalonia/Platform/MacOpenDocuments.cs",
+        "Tests/CCP.Avalonia.Tests/MacOpenDocumentsTests.cs",
+    }, {
+        UI: "MacOpenDocumentsTests HandoffQueueTests LauncherPresetDropTests LauncherLinksTests WindowDropTests SingleInstanceTests StartupSeamParityTests".split(),
+    }),
+    "wake": ({
+        "Tests/CCP.Avalonia.Tests/SherpaWakeSpotterTests.cs",
+    }, {
+        UI: "SherpaWakeSpotterTests SherpaWakeCaptureTests".split(),
+    }),
     "engine": ({
         "CCP.Core/Vr/VrBridgeCert.cs",
         "CCP.Core/CoreModArt.cs",
@@ -348,6 +376,11 @@ def self_test():
     assert scope({"CCP.Avalonia/App.axaml.cs"}) == "full"
     assert scope({"CCP.Core/CorePaths.cs", "CCP.Core/CoreModArt.cs"}) == "full"
     assert scope({APP}) == "full"
+    program = "CCP.Avalonia/Program.cs"
+    assert scope({program}) == "full"
+    assert scope({program, "CCP.Avalonia/Platform/MacOpenDocuments.cs"}) == "finder"
+    assert scope({program, "CCP.Core/CorePaths.cs"}) == "storage"
+    assert scope({"CCP.Avalonia/Platform/ScrolllerAwayHost.cs", program}) == "full"
     assert scope({APP, "CCP.Avalonia/Platform/MacVlcNative.cs"}) == "runtime"
     assert scope({"CCP.Core/CorePaths.cs", ".github/workflows/build.yml"}) == "full"
     for name, (paths, cases) in FEATURES.items():
