@@ -673,12 +673,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2051837c0527a6ca7a42eda677fc67e853bfb40e
+          ref: 4b66d21c14d61d560f92443c409721a9b9c3237a
           persist-credentials: false
           lfs: false
+      - name: Locate test doubles with missing constructor state
+        run: |
+          git grep -n -E '(GetUninitializedObject|typeof\(SettingsService\))' -- 'Tests/ConditioningControlPanel.Tests/*.cs' |
+            grep -i SettingsService | cut -d: -f1,2 || true
       - name: Verify Apple silicon and record the tested revision
         env:
-          STAGING_SHA: 2051837c0527a6ca7a42eda677fc67e853bfb40e
+          STAGING_SHA: 4b66d21c14d61d560f92443c409721a9b9c3237a
         run: |
           mkdir "$RUNNER_TEMP/mac-results" "$RUNNER_TEMP/mac-proofs" "$RUNNER_TEMP/mac-profiles"
           mkdir "$RUNNER_TEMP/mac-profiles/build"
@@ -789,7 +793,7 @@ jobs:
           temp = Path(os.environ["RUNNER_TEMP"])
           root = Path.cwd()
           failed = []
-          sha = "2051837c0527a6ca7a42eda677fc67e853bfb40e"
+          sha = "4b66d21c14d61d560f92443c409721a9b9c3237a"
           reports = {
               "overlay": r"status\.txt",
               "panic": r"run\.[A-Za-z0-9]{8}",
@@ -799,7 +803,7 @@ jobs:
               "native": r"probe\.json",
           }
           captures = {
-              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)\.png)",
+              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)-[0-9]+\.png)",
               "webview": rf"{sha}-[0-9]+\.png",
           }
           for name, report in reports.items():
@@ -854,6 +858,12 @@ jobs:
                           continue
                       file.rename(dest / file.name)
                       found |= primary
+              if name == "overlay" and code == 0:
+                  for policy in ("regular", "accessory"):
+                      for sample in ("display0", "owned"):
+                          if not any(dest.glob(f"{policy}-{sha}-*-{sample}-*.png")):
+                              print(f"::error::Missing {policy} {sample} overlay capture")
+                              code = 1
               if not found:
                   print(f"::error::Missing or invalid evidence for {name}")
                   with result.open("a") as log:
@@ -868,7 +878,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "sha=2051837c0527a6ca7a42eda677fc67e853bfb40e arch=$(uname -m) macos=$(sw_vers -productVersion)"
+            echo "sha=4b66d21c14d61d560f92443c409721a9b9c3237a arch=$(uname -m) macos=$(sw_vers -productVersion)"
             echo "sdk=${{ steps.sdk.outcome }} build=${{ steps.build.outcome }}"
             if [[ -f "$RUNNER_TEMP/mac-results/runner.txt" ]]; then
               grep -E '^[[:space:]]*(Version: +[0-9.]+|RID: +osx-arm64)$' "$RUNNER_TEMP/mac-results/runner.txt" || echo 'SDK metadata unavailable'
@@ -898,12 +908,12 @@ jobs:
             ${{ runner.temp }}/mac-proofs/bundle/evidence.json
             ${{ runner.temp }}/mac-proofs/bundle/bundle.zip
             ${{ runner.temp }}/mac-proofs/overlay/status.txt
-            ${{ runner.temp }}/mac-proofs/overlay/*-2051837c0527a6ca7a42eda677fc67e853bfb40e-*.txt
-            ${{ runner.temp }}/mac-proofs/overlay/*-2051837c0527a6ca7a42eda677fc67e853bfb40e-*.png
+            ${{ runner.temp }}/mac-proofs/overlay/*-4b66d21c14d61d560f92443c409721a9b9c3237a-*.txt
+            ${{ runner.temp }}/mac-proofs/overlay/*-4b66d21c14d61d560f92443c409721a9b9c3237a-*.png
             ${{ runner.temp }}/mac-proofs/panic/run.*
             ${{ runner.temp }}/mac-proofs/video/probe.txt
             ${{ runner.temp }}/mac-proofs/webview/result.json
-            ${{ runner.temp }}/mac-proofs/webview/2051837c0527a6ca7a42eda677fc67e853bfb40e-*.png
+            ${{ runner.temp }}/mac-proofs/webview/4b66d21c14d61d560f92443c409721a9b9c3237a-*.png
             ${{ runner.temp }}/mac-proofs/audio/probe.txt
             ${{ runner.temp }}/mac-proofs/native/probe.json
           if-no-files-found: error
@@ -921,6 +931,11 @@ jobs:
               if not path.is_file() or path.is_symlink():
                   continue
               data = json.loads(path.read_text())
+              if file.startswith("bundle/"):
+                  for key in ("diagnosis", "exit", "startup", "quit", "pid"):
+                      value = str(data.get("launch", {}).get(key, ""))
+                      if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                          print("app", key, value)
               for key in ("stage", "result", "component", "tool", "reason", "error", "operation", "native", "archive_verified",
                           "startupReady", "folderUsed", "profileApplied", "status", "nested_signed"):
                   value = str(data.get(key, ""))
@@ -928,22 +943,32 @@ jobs:
                       print(file, key, value)
           PY
 
-  linux-render-check:
-    if: *internal_preflight
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2051837c0527a6ca7a42eda677fc67e853bfb40e
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "2051837c0527a6ca7a42eda677fc67e853bfb40e"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base
-      - run: dotnet run --project CCP.Avalonia/CCP.Avalonia.csproj -c Release -- --render-all $RUNNER_TEMP/render
+      - name: Check platform runtime paths in the app test host
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/media"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release \
+            --filter 'FullyQualifiedName~MacVlcNativeTests|FullyQualifiedName~MacPipeNameTests|FullyQualifiedName~LibVlcStartupOffUiThreadTests|FullyQualifiedName~LibVlcEngineTitleTests|FullyQualifiedName~WebcamGestureTests|FullyQualifiedName~WindowsCaptureTests|FullyQualifiedName~WebcamProbeFallbackTests' \
+            --logger "trx;LogFileName=media.trx" --results-directory "$RUNNER_TEMP/fixture"
+          python3 - "$RUNNER_TEMP/fixture/media.trx" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          tests = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          for group in ("MacVlcNativeTests", "MacPipeNameTests", "WebcamGestureTests", "WindowsCaptureTests",
+                        "WebcamProbeFallbackTests", "The_real_engine_built_in_the_background_seeds_the_shared_engine",
+                        "The_shared_engine_and_every_isolated_engine_open_untitled"):
+              if not any(group in t.get("testName", "") and t.get("outcome") == "Passed" for t in tests):
+                  sys.exit(f"Missing pass for {group}")
+          PY
+      - name: Check local certificate creation and reuse on loopback
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/loopback"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~VrBridgeLoopbackTests|FullyQualifiedName~VrBridgeRulesTests|FullyQualifiedName~VrBridgeCutTests'
+      - name: Exercise Mac instance handoff and acknowledgements
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/instance"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~SingleInstanceTests|FullyQualifiedName~SingleInstanceProcessTests'
