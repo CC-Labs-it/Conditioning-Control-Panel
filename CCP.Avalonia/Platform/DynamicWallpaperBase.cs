@@ -84,6 +84,9 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
     protected void MarkUnavailable() => _unavailable = true;
     public bool IsRunning => _active;
     protected bool Active => _active;
+    // A rapid Start can re-enable Active while the previous worker is still
+    // starting. Its original thread has already been detached by Stop.
+    protected bool OwnsRun => Active && ReferenceEquals(Thread.CurrentThread, Volatile.Read(ref _thread));
 
     // ================================================================ platform pieces
 
@@ -187,7 +190,13 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
         _stopTask = Task.Run(() =>
         {
             try { build?.Wait(3000); } catch (Exception ex) { Diag.Swallowed(ex, "dynamic build wait"); }
-            if (!thread.Join(5000)) Log.Warning("[DynamicWallpaper] Render thread did not exit within 5s");
+            if (!thread.Join(5000))
+            {
+                Log.Warning("[DynamicWallpaper] Render thread did not exit within 5s");
+                // The Mac worker and its replacement must never share pixel buffers.
+                // This wait is off the UI thread. Stop still returns immediately.
+                if (OperatingSystem.IsMacOS()) thread.Join();
+            }
             try { cts?.Dispose(); } catch (Exception ex) { Diag.Swallowed(ex, "dynamic cts dispose"); }
             try { AfterStopped(); } catch (Exception ex) { Diag.Swallowed(ex, "dynamic desktop refresh"); }
             Log.Information("[DynamicWallpaper] Stopped; desktop refreshed");

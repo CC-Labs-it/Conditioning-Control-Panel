@@ -691,4 +691,18 @@
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacCaptureFile)'))" />
     <Exec Command="xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macosx15.0 -O -parse-as-library -emit-library -module-name CCPDesktopCapture -Xlinker -install_name -Xlinker @rpath/libCCPDesktopCapture.dylib &quot;Platform/MacDesktopCapture.swift&quot; -o &quot;$(MacCaptureFile)&quot;" />
   </Target>
+  <!-- One nonactivating picture below the desktop icons for each eligible display. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) And ('$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == '')">
+    <MacWallpaperFile>$(BaseIntermediateOutputPath)mac-wallpaper/$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libCCPWallpaper.dylib</MacWallpaperFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacWallpaperFile)' != ''">
+    <Content Include="$(MacWallpaperFile)" Link="libCCPWallpaper.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BuildMacWallpaper" BeforeTargets="PrepareForBuild"
+          Condition="'$(MacWallpaperFile)' != '' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="Platform/MacWallpaperFrame.m;$(MSBuildProjectFullPath)" Outputs="$(MacWallpaperFile)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacWallpaperFile)'))" />
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -dynamiclib -framework AppKit -framework CoreGraphics -framework Foundation -framework IOKit -Wl,-install_name,@rpath/libCCPWallpaper.dylib &quot;Platform/MacWallpaperFrame.m&quot; -o &quot;$(MacWallpaperFile)&quot;" />
+  </Target>
 </Project>
