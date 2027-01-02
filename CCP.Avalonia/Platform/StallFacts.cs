@@ -52,7 +52,9 @@ internal static class StallFacts
     }
 
     /// <summary>The live facts since <paramref name="since"/>. Safe on any thread.</summary>
-    public static string Now(GcMark since) => Line("?", since, GcMark.Now(), PrivateMb(), ReadMemory());
+    public static string Now(GcMark since) => OperatingSystem.IsMacOS()
+        ? Line("?", since, GcMark.Now(), -1, null) + " " + MacPerf.MemoryLine()
+        : Line("?", since, GcMark.Now(), PrivateMb(), ReadMemory());
 
     public static long PrivateMb()
     {

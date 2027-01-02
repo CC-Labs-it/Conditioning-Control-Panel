@@ -120,6 +120,19 @@ public sealed class EmiDeskSummonTests
 
     private static async Task Pump(int ms)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            // Headless Skia draws on this thread. Count time spent rendering as part
+            // of the requested interval, just as the real animation clock does.
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (elapsed.ElapsedMilliseconds < ms)
+            {
+                await Task.Delay((int)Math.Clamp(ms - elapsed.ElapsedMilliseconds, 1, 20));
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return;
+        }
         for (int t = 0; t < ms; t += 20)
         {
             await Task.Delay(20);

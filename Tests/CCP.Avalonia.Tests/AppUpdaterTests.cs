@@ -37,10 +37,12 @@ public sealed class AppUpdaterTests
                 {"tag_name":"v99.1.0","body":"notes","assets":[{"name":"ConditioningControlPanel-99.1.0-Setup.exe","size":1234,
                  "browser_download_url":"http://127.0.0.1:9/dl/ConditioningControlPanel-99.1.0-Setup.exe"}]}
                 """;
-            // ccp-bugs #1627: Latest (99.2.0) is Windows-only; the Linux head must offer the 99.1.0 beta instead.
+            // The newer Windows-only build cannot replace either platform's package.
             const string list = """
                 [{"tag_name":"v99.2.0","draft":false,"prerelease":false,"body":"win","html_url":"https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.2.0",
                   "assets":[{"name":"ConditioningControlPanel-99.2.0-Setup.exe","size":1,"browser_download_url":"http://127.0.0.1:9/dl/a"}]},
+                 {"tag_name":"v99.1.0-macos-beta1","draft":false,"prerelease":true,"body":"notes","html_url":"https://example.invalid/wrong-page",
+                  "assets":[{"name":"CCP.Avalonia-osx-arm64.dmg","size":3210,"browser_download_url":"http://127.0.0.1:9/dl/c"}]},
                  {"tag_name":"v99.1.0-linux-beta1","draft":false,"prerelease":true,"body":"notes","html_url":"https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-linux-beta1",
                   "assets":[{"name":"ConditioningControlPanel-99.1.0-linux-x64.tar.gz","size":1234,"browser_download_url":"http://127.0.0.1:9/dl/b"}]}]
                 """;
@@ -73,7 +75,7 @@ public sealed class AppUpdaterTests
     public async Task LinuxPillShowsVersionOpensPageAndNeverDownloads()
     {
         // Windows CI is not an Inno install (no unins000/registry key), so CheckAsync stays quiet there.
-        if (OperatingSystem.IsWindows()) Assert.Skip("Linux notify path; the Windows install path needs an Inno install.");
+        if (OperatingSystem.IsWindows()) Assert.Skip("The Windows install path needs an Inno install.");
         var feed = new FakeFeed();
         var oldVersion = CoreReleaseContent.AppVersionProvider;
         var oldOpen = AppUpdater.OpenUrl;
@@ -133,7 +135,7 @@ public sealed class AppUpdaterTests
                 var dialog = AppUpdater.OpenDialog;
                 Assert.NotNull(dialog);   // offered once at startup, as WPF App.xaml.cs:4903
                 Assert.Equal(Loc.Get("btn_download_installer_manually"),
-                    ((TextBlock)dialog!.FindControl<Button>("BtnInstall")!.Content!).Text);   // Linux: notify variant
+                    ((TextBlock)dialog!.FindControl<Button>("BtnInstall")!.Content!).Text);   // Notify-only variant
 
                 Assert.False(File.Exists(ReleaseFeed.AttemptFilePath(CorePaths.UserData)));
                 Assert.False(File.Exists(ReleaseFeed.AttemptResultFilePath(CorePaths.UserData)));
@@ -142,8 +144,11 @@ public sealed class AppUpdaterTests
                 Assert.Equal(Loc.GetF("tooltip_update_to_version_download", "99.1.0"), ToolTip.GetTip(pill));
 
                 await AppUpdater.PillClickedAsync(shell);
-                // The Linux beta's own page, never /releases/latest (Windows-only 99.2.0, ccp-bugs #1627).
-                Assert.Equal("https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-linux-beta1", opened);
+                // The offered platform's own page survives both a newer Windows build and a foreign feed URL.
+                if (OperatingSystem.IsMacOS())
+                    Assert.Equal("https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-macos-beta1", opened);
+                else
+                    Assert.Equal("https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/tag/v99.1.0-linux-beta1", opened);
                 // Only the release list was read: no releases/latest, no releases/tags lookup, no asset GET.
                 Assert.Equal(new[] { "/api/releases" }, feed.Requests);
 

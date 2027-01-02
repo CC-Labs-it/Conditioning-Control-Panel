@@ -30,7 +30,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(self.server.page)))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; media-src data:")
+        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; media-src data:; frame-src 'self'")
         self.end_headers()
         self.wfile.write(self.server.page)
 

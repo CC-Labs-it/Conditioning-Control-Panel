@@ -24,7 +24,7 @@ internal static class WebViewCarrier
     internal static Task<bool> InstallAsync(IPlatformHandle? handle, string script, bool allFrames = false)
     {
         if (OperatingSystem.IsMacOS() && allFrames && handle is IAppleWKWebViewPlatformHandle apple)
-            return Task.FromResult(InstallApple(apple, script));
+            return Task.FromResult(InstallApple(apple, script, mainFrameOnly: false));
         // The top-frame bridge stays WebKitGTK only; WPE takes all-frame scripts.
         if (!OperatingSystem.IsLinux() || (handle is ILinuxWpePlatformHandle && !allFrames)) return Task.FromResult(false);
         return InstallLinuxAsync(handle, script, allFrames, InstallNativeAsync);
@@ -72,8 +72,12 @@ internal static class WebViewCarrier
         return Task.FromResult(false);
     }
 
-    // WKUserScript is evaluated in each frame, including cross-origin frames. The retained
-    // handle belongs to us; the content controller retains the user script after adding it.
+    // The local game bridge and motion preference belong only to the main document.
+    // The browser's existing all-frame media reporter uses the other entry point.
+    internal static Task<bool> InstallMacGameAsync(IPlatformHandle? handle, string source) =>
+        Task.FromResult(OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple
+            && InstallApple(apple, source, mainFrameOnly: true));
+
     internal static bool AppleReady(IAppleWKWebViewPlatformHandle handle)
     {
         if (!OperatingSystem.IsMacOS()) return false;
@@ -94,7 +98,7 @@ internal static class WebViewCarrier
         }
     }
 
-    private static bool InstallApple(IAppleWKWebViewPlatformHandle handle, string source)
+    private static bool InstallApple(IAppleWKWebViewPlatformHandle handle, string source, bool mainFrameOnly)
     {
         IntPtr view = IntPtr.Zero, script = IntPtr.Zero;
         try
@@ -102,8 +106,10 @@ internal static class WebViewCarrier
             view = handle.GetWKWebViewRetained();
             if (view == IntPtr.Zero) return false;
             var text = SendString(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), source);
+            if (text == IntPtr.Zero) return false;
             var allocated = Send(objc_getClass("WKUserScript"), sel_registerName("alloc"));
-            script = SendScript(allocated, sel_registerName("initWithSource:injectionTime:forMainFrameOnly:"), text, 0, 0);
+            script = SendScript(allocated, sel_registerName("initWithSource:injectionTime:forMainFrameOnly:"), text, 0,
+                mainFrameOnly ? (byte)1 : (byte)0);
             var config = Send(view, sel_registerName("configuration"));
             var controller = Send(config, sel_registerName("userContentController"));
             if (script == IntPtr.Zero || controller == IntPtr.Zero) return false;

@@ -35,6 +35,7 @@ internal static class WallpaperHead
             UnsupportedDesktop = linux.UnsupportedDesktop;
             platform = linux;
         }
+        else if (OperatingSystem.IsMacOS() && MacWallpaperPlatform.Create() is { } mac) platform = mac;
         else return;
         ReadResetWallpaper(CorePaths.UserData, CoreSettings.Current);
         Service = new WallpaperHost(platform, EmptyPool);

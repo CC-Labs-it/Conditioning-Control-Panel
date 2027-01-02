@@ -44,7 +44,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        // Mac rename can replace a competing marker between an existence test and
+        // the rename. Publish the entire file with a no-replace hard link, then have
+        // every caller read the winning ID, including across simultaneous launches.
+        private static readonly object AppleStoreGate = new();
+
+        [System.Runtime.InteropServices.DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "link", SetLastError = true)]
+        private static extern int PublishAppleStore(string source, string destination);
+
         internal static Guid AppleStoreId(string folder)
+        {
+            lock (AppleStoreGate) return ReadOrCreateAppleStore(folder);
+        }
+
+        private static Guid ReadOrCreateAppleStore(string folder)
         {
             Directory.CreateDirectory(folder);
             var marker = Path.Combine(folder, "webkit-store.id");
@@ -54,9 +67,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var temp = Path.Combine(folder, $".webkit-{id:N}.tmp");
                 try
                 {
-                    File.WriteAllText(temp, id.ToString("N"));
-                    try { File.Move(temp, marker); }
-                    catch (IOException) when (File.Exists(marker)) { }
+                    using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        stream.Write(System.Text.Encoding.ASCII.GetBytes(id.ToString("N")));
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        if (PublishAppleStore(temp, marker) != 0 && !File.Exists(marker))
+                            throw new IOException("Unable to publish the WebKit store identity.");
+                    }
+                    else
+                    {
+                        try { File.Move(temp, marker); }
+                        catch (IOException) when (File.Exists(marker)) { }
+                    }
                 }
                 finally { File.Delete(temp); }
             }

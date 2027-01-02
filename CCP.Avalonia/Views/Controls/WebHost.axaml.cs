@@ -1056,6 +1056,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal Func<Task>? BeforeDocumentStart { get; set; }
         internal TimeSpan BeforeDocumentStartLimit { get; set; } = TimeSpan.FromSeconds(6);
         internal bool HostedPageMotion { get; set; }
+        internal bool MacLocalGame { get; set; }
+
+        private Task<bool> InstallPageScript(string script) =>
+            OperatingSystem.IsMacOS() && MacLocalGame
+                ? Platform.WebViewCarrier.InstallMacGameAsync(_web?.TryGetPlatformHandle(), script)
+                : Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script);
         // WebKitGTK has no --force-prefers-reduced-motion (WPF ChaosWebViewHost.cs:1440): every
         // prefers-reduced-motion feature in matchMedia and in style sheets (rules, @import, link/style
         // media) is rewritten to an always-true (grid:0) or always-false (grid) feature.
@@ -1101,11 +1107,11 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 await BoundedNativeStep(_allFramesInstall, "all-frame document-start script");
                 if (Stale()) return;
             }
-            if (HostedPageMotion && OperatingSystem.IsLinux())
+            if (HostedPageMotion && (OperatingSystem.IsLinux() || (OperatingSystem.IsMacOS() && MacLocalGame)))
             {
                 var reduce = ConditioningControlPanel.CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off;
                 var motionScript = MotionScript.Replace("__REDUCE__", reduce ? "true" : "false");
-                _motionInstall ??= MotionScriptInstaller?.Invoke(motionScript) ?? Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), motionScript);
+                _motionInstall ??= MotionScriptInstaller?.Invoke(motionScript) ?? InstallPageScript(motionScript);
                 await BoundedNativeStep(_motionInstall, "motion install");
                 if (Stale()) return;
             }
@@ -1162,7 +1168,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             try
             {
                 return await (NativeCarrierInvoker?.Invoke(CarrierShim)
-                    ?? Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), CarrierShim));
+                    ?? InstallPageScript(CarrierShim));
             }
             catch (Exception ex) { Log.Debug("WebHost: carrier install failed: {E}", ex.Message); return false; }
         }

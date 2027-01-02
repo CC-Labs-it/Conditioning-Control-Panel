@@ -10,6 +10,7 @@ internal sealed class TrailerBrowserPolicy(Action detach) : IDisposable {
     // kinds are not a dead page; a dead browser or render process still is. Named by string so Linux never loads the type.
     internal static bool RecoversByItself(string kind) => kind is "GpuProcessExited" or "UtilityProcessExited" or "PpapiPluginProcessExited" or "PpapiBrokerProcessExited";
     internal static IDisposable Attach(IPlatformHandle? handle, Action failed, Action? unresponsive = null) {
+        if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple) return MacWebProcessWatch.Attach(apple, failed);
         if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win) return Windows(win, failed, unresponsive);
         var view = handle switch { IGtkWebViewPlatformHandle gtk => gtk.WebKitWebView, ILinuxWpePlatformHandle wpe => wpe.WebKitWebView, _ => IntPtr.Zero };
         if (!OperatingSystem.IsLinux() || view == IntPtr.Zero) throw new NotSupportedException("Trailer browser handle unavailable");
