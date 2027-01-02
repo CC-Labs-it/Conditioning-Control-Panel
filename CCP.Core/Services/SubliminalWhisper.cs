@@ -73,7 +73,8 @@ namespace ConditioningControlPanel.Services
                 foreach (var ext in Extensions)
                 {
                     var path = Path.Combine(directory, v + ext);
-                    if (File.Exists(path)) return path;
+                    if (File.Exists(path))
+                        return OperatingSystem.IsMacOS() ? MacFileSpelling.FromRoot(directory, path) : path;
                 }
             try
             {
