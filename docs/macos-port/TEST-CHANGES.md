@@ -165,3 +165,13 @@ The card check expected RGB `7a86ff` and read `ff867a` from the Mac render. Red 
 ### Fake wake calibration callback
 
 `SherpaWakeCaptureTests.CalibrationPicksStrictestThresholdThatCatchesSaysAndClosesMic` failed with a null reference in its buffer loop on [Windows shard 7](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53191736389/job/164868536492) after the two baseline runs. The fake clears its callback on disposal. The fifth utterance completes after 10 silence buffers of 50 ms cross the 480 ms boundary. The fixture still delivers 12 and dereferenced the cleared field again. Capture the typed callback once and deliver every original buffer, including both late ones. Keep the 5 of 5 message, 0.20 threshold and one disposal, and also require that the fake released its callback. No change to production capture.
+
+### Catalogue discovery profiles
+
+`RealCatalogueFailureFallbackTests.RealDesktopFailureKeepsHardcodedFallbackInsteadOfPartialCandidate` already cleans up its own runtime files. Its module initializer also created an empty profile every time the test adapter loaded the assembly without executing that test. Those directories pollute `CatalogueTabViewTests.A_preset_is_added_like_a_dropped_one_shown_and_forgotten_once_deleted`.
+
+[Paired Mac measurement](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53248083443/job/164898742709) in a separate empty temporary directory for each revision found two leftovers after discovery, four after the test and one more after each assembly query. Register cleanup of just the exact empty non-linked directory owned by this process. Discovery, execution and two further queries then each left zero and both original tests passed. No assertion changes or broad directory cleanup.
+
+### Shortcut hint fixture
+
+Both `QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed` variants failed on [the hosted Mac](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53234911587/job/164856475142). The first shell supplies a fake supported platform, but the second supplies only the two inert registration objects. The Mac default returns before it can ever use those objects. Check the current refusal, both unarmed flags and hidden hint first. Then simulate a supported platform for the second shell too. Preserve both original chord labels, platform expectations and cleanup. This cannot demonstrate native shortcut registration or delivery.
