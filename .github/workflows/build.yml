@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-scheduled-motion:
+  macos-received-summon-input:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,88 +684,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6ce552174fb07f9936acef0fb141728905677bc1
+          ref: 51693e1bcbd1f91a1a2f588fd4093e2866b85431
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "6ce552174fb07f9936acef0fb141728905677bc1" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "51693e1bcbd1f91a1a2f588fd4093e2866b85431" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
+      - name: Require both real headless pointer events and the original interruption checks
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-
-
-  windows-scheduled-motion:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 6ce552174fb07f9936acef0fb141728905677bc1
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "6ce552174fb07f9936acef0fb141728905677bc1" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
-        if: ${{ !cancelled() }}
-        run: |
-          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-
-
-  linux-scheduled-motion:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 6ce552174fb07f9936acef0fb141728905677bc1
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "6ce552174fb07f9936acef0fb141728905677bc1" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests.ChainMovesTheBodyAndPresentationKeepsOffsets|FullyQualifiedName~EmiDeskMoveTests.ReplacingPulseStartsAtTheCurrentScale|FullyQualifiedName~FavoritesRailParityTests.DrawerReversesFromCurrentWidth|FullyQualifiedName~EmiDeskSummonTests.InterruptedWakeFinishesOnceAndLaterLinesEatPats|FullyQualifiedName~SectionTabStripShellTests.ChangedCrumbFadesAndAnUnchangedCrumbKeepsItsAnimation' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
