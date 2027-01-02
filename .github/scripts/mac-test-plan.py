@@ -20,6 +20,7 @@ FEATURES = {
         CORE: "MacDeviceProviderTests LovenseFailedSendTests HapticStrokeTests HapticDrainTests AttentionToyButtonBindingTests".split(),
     }),
     "counter": ({
+        "CCP.Avalonia/Platform/WebViewStill.cs",
         "CCP.Avalonia/Platform/MacWebState.cs",
         "CCP.Avalonia/Views/Controls/WebHost.PageVisibility.cs",
         "CCP.Avalonia/Views/Controls/WebHost.axaml.cs",
