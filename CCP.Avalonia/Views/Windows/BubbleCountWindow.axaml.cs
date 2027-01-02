@@ -648,8 +648,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var player = new MediaPlayer(vlc) { EnableHardwareDecoding = true };
             // The master level on LibVLC's cubic scale, as every other sound on this head (preview bug 3).
             var macRoute = OperatingSystem.IsMacOS() ? MacVideoRoute.Prepare() : null;
-            player.Volume = macRoute != null ? 0 :
-                LibVlcAudio.VlcVolumeFromPercent(Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
+            player.Volume = LibVlcAudio.VlcVolumeFromPercent(
+                macRoute != null ? 0 : Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
             lock (_nativeStopGate) _player = player;
             var media = new Media(vlc, _videoPath, FromType.FromPath);
             _media = media;

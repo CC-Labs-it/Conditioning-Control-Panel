@@ -9,6 +9,23 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal sealed class MacWallpaperDesktop : IMacWallpaperDesktop
 {
     private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    private static readonly string Epoch = Guid.NewGuid().ToString("N");
+    [DllImport("libCCPWallpaper.dylib")] private static extern ulong ccp_wallpaper_space_version();
+
+    // A generation can certify that we stayed in one Space. It is never a
+    // persistent Space identifier and a relaunch starts with a different epoch.
+    public string? SpaceVersion
+    {
+        get
+        {
+            try
+            {
+                var value = ccp_wallpaper_space_version();
+                return value == 0 ? null : Epoch + "-" + value;
+            }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
+        }
+    }
     private const string Core = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
     private const string Graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
 

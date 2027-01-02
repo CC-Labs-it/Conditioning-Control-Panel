@@ -24,6 +24,7 @@ public sealed class MacWallpaperPlatformTests
         internal string? Journal, Fail, Missing;
         internal int Writes;
         internal bool DiskFull, WriteBeforeJournal;
+        public string? SpaceVersion { get; set; } = "first";
 
         internal MacWallpaperPlatform Open() => new(this, () => Journal,
             data => Journal = DiskFull ? throw new IOException() : data,
@@ -93,14 +94,36 @@ public sealed class MacWallpaperPlatformTests
         Assert.True(platform.Restore(handle));
         Assert.Equal(external, desktop.Screens[0].Picture);
         Assert.Equal(Second, desktop.Screens[1].Picture.Path);
-        // An unrelated file is also what another Space would look like.
+        Assert.Null(desktop.Journal);
+        Assert.NotNull(desktop.Open().CaptureForCollage());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SpaceSwitchRetainsTheOriginalEvenWhenTheOtherSpaceAlreadyShowsIt(bool same)
+    {
+        var desktop = new Desktop();
+        var original = desktop.Read();
+        var platform = desktop.Open();
+        var handle = Assert.IsType<string>(platform.CaptureForCollage());
+        Assert.True(platform.Apply(Image, WallpaperFit.Fill));
+        var owned = desktop.Screens[0];
+        desktop.SpaceVersion = "another";
+        Assert.False(platform.Apply(Image, WallpaperFit.Center));
+        var other = same ? original[0] : new MacScreen("left", new(Path.GetFullPath("other.jpg"), 1, false));
+        desktop.Screens[0] = other;
+        Assert.True(platform.Restore(handle));
         Assert.NotNull(desktop.Journal);
         Assert.Null(desktop.Open().CaptureForCollage());
-        Assert.Equal(external, desktop.Screens[0].Picture);
-        desktop.Screens[0] = new("left", new(Path.GetFullPath("new.png"), 2, false));
+        Assert.Equal(other, desktop.Screens[0]);
+        Assert.Equal(original[1], desktop.Screens[1]);
+        desktop.Screens[0] = owned;
+        desktop.SpaceVersion = "return";
         Assert.True(desktop.Open().Restore(handle));
-        Assert.Equal(First, desktop.Screens[0].Picture.Path);
+        Assert.Equal(original, desktop.Screens);
         Assert.Null(desktop.Journal);
+        Assert.Equal(4, desktop.Writes);
     }
 
     [Fact]

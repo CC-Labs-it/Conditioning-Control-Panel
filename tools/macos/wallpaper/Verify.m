@@ -67,6 +67,10 @@ static int hiddenTest(void)
     REQUIRE(pending.invalid && !pending.spaceObserver && !pending.isVisible);
     REQUIRE(!panels.count && ccp_wallpaper_visible(second) == -1);
     ccp_wallpaper_close(second);
+    uint64_t version = ccp_wallpaper_space_version();
+    REQUIRE(version && ccp_wallpaper_space_version() == version);
+    advanceSpaceVersion();
+    REQUIRE(ccp_wallpaper_space_version() == version + 1);
     int power = ccp_wallpaper_external_power();
     REQUIRE(power == 0 || power == 1);
     CCPWallpaperPicture *picture = [[CCPWallpaperPicture alloc] initWithFrame:NSMakeRect(0, 0, 2, 2)];

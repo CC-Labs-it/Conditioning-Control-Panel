@@ -16,6 +16,7 @@ internal sealed record MacPicture(string Path, int? Scale, bool? Clip);
 internal sealed record MacScreen(string Id, MacPicture Picture);
 internal interface IMacWallpaperDesktop
 {
+    string? SpaceVersion => null;
     MacScreen[] Read();
     bool Set(string display, MacPicture picture);
 }
@@ -25,7 +26,7 @@ internal interface IMacWallpaperDesktop
 // Only an opaque handle reaches settings and the host's stale-restore log.
 internal sealed class MacWallpaperPlatform : IWallpaperPlatform
 {
-    private sealed record Journal(string Handle, MacScreen[] Original, MacScreen[]? Active, MacScreen[]? Pending);
+    private sealed record Journal(string Handle, MacScreen[] Original, MacScreen[]? Active, MacScreen[]? Pending, string? SpaceVersion);
     private readonly IMacWallpaperDesktop _desktop;
     private readonly Func<string?> _load;
     private readonly Action<string?> _save;
@@ -107,7 +108,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         var screens = _desktop.Read();
         if (!Valid(screens, requireFiles: true)) return null;
         var handle = "mac-wallpaper-" + Guid.NewGuid().ToString("N");
-        _session = new Journal(handle, screens, null, null);
+        _session = new Journal(handle, screens, null, null, _desktop.SpaceVersion);
         return handle;
     }, null);
 
@@ -117,7 +118,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         if (_session is { Pending: not null } pending && !RestoreCore(pending.Handle, forRetry: true)) return false;
         if (_session is not { } before || !Valid(before.Original, requireFiles: true)) return false;
         var current = _desktop.Read();
-        if (!Same(current, before.Active ?? before.Original)) return false;
+        if (before.SpaceVersion != _desktop.SpaceVersion || !Same(current, before.Active ?? before.Original)) return false;
         var target = before.Original.Select(s => new MacScreen(s.Id, Fit(s.Picture, path, fit))).ToArray();
         var staged = before with { Pending = target };
         _save(JsonSerializer.Serialize(staged));
@@ -171,27 +172,31 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         if (entry.Handle != snapshot || !Valid(entry.Original, requireFiles: false)) return false;
         var current = _desktop.Read();
         if (current.Length == 0 || current.Select(s => s.Id).Distinct().Count() != current.Length) return false;
-        bool complete = true, unseen = false;
+        bool complete = true;
+        bool uncertain = entry.SpaceVersion == null || entry.SpaceVersion != _desktop.SpaceVersion;
+        var deferred = new System.Collections.Generic.List<MacScreen>();
         foreach (var original in entry.Original)
         {
             var now = Find(current, original.Id);
             if (now == null) { complete = false; continue; }
-            if (now == original.Picture) continue;
             var active = Find(entry.Active, original.Id);
             var pending = Find(entry.Pending, original.Id);
             if (now != active && now != pending)
             {
-                // A different file could belong to another Space on this display.
-                // Keep recovery information without overwriting the user's choice.
-                if (now.Path != active?.Path && now.Path != pending?.Path) unseen = true;
+                // Even the original file could belong to a different Space. Leave
+                // manual fit changes alone and retain only ambiguous display records.
+                if (uncertain && active != null && now.Path != active.Path && now.Path != pending?.Path)
+                    deferred.Add(original);
                 continue;
             }
+            if (now == original.Picture) continue;
             if (!_exists(original.Picture.Path) || !_desktop.Set(original.Id, original.Picture) ||
                 Find(_desktop.Read(), original.Id) != original.Picture) complete = false;
         }
-        if (!complete || (unseen && forRetry)) return false;
-        if (unseen)
+        if (!complete || (deferred.Count > 0 && forRetry)) return false;
+        if (deferred.Count > 0)
         {
+            _save(JsonSerializer.Serialize(entry with { Original = deferred.ToArray() }));
             _session = null;
             return true;
         }

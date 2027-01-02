@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package_disk as disk
 from probe_bundle import EXE, IDENTIFIER, NAME, RESOURCES, ProbeError, require, run
 
-# Symbols from the pinned SDK packages and the two in-tree desktop helpers.
+# Symbols from the pinned SDK packages and the three in-tree desktop helpers.
 # Inspect their Mach-O exports without loading a model or opening a device.
 FEATURES = {
     "libvosk.dylib": ("vosk_model_new", "vosk_recognizer_new_grm",
@@ -23,7 +23,8 @@ FEATURES = {
     "libOpenCvSharpExtern.dylib": ("core_Mat_new1",),
     "libSkiaSharp.dylib": ("sk_version_get_milestone",),
     "libCCPDesktopCapture.dylib": tuple("ccp_desktop_" + s for s in ("allowed", "start", "status", "copy", "stop")),
-    "libCCPWallpaper.dylib": tuple("ccp_wallpaper_" + s for s in ("open", "present", "visible", "close", "external_power")),
+    "libCCPWallpaper.dylib": tuple("ccp_wallpaper_" + s for s in ("open", "present", "visible", "close", "external_power", "space_version")),
+    "libCCPWebFilter.dylib": ("ccp_web_attach", "ccp_web_document"),
 }
 
 

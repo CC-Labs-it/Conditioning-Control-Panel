@@ -47,7 +47,7 @@ class MountedParts(unittest.TestCase):
         return subprocess.CompletedProcess(args, 0, stdout=result)
 
     def test_exact_native_exports_and_signatures(self):
-        self.assertEqual(21, check.inspect(self.app))
+        self.assertEqual(24, check.inspect(self.app))
         self.assertCountEqual(self.signed, check.FEATURES)
 
     def test_intel_only_does_not_count(self):
