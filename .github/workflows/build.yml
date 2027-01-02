@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-application-commands:
+  macos-disk-capture:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,41 +684,68 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 694b54094013aad963da791c05e5e207e51cdabf
+          ref: 2d650905151de1248ab1d6ffcadce4690a0302a6
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "694b54094013aad963da791c05e5e207e51cdabf" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "2d650905151de1248ab1d6ffcadce4690a0302a6" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Confirm command positions without registering a keyboard shortcut
-        run: |
-          xcrun clang -x c -fsyntax-only - <<'C'
-          #include <Carbon/Carbon.h>
-          _Static_assert(kVK_ANSI_E == 14 && kVK_ANSI_G == 5 && kVK_ANSI_K == 40, "command positions");
-          _Static_assert(kVK_ANSI_1 == 18 && kVK_ANSI_0 == 29 && kVK_ANSI_M == 46, "digit positions");
-          _Static_assert(optionKey == 2048 && controlKey == 4096 && shiftKey == 512, "modifiers");
-          _Static_assert(kEventHotKeyPressed == 5 && kEventHotKeyReleased == 6, "event kinds");
-          _Static_assert(typeEventHotKeyID == 0x686b6964 && kEventParamDirectObject == 0x2d2d2d2d, "parameters");
-          C
-      - name: Check Mac release recognition, content roots and relative paths
+      - name: Exercise permission refusal, capture geometry, app exclusion and shutdown with fake frames
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests|FullyQualifiedName~LinuxReleasePickTests|FullyQualifiedName~ContentLocatorNormalizeTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~DesktopFrameSourceTests|FullyQualifiedName~DesktopCaptureTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Exercise application shortcut mappings, Studio fakes and the update notification
+      - name: Require local arm64 bridge in Release output
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/arm-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacAppChordTests|FullyQualifiedName~QuickRecalHotkeyTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Check existing content detection and pack handling
+          dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
+          file=CCP.Avalonia/bin/Release/net10.0/osx-arm64/libCCPDesktopCapture.dylib
+          test -f "$file" && test ! -L "$file"
+          test "$(lipo -archs "$file")" = arm64
+          otool -L "$file" | grep ScreenCaptureKit
+      - name: Validate ad hoc packaging and mounting in isolation
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Content.Tests/CCP.Core.Content.Tests.csproj -c Release --filter 'FullyQualifiedName~ReleaseContentServiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
+          python3 -B packaging/macos/test_probe_bundle.py
+          python3 -I -B packaging/macos/test_package_disk.py
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
+      - name: Check the package report without retaining the app or disk
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+              sys.exit("No package report")
+          data = json.loads(path.read_text())
+          result = {}
+          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
+                      "app_sha256", "dmg_sha256", "nested_signed", "sha"):
+              value = str(data.get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result[key] = value
+          for key in ("exit", "pid", "startup", "quit", "diagnosis"):
+              value = str(data.get("launch", {}).get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result["launch_" + key] = value
+          print(result)
+          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
+          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
+              sys.exit("Expected sandboxed ad hoc packaging")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-disk-report
+          path: ${{ runner.temp }}/disk-result.json
+          if-no-files-found: error
+          retention-days: 7
