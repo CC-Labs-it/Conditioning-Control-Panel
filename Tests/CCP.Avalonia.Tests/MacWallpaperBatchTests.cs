@@ -18,8 +18,18 @@ public sealed class MacWallpaperBatchTests
         public List<nint> Closed = new();
         public List<SKColor> Colours = new();
         public Queue<Action> Work = new();
-        public nint Open(int x, int y, int width, int height) => ++Opens == RefuseOpen ? 0 : Opens;
-        public int Visible(nint token) => Visibility;
+        public Action? OnOpen, OnVisible;
+        public bool HideLeft;
+        public nint Open(int x, int y, int width, int height)
+        {
+            OnOpen?.Invoke();
+            return ++Opens == RefuseOpen ? 0 : Opens;
+        }
+        public int Visible(nint token)
+        {
+            OnVisible?.Invoke();
+            return HideLeft && token == 1 ? 0 : Visibility;
+        }
         public void Close(nint token) => Closed.Add(token);
         public bool Present(nint token, SKBitmap bitmap)
         {
@@ -135,6 +145,64 @@ public sealed class MacWallpaperBatchTests
             Assert.Equal(2, native.Closed.Count);
         }
         finally { batch.Retire(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReentrantStopCannotLeakOrPresentANewToken(bool duringOpen)
+    {
+        var native = new Fake();
+        var batch = native.Start();
+        if (duringOpen) native.OnOpen = batch.Stop;
+        else
+        {
+            Assert.True(batch.Pump(true, true, Paint));
+            native.Drain();
+            native.Colours.Clear();
+            native.OnVisible = batch.Stop;
+        }
+        Assert.True(batch.Pump(true, true, Paint));
+        native.Drain();
+        batch.Retire();
+        batch.Retire();
+        Assert.Empty(native.Colours);
+        Assert.Equal(duringOpen ? 1 : 2, native.Opens);
+        Assert.Equal(native.Opens, native.Closed.Count);
+        Assert.False(batch.Failed);
+    }
+
+    [Fact]
+    public void OnlyDisplayChangesThatCanBeSeenAreSent()
+    {
+        var native = new Fake { HideLeft = true };
+        var batch = native.Start();
+        try
+        {
+            Assert.True(batch.Pump(true, true, Paint));
+            native.Drain();
+            Assert.True(batch.Pump(true, false, Paint));
+            native.Drain();
+            Assert.False(batch.Covered);
+            Assert.True(batch.Pump(false, true, (_, _) => throw new InvalidOperationException(), s => s.X < 0));
+            native.Drain();
+            Assert.True(batch.Pump(false, true, Paint));
+            native.Drain();
+            Assert.Equal(new[] { SKColors.Red, SKColors.Blue, SKColors.Blue }, native.Colours);
+        }
+        finally { batch.Retire(); }
+    }
+
+    [Fact]
+    public void ANewCompositionFadesEvenWhenAnimatedTilesAreHeld()
+    {
+        bool done = false;
+        Assert.Equal(0f, MacDynamicWallpaper.FadeProgress(ref done, false, 0));
+        Assert.Equal(.5f, MacDynamicWallpaper.FadeProgress(ref done, false, .5f));
+        Assert.False(done);
+        Assert.Equal(1f, MacDynamicWallpaper.FadeProgress(ref done, true, .6f));
+        Assert.Equal(1f, MacDynamicWallpaper.FadeProgress(ref done, false, .7f));
+        Assert.True(done);
     }
 
     [Fact]

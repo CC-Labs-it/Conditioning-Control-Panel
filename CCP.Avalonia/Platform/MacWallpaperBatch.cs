@@ -42,6 +42,7 @@ internal sealed class MacWallpaperBatch
     private readonly IMacWallpaperOutput _output;
     private readonly Action<Action> _post, _urgent;
     private int _busy, _stop, _retired;
+    private bool _flushing; // UI only. AppKit can re-enter Stop during any call.
     internal volatile bool Covered, Failed, Powered, Animations;
     internal volatile bool NeedsRefresh = true;
     private bool Stopped => Volatile.Read(ref _stop) != 0;
@@ -56,19 +57,21 @@ internal sealed class MacWallpaperBatch
         _urgent = urgent;
     }
 
-    internal bool Pump(bool poll, bool dirty, Func<(int X, int Y, int W, int H), SKBitmap, bool> draw)
+    internal bool Pump(bool poll, bool dirty, Func<(int X, int Y, int W, int H), SKBitmap, bool> draw,
+        Func<(int X, int Y, int W, int H), bool>? changed = null)
     {
         if (Failed || Stopped || Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return false;
         bool posted = false;
         try
         {
             if (Stopped) return false;
-            bool render = dirty || NeedsRefresh;
+            bool refresh = NeedsRefresh;
+            bool render = dirty || refresh;
             NeedsRefresh = false;
             foreach (var s in _screens)
             {
                 s.Ready = false;
-                if (!render || s.Hidden) continue;
+                if (!render || s.Hidden || (!refresh && changed?.Invoke(s.Area) == false)) continue;
                 s.Buffer ??= new SKBitmap(s.Area.W, s.Area.H, SKColorType.Bgra8888, SKAlphaType.Premul);
                 if (!draw(s.Area, s.Buffer))
                 {
@@ -91,6 +94,7 @@ internal sealed class MacWallpaperBatch
 
     private void Flush(bool poll)
     {
+        _flushing = true;
         try
         {
             if (Stopped) return;
@@ -108,11 +112,13 @@ internal sealed class MacWallpaperBatch
                     if (!s.Ready) throw new InvalidOperationException();
                     var (x, y, w, h) = s.Area;
                     s.Token = _output.Open(x, y, w, h);
+                    if (Stopped) return;
                     if (s.Token == 0) throw new InvalidOperationException();
                 }
                 else if (poll)
                 {
                     int visible = _output.Visible(s.Token);
+                    if (Stopped) return;
                     if (visible is not (0 or 1)) throw new InvalidOperationException();
                     if (s.Hidden && visible == 1) NeedsRefresh = true;
                     s.Hidden = visible == 0;
@@ -128,37 +134,42 @@ internal sealed class MacWallpaperBatch
             Serilog.Log.Warning("[Wallpaper] Desktop picture unavailable ({Type})", ex.GetType().Name);
             Stop();
         }
-        finally { Volatile.Write(ref _busy, 0); }
+        finally
+        {
+            _flushing = false;
+            if (Stopped) CleanUp();
+            Volatile.Write(ref _busy, 0);
+        }
+    }
+
+    private void CleanUp()
+    {
+        if (_flushing) return;
+        foreach (var s in _screens)
+        {
+            var token = s.Token;
+            s.Token = 0;
+            if (token != 0)
+            {
+                try { _output.Close(token); }
+                catch (Exception ex) { Serilog.Log.Warning("[Wallpaper] Desktop close failed ({Type})", ex.GetType().Name); }
+            }
+            if (Volatile.Read(ref _retired) == 0) continue;
+            s.Buffer?.Dispose();
+            s.Buffer = null;
+        }
     }
 
     internal void Stop()
     {
-        if (Interlocked.Exchange(ref _stop, 1) != 0) return;
-        _urgent(() =>
-        {
-            foreach (var s in _screens)
-            {
-                if (s.Token == 0) continue;
-                try { _output.Close(s.Token); }
-                catch (Exception ex) { Serilog.Log.Warning("[Wallpaper] Desktop close failed ({Type})", ex.GetType().Name); }
-                s.Token = 0;
-            }
-        });
+        if (Interlocked.Exchange(ref _stop, 1) == 0) _urgent(CleanUp);
     }
 
-    // Only the producer retires a batch. Close may already have run on the UI.
-    // Pending callbacks see Stopped before they can use the released buffers.
+    // The producer retires a batch once it has stopped writing. Queued
+    // callbacks check Stopped before reading a buffer.
     internal void Retire()
     {
-        Stop();
-        if (Interlocked.Exchange(ref _retired, 1) != 0) return;
-        _urgent(() =>
-        {
-            foreach (var s in _screens)
-            {
-                s.Buffer?.Dispose();
-                s.Buffer = null;
-            }
-        });
+        Interlocked.Exchange(ref _stop, 1);
+        if (Interlocked.Exchange(ref _retired, 1) == 0) _urgent(CleanUp);
     }
 }

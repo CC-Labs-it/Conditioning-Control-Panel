@@ -14,9 +14,8 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // crossfade. AppKit only receives a finished picture for the desktop layer.
 internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
 {
-    private volatile bool _exit;
     private volatile MacWallpaperBatch? _batch;
-    private bool _redraw, _lastHold, _reduced, _fadeComplete;
+    private bool _redraw, _lastHold, _reduced, _fadeComplete, _motionOff;
     private DynamicCollageSet<SKImage>? _composition;
     private long _nextCheck;
 
@@ -25,7 +24,6 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
     protected override int TickIntervalMs => _reduced ? 66 : 33;
     protected override bool InitDevice()
     {
-        _exit = false;
         HoldStill = true;
         _nextCheck = 0;
         return MacWallpaperPlatform.Allowed && MacWallpaperOutput.Packaged;
@@ -36,20 +34,19 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
 
     protected override void RunLoop()
     {
-        while (Active && !_exit)
+        while (OwnsRun)
         {
             long start = Environment.TickCount64;
             UpdateDesktopState();
             RenderTick();
-            int target = _batch is { Covered: true } ? 200 : TickIntervalMs;
-            if (!_exit && Active)
+            int target = _batch is { Covered: true } || (HoldStill && _fadeComplete && !_redraw) ? 200 : TickIntervalMs;
+            if (OwnsRun)
                 Thread.Sleep((int)Math.Clamp(target - (Environment.TickCount64 - start), 1, target));
         }
     }
 
     protected override void RequestThreadExit()
     {
-        _exit = true;
         // The UI can take down the pictures immediately, without joining the
         // worker. The worker retires the pixel buffers when it leaves Draw.
         _batch?.Stop();
@@ -59,7 +56,7 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
     protected override void MarkAllDirty() => _redraw = true;
     protected override bool CreateSurfaces()
     {
-        if (!Active || _exit) return false;
+        if (!OwnsRun) return true; // Cancellation is not a device failure.
         _batch = new MacWallpaperBatch(Monitors, new MacWallpaperOutput(),
             action => Dispatcher.UIThread.Post(action, DispatcherPriority.Background),
             action =>
@@ -75,11 +72,12 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
         var batch = _batch;
         if (batch == null) return;
         // The base already applies GentleVisuals.Speed and FadeMs on the shared
-        // timeline. Stop motion entirely when the user requests Off or on battery.
+        // timeline. A battery hold affects animated tiles, never the gentle fade.
         var motion = UiMotionPreference.ResolveLevel(CoreSettings.Current.MotionLevel,
             batch.Animations, GentleVisuals.On);
         _reduced = motion == MotionLevel.Reduced;
-        HoldStill = motion == MotionLevel.Off || !batch.Animations || !batch.Powered;
+        _motionOff = motion == MotionLevel.Off;
+        HoldStill = _motionOff || !batch.Animations || !batch.Powered;
         if (HoldStill != _lastHold) _redraw = true;
         _lastHold = HoldStill;
     }
@@ -88,19 +86,19 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
         DynamicCollageSet<SKImage>? outgoing, float fade, bool dirty)
     {
         var batch = _batch;
-        if (!Active || _exit || batch == null) return true;
+        if (!OwnsRun || batch == null) return true;
         if (batch.Failed) return false;
         if (!ReferenceEquals(_composition, current))
         {
             _composition = current;
             _fadeComplete = false;
         }
-        // Never jump backwards into a transition after a power or motion change.
-        _fadeComplete |= HoldStill || fade >= 1;
-        if (!HoldStill && (dirty || fade < 1)) _redraw = true;
+        float progress = FadeProgress(ref _fadeComplete, _motionOff, fade);
+        bool force = _redraw || progress < 1;
+        bool render = force || (!HoldStill && dirty);
         bool poll = Environment.TickCount64 >= _nextCheck;
-        if (!_redraw && !poll && !batch.NeedsRefresh) return true;
-        if (batch.Pump(poll, _redraw, (screen, bitmap) =>
+        if (!poll && !batch.NeedsRefresh && (!render || batch.Covered)) return true;
+        if (batch.Pump(poll, render, (screen, bitmap) =>
         {
             var (x, y, w, h) = screen;
             var mine = current.For(x, y, w, h);
@@ -109,16 +107,22 @@ internal sealed class MacDynamicWallpaper : DynamicWallpaperBase<SKImage>
             canvas.Clear(SKColors.Black);
             var old = _fadeComplete ? null : outgoing?.For(x, y, w, h);
             if (old != null) DynamicSkiaDraw.Draw(canvas, old, w, h, 1, 1);
-            float progress = _fadeComplete ? 1f : fade;
             DynamicSkiaDraw.Draw(canvas, mine, w, h, old == null ? 1 : progress, progress);
             canvas.Flush();
             return true;
-        }))
+        }, area => force || current.For(area.X, area.Y, area.W, area.H)?.Dirty == true))
         {
             _redraw = false;
             if (poll) _nextCheck = Environment.TickCount64 + 500;
         }
-        return !batch.Failed;
+        else if (render) _redraw = true; // The base clears dirty flags even when AppKit was busy.
+        return !batch.Failed || !OwnsRun;
+    }
+
+    internal static float FadeProgress(ref bool complete, bool motionOff, float fade)
+    {
+        complete |= motionOff || fade >= 1;
+        return complete ? 1f : fade;
     }
 
     protected override void DestroySurfaces()
