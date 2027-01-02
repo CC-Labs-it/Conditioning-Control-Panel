@@ -15,11 +15,33 @@ using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using Xunit;
+using static VerifyXunit.Verifier;
 
 namespace CCP.Avalonia.Snapshot.Tests;
 
 public sealed class MacFontSurveyTests
 {
+    [Theory]
+    [InlineData("win-layered-audio")]
+    [InlineData("release-content-mod-manager-rows")]
+    public Task TestExplicitTextMode(string row) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        RenderProof.Rendering = true;
+        typeof(VerifiedRowSnapshotTests).GetMethod("SetUpOnce", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        var mode = Enum.Parse<TextRenderingMode>(Environment.GetEnvironmentVariable("CCP_TEST_TEXT_MODE")!);
+        Window view = row == "win-layered-audio" ? new LayeredAudioWindow() : new ModManagerDialog();
+        try
+        {
+            RenderOptions.SetTextRenderingMode(view, mode);
+            view.Show();
+            Dispatcher.UIThread.RunJobs();
+            Dispatcher.UIThread.RunJobs();
+            await Verify(view).UseDirectory("Snapshots").UseFileName(row);
+        }
+        finally { await Dispatcher.UIThread.InvokeAsync(view.Close); }
+    });
+
     [Fact]
     public Task InspectIsolatedRows() => AvaloniaTestDispatcher.RunAsync(() =>
     {
