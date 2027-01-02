@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-library-exports:
+  macos-row-diagnosis:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,16 +684,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: acf624d99c3c8494f246fa1b039e9eb798c90858
+          ref: 3a42e31d70d89b876ae74e388d14345effe32e77
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "acf624d99c3c8494f246fa1b039e9eb798c90858" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "3a42e31d70d89b876ae74e388d14345effe32e77" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Produce a clean local Apple silicon publish with no signing credentials
+      - name: Record the bitmap-only mismatch in independent profile 0
+        if: ${{ !cancelled() }}
         run: |
-          dotnet publish CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -o "$RUNNER_TEMP/voice-publish"
-      - name: Validate published runtime files and offline load order without models or devices
-        timeout-minutes: 6
-        run: python3 -I -B -S tools/macos/voice-runtime/measure.py "$RUNNER_TEMP/voice-publish"
+          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/row-0.txt"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacRowSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Record the bitmap-only mismatch in independent profile 1
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/row-1.txt"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacRowSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Require repeatable evidence and original references
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --exit-code HEAD -- 'Tests/CCP.Avalonia.Snapshot.Tests/Snapshots/*.verified.*' 'Tests/CCP.Avalonia.Snapshot.Tests/VerifiedRowSnapshotTests.cs'
+          for i in 0 1; do grep '^MACROW ' "$RUNNER_TEMP/row-$i.txt"; done
+          cmp "$RUNNER_TEMP/row-0.txt" "$RUNNER_TEMP/row-1.txt"
