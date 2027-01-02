@@ -13,7 +13,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// <summary>
 /// This head's <see cref="CoreSecrets"/> provider, one item per name (authtoken, apikey,
 /// patreon_auth/_cache, discord_auth/_cache, substar_*). Linux: the Secret Service through
-/// libsecret. Windows: DPAPI files that WPF's own stores read and write
+/// libsecret. macOS uses the login Keychain. Windows uses DPAPI files that WPF's own stores read and write
 /// (<see cref="Dpapi"/>). No usable OS store: values live in memory for this run only and
 /// <see cref="NotRemembered"/> is set (the login flow's notice). Never a plaintext file (the CoreSecrets rule).
 /// </summary>
@@ -35,11 +35,12 @@ internal static class SecretStore
     /// <summary>A CCP_USERDATA_DIR sandbox (tests, kc) does not isolate the keyring, so it never touches it: memory only.</summary>
     internal static bool Sandboxed = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") != null;
 
-    /// <summary>True where the OS store is a keyring that can be missing or locked (Linux, the Secret Service).
-    /// Only there do <see cref="NotRemembered"/> and <see cref="ClearFailed"/> raise the shell's two notices
-    /// ("sign-in not remembered", "logout not complete"). On Windows the store is WPF's own DPAPI files, and WPF
-    /// shows neither dialog when one fails (it logs, as this head still does). Settable for tests only.</summary>
+    /// <summary>Linux Secret Service notices, settable for tests. The Mac Keychain has its own
+    /// failure state. Windows keeps WPF's log-only DPAPI behavior.</summary>
     internal static bool KeyringPlatform = OperatingSystem.IsLinux();
+
+    private static bool UsesMacKeychain => OperatingSystem.IsMacOS() && !Sandboxed &&
+        OsReadOverride is null && OsWriteOverride is null && MacKeychain.Allowed;
 
     internal static void ClearCache() => _cache.Clear();
 
@@ -71,15 +72,17 @@ internal static class SecretStore
             // Memory-only runs (sandbox, no Secret Service) wrote nothing to the OS store: the memory clear is the clear.
             // So does a run whose Secret Service never answered at all (owner WSLg log: a startup logout said
             // "logout not complete" over a keyring that was never there): nothing was stored there this session.
-            if (Sandboxed || NotRemembered || Libsecret.Gate.NeverReached) return false;
+            // A failed Mac write can leave an older entry in place. Report a failed delete
+            // even after a memory-only write or when the Linux service has never answered.
+            if (Sandboxed || (!UsesMacKeychain && (NotRemembered || Libsecret.Gate.NeverReached))) return false;
             Log.Warning("Could not clear {Name} from the secret store", name);
-            if (KeyringPlatform) ClearFailed = true;
+            if (KeyringPlatform || UsesMacKeychain) ClearFailed = true;
             return false;
         }
         // A sandbox is memory-only on purpose, not a missing Secret Service: no warning, no "no secret store" notice.
         if (Sandboxed) return false;
         Log.Warning("No usable secret store: {Name} is kept in memory for this run only", name);
-        if (KeyringPlatform) NotRemembered = true;
+        if (KeyringPlatform || UsesMacKeychain) NotRemembered = true;
         return false;
     }
 
@@ -89,11 +92,13 @@ internal static class SecretStore
     // A faked OS write means a test owns the store: it never reads the real keyring either (empty store).
     private static (bool Ok, string? Value) OsRead(string name) =>
         OsReadOverride is { } read ? read(name) : Sandboxed || OsWriteOverride is not null ? (true, null) : OperatingSystem.IsWindows() ? (true, Dpapi.Read(CorePaths.UserData, name))
-        : OperatingSystem.IsLinux() ? Libsecret.Read(name) : (true, null);
+        : OperatingSystem.IsLinux() ? Libsecret.Read(name)
+        : UsesMacKeychain ? MacKeychain.Shared.Read(name) : (true, null);
 
     private static bool OsWrite(string name, string? value) =>
         OsWriteOverride is { } fake ? fake(name, value) : !Sandboxed && (OperatingSystem.IsWindows() ? Dpapi.Write(CorePaths.UserData, name, value)
-        : OperatingSystem.IsLinux() && Libsecret.Write(name, value));
+        : OperatingSystem.IsLinux() ? Libsecret.Write(name, value)
+        : UsesMacKeychain && MacKeychain.Shared.Write(name, value));
 }
 
 /// <summary>
