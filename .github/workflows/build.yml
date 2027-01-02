@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-release-and-settings:
+  macos-native-browser-rules:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,57 +684,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 09bacdfffffe1c5c1fd4bf97b13a04909ecf78c0
+          ref: 8e57ee810b0adbca043c44e9c90bccac8de23ece
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "09bacdfffffe1c5c1fd4bf97b13a04909ecf78c0" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "8e57ee810b0adbca043c44e9c90bccac8de23ece" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check offline updates and the isolated settings controls
+      - name: Check navigation and request policy integration
         if: ${{ !cancelled() }}
         run: |
+          export CCP_TEST_WEB_RULES=1
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests|FullyQualifiedName~MacPermissionsPanelTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~MacSystemMotionTests|FullyQualifiedName~MacLighterEffectsTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWebFilterTests|FullyQualifiedName~BrowserAdBlockTests|FullyQualifiedName~WebHostScrolllerGateTests|FullyQualifiedName~ScrolllerWebGateTests|FullyQualifiedName~WebHostSandboxTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check the synthetic disk download offers
+      - name: Check shared WebKit domain and top-level exceptions
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~BrowserAdBlockRulesTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Render the catalogue and retain just four offline example views
-        timeout-minutes: 18
+      - name: Exercise WKContentRuleList using only a private in-memory URL scheme
+        timeout-minutes: 3
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/render-profile"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet run --project CCP.Avalonia/CCP.Avalonia.csproj -c Release -- --render-all "$RUNNER_TEMP/render" | tee "$RUNNER_TEMP/census.log"
-          cd "$RUNNER_TEMP"
-          mkdir selected
-          python3 -I -B - <<'PY'
-          import base64, re, subprocess
-          from pathlib import Path
-          totals = re.findall(r"^(\d+)/(\d+) views rendered",Path("census.log").read_text(),flags=re.M)
-          if len(totals) != 1 or totals[0][0] != totals[0][1] or int(totals[0][1]) < 368:
-              raise SystemExit("Incomplete view census")
-          for view in ["UpdateNotificationDialog","UpdateFailedDialog","MacPermissionsPanel","UpdatesSettingsSection"]:
-              image = Path("render",view+".png")
-              if not image.is_file() or image.is_symlink() or image.stat().st_size>8*1024*1024:
-                  raise SystemExit("Missing or unexpected fixture " + view)
-              image = image.rename(Path("selected")/image.name)
-              jpg = Path(view+".jpg")
-              subprocess.run(["sips","-Z","1080","-s","format","jpeg","-s","formatOptions","88",image,"--out",jpg],check=True,stdout=subprocess.DEVNULL)
-              data = base64.b64encode(jpg.read_bytes()).decode()
-              if len(data)>400000: raise SystemExit("Oversize")
-              for i in range(0,len(data),2048):
-                  print("CCP_VIEW", image.name, i, data[i:i+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-update-fixtures
-          path: ${{ runner.temp }}/selected/*.png
-          retention-days: 7
-          if-no-files-found: error
+          /usr/bin/xcrun --sdk macosx clang -DCCP_WEB_FILTER_FIXTURE=1 -Werror=objc-method-access -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -framework AppKit -framework WebKit CCP.Avalonia/Platform/MacWebFilter.m tools/macos/web-filter/Trial.m -o "$RUNNER_TEMP/fixture-filter"
+          "$RUNNER_TEMP/fixture-filter"
