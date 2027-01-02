@@ -30,7 +30,7 @@ public partial class MainShellWindow
         : (_, pressed) => X11SummonChord.Register("quick-recal", ChordMods.Ctrl | ChordMods.Alt, "G", pressed);
     internal Func<WebcamQuickRecalWindow, Window?, Task> ShowQuickRecal = ShowQuickRecalDialog;
     internal bool QuickRecalWayland = OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
-    internal bool QuickRecalPlatformSupported = OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+    internal bool QuickRecalPlatformSupported = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOSVersionAtLeast(15);
     internal Func<Action, Action, CancellationToken, Task<IDisposable?>> RegisterWaylandQuickRecal = PortalQuickRecalHotkey.BindAsync;
     internal bool QuickRecalHotkeyArmed => _quickRecalRegistration != null;
 

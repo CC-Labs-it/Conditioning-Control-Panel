@@ -30,9 +30,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
     /// </summary>
     public partial class UpdateFailedDialog : Window
     {
-        // The address lives in Core (Services/ReleaseLinks.cs); UpdateService.ReleasesPageUrl in
-        // the WPF head aliases the same const, so both heads send the user to one page.
-        private const string ReleasesPageUrl = ConditioningControlPanel.Services.ReleaseLinks.ReleasesPageUrl;
+        // A Mac fallback cannot use /releases/latest, which may have only a Windows installer.
+        private static string ReleasesPageUrl => OperatingSystem.IsMacOS()
+            ? Platform.AppUpdater.FallbackPage(false)
+            : ConditioningControlPanel.Services.ReleaseLinks.ReleasesPageUrl;
 
         private DispatcherTimer? _copyResetTimer;
         private readonly TextBlock _txtCopyLink;

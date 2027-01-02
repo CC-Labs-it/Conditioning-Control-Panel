@@ -77,6 +77,7 @@ internal static class X11SummonChord
     /// another id of ours already holds the combo, or another client holds it.</summary>
     internal static bool Arm(string id, ChordMods mods, string key, Action onPress)
     {
+        if (OperatingSystem.IsMacOS()) return MacAppChord.Arm(id, mods, key, onPress);
         if (!OperatingSystem.IsLinux()) return false;
         try
         {
@@ -120,6 +121,7 @@ internal static class X11SummonChord
     /// <summary>Release <paramref name="id"/>'s chord (feature switched off, chord refused). Safe to call when nothing is armed.</summary>
     internal static void Disarm(string id)
     {
+        if (OperatingSystem.IsMacOS()) { MacAppChord.Disarm(id); return; }
         lock (Gate)
         {
             if (_display == IntPtr.Zero) return;
