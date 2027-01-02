@@ -186,6 +186,7 @@ jobs:
       - name: perf-bench (report-only)
         continue-on-error: true
         run: |
+          export CCP_TEST_WEB_RULES=1
           export CCP_USERDATA_DIR=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d)
           timeout 600 xvfb-run -a -s '-screen 0 1920x1080x24' \
             dotnet run --no-build --project CCP.Avalonia/CCP.Avalonia.csproj -c Release -- --perf-bench perf-bench-linux.json
@@ -665,7 +666,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-display-and-packs:
+  macos-native-browser-rules:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,132 +685,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5890a52aa4eb32f002033e38687c93c47f81ccbb
+          ref: 20cc999e77d07398132cc4b85d3a97c8a5666a28
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5890a52aa4eb32f002033e38687c93c47f81ccbb" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "20cc999e77d07398132cc4b85d3a97c8a5666a28" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check Mac media payloads and shared release rules
+      - name: Check navigation and request policy integration
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests|FullyQualifiedName~ContentLocatorNormalizeTests|FullyQualifiedName~ReleaseFeedTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWebFilterTests|FullyQualifiedName~BrowserAdBlockTests|FullyQualifiedName~WebHostScrolllerGateTests|FullyQualifiedName~ScrolllerWebGateTests|FullyQualifiedName~WebHostSandboxTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check real pack stamps and pointer replacement with the loopback fixture
+      - name: Check shared WebKit domain and top-level exceptions
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Content.Tests/CCP.Core.Content.Tests.csproj -c Release --filter 'FullyQualifiedName~ReleaseContentServiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~BrowserAdBlockRulesTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Check display changes, Space recovery and desktop update selection
-        if: ${{ !cancelled() }}
+      - name: Exercise WKContentRuleList using only a private in-memory URL scheme
+        timeout-minutes: 3
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
-
-
-  windows-display-and-packs:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 5890a52aa4eb32f002033e38687c93c47f81ccbb
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5890a52aa4eb32f002033e38687c93c47f81ccbb" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Check Mac media payloads and shared release rules
-        if: ${{ !cancelled() }}
-        run: |
-          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests|FullyQualifiedName~ContentLocatorNormalizeTests|FullyQualifiedName~ReleaseFeedTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check real pack stamps and pointer replacement with the loopback fixture
-        if: ${{ !cancelled() }}
-        run: |
-          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Content.Tests/CCP.Core.Content.Tests.csproj -c Release --filter 'FullyQualifiedName~ReleaseContentServiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Check display changes, Space recovery and desktop update selection
-        if: ${{ !cancelled() }}
-        run: |
-          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
-
-
-  linux-display-and-packs:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 5890a52aa4eb32f002033e38687c93c47f81ccbb
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5890a52aa4eb32f002033e38687c93c47f81ccbb" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Check Mac media payloads and shared release rules
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests|FullyQualifiedName~ContentLocatorNormalizeTests|FullyQualifiedName~ReleaseFeedTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check real pack stamps and pointer replacement with the loopback fixture
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Content.Tests/CCP.Core.Content.Tests.csproj -c Release --filter 'FullyQualifiedName~ReleaseContentServiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Check display changes, Space recovery and desktop update selection
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
+          /usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -framework AppKit -framework WebKit CCP.Avalonia/Platform/MacWebFilter.m tools/macos/web-filter/Trial.m -o "$RUNNER_TEMP/fixture-filter"
+          "$RUNNER_TEMP/fixture-filter" "$RUNNER_TEMP/embedded-rules.json" "$RUNNER_TEMP/home-rules.json"
