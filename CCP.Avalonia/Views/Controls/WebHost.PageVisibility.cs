@@ -16,6 +16,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
     {
         /// <summary>What the last call told the engine (null = never told: shown, the engine's default).</summary>
         internal bool? PageShownToBrowser { get; private set; }
+        private Platform.MacWebVisibility? _macVisibility;
+
+        private void ApplyMacVisibility(IPlatformHandle? handle)
+        {
+            if (PageShownToBrowser is not { } shown || handle is not IAppleWKWebViewPlatformHandle apple) return;
+            try { (_macVisibility ??= new()).Apply(apple, shown); }
+            catch (Exception ex) { Log.Debug("WebHost: visibility unavailable ({Type})", ex.GetType().Name); }
+        }
 
         internal void SetPageShownToBrowser(bool shown)
         {
@@ -24,7 +32,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             try
             {
                 var handle = _web?.TryGetPlatformHandle();
-                if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win && win.CoreWebView2Controller != IntPtr.Zero)
+                if (OperatingSystem.IsMacOS()) ApplyMacVisibility(handle);
+                else if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win && win.CoreWebView2Controller != IntPtr.Zero)
                 {
                     var controller = win.CoreWebView2Controller;
                     var setter = Marshal.ReadIntPtr(Marshal.ReadIntPtr(controller), 4 * IntPtr.Size);

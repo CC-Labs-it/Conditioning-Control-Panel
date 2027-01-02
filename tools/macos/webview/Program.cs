@@ -147,6 +147,7 @@ internal sealed class ProbeApp : Application
         Step("window-show");
         window.Show();
         MacWebProcessWatch? processWatch = null;
+        MacWebFullscreen? fullscreenWatch = null;
         try
         {
             Step("adapter-wait");
@@ -160,6 +161,22 @@ internal sealed class ProbeApp : Application
             if (handle is IAppleWKWebViewPlatformHandle appleHandle)
                 processWatch = MacWebProcessWatch.Attach(appleHandle, () => Results["processTerminated"] = true);
             Results["processWatch"] = processWatch?.Attached == true;
+            Step("web-state");
+            Results["nativeHidden"] = Results["nativeShown"] = Results["fullscreenObserver"] = false;
+            Results["fullscreenUnexpected"] = false;
+            if (handle is IAppleWKWebViewPlatformHandle page)
+            {
+                var visibility = new MacWebVisibility();
+                try { Results["nativeHidden"] = visibility.Apply(page, false); }
+                finally { Results["nativeShown"] = visibility.Apply(page, true); }
+                try
+                {
+                    void Unexpected() => Results["fullscreenUnexpected"] = true;
+                    fullscreenWatch = MacWebFullscreen.Attach(page, Unexpected, Unexpected);
+                    Results["fullscreenObserver"] = true;
+                }
+                catch (NotSupportedException) { }
+            }
             Step("document-start");
             Results["installed"] = await WebViewCarrier.InstallAsync(handle, Home.BrowserMediaReporterScript, true);
             Results["gameScriptInstalled"] = await WebViewCarrier.InstallMacGameAsync(handle,
@@ -181,6 +198,36 @@ internal sealed class ProbeApp : Application
             Results["watchAfterNavigation"] = processWatch?.Attached == true;
             Results["gameMainFrame"] = await Eval("String(window.__s5GameStart)") == "true";
             Results["gameEarlyBridge"] = await Eval("String(window.__s5EarlyBridge)") == "true";
+            Step("output-fixture");
+            // Capability checks only. Never invoke a real sink or ask for device access.
+            Results["mediaSinkAvailable"] = await Eval("String(typeof HTMLMediaElement.prototype.setSinkId === 'function')") == "true";
+            Results["contextSinkAvailable"] = await Eval("String(typeof (window.AudioContext || window.webkitAudioContext)?.prototype?.setSinkId === 'function')") == "true";
+            // Scope every device API to fakes. This page never enumerates the host's devices.
+            var route = MacWebOutput.Script(url.GetLeftPart(UriPartial.Authority), "S5 sample");
+            Results["mockOutput"] = false;
+            if (route != null)
+            {
+                await Eval("""
+                    (function (result) {
+                        const window = {};
+                        window.top = window;
+                        const navigator = { mediaDevices: { enumerateDevices: async () => [
+                            { kind: 'audiooutput', label: 'S5 sample', deviceId: 's5' }
+                        ] } };
+                        class HTMLMediaElement { setSinkId(id) { result.media = id; } }
+                        window.AudioContext = class { setSinkId(id) { result.audio = id; } };
+                        let play;
+                        const document = { addEventListener(name, callback) { if (name === 'play') play = callback; } };
+                    """ + route + """
+                        if (play) play({ target: new HTMLMediaElement() });
+                        new window.AudioContext();
+                    })(window.s5Output = {}); 'ready'
+                    """);
+                Results["mockOutput"] = await Eval("String(s5Output.media === 's5' && s5Output.audio === 's5')") == "true";
+            }
+            Console.WriteLine($"S5 hidden={Results["nativeHidden"]} shown={Results["nativeShown"]} " +
+                $"observer={Results["fullscreenObserver"]} mockedOutput={Results["mockOutput"]} " +
+                $"mediaAPI={Results["mediaSinkAvailable"]} contextAPI={Results["contextSinkAvailable"]}");
             Step("storage");
             var storageReady = await Eval("""
                 window.s5Store = function(write) {
@@ -306,6 +353,7 @@ internal sealed class ProbeApp : Application
         }
         finally
         {
+            fullscreenWatch?.Dispose();
             processWatch?.Dispose();
             window.Close();
         }

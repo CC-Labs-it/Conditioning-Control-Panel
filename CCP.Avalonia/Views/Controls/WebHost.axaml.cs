@@ -692,6 +692,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
+            if (OperatingSystem.IsMacOS()) _macVisibility = null;
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -714,6 +715,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             if (!ReferenceEquals(_web, native)) return;
             handle ??= native.TryGetPlatformHandle();
+            if (OperatingSystem.IsMacOS()) ApplyMacVisibility(handle);
             Platform.WebKitContextPin.Pin(handle);   // no SIGABRT in exit() (WebKitContextPin)
             try { _localContextMenu ??= Platform.LocalPageContextMenu.Attach(handle, SuppressesContextMenu); }
             catch (Exception ex) { Log.Debug(ex, "Local context menu hook failed"); }
