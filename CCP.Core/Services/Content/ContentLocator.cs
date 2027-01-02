@@ -50,7 +50,11 @@ namespace ConditioningControlPanel.Services
 
         private static string SafeInstallRoot()
         {
-            try { return AppContext.BaseDirectory ?? string.Empty; }
+            try
+            {
+                var appBase = AppContext.BaseDirectory ?? string.Empty;
+                return OperatingSystem.IsMacOS() ? MacPackLayout.InstallRoot(appBase) : appBase;
+            }
             catch { return string.Empty; }
         }
 
@@ -76,6 +80,7 @@ namespace ConditioningControlPanel.Services
 
                 var rel = Normalize(relPath);
                 var installed = Combine(InstallRoot, rel);
+                if (OperatingSystem.IsMacOS()) return MacPackLayout.Resolve(installed, Combine(ContentRoot, rel), relPath);
                 if (installed != null && File.Exists(installed)) return installed;
 
                 var downloaded = Combine(ContentRoot, rel);
@@ -172,6 +177,7 @@ namespace ConditioningControlPanel.Services
                         // roots collapses to one entry (install-dir copy first = install-dir wins).
                         var key = file.Length > dir.Length ? file.Substring(dir.Length).TrimStart(
                             Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : file;
+                        if (OperatingSystem.IsMacOS() && !MacPackLayout.HasPayload(file)) continue;
                         if (seen.Add(key)) result.Add(file);
                     }
                 }
@@ -199,12 +205,16 @@ namespace ConditioningControlPanel.Services
                 if (!string.IsNullOrEmpty(InstallRoot) &&
                     absolutePath.StartsWith(InstallRoot, StringComparison.OrdinalIgnoreCase))
                     counterpart = Combine(ContentRoot, absolutePath.Substring(InstallRoot.Length));
+                else if (OperatingSystem.IsMacOS() &&
+                    absolutePath.StartsWith(AppContext.BaseDirectory, StringComparison.Ordinal))
+                    counterpart = Combine(ContentRoot, absolutePath.Substring(AppContext.BaseDirectory.Length));
                 else if (!string.IsNullOrEmpty(ContentRoot) &&
                     absolutePath.StartsWith(ContentRoot, StringComparison.OrdinalIgnoreCase))
                     counterpart = Combine(InstallRoot, absolutePath.Substring(ContentRoot.Length));
 
                 if (counterpart == null) return null;
-                if (File.Exists(counterpart) || Directory.Exists(counterpart)) return counterpart;
+                if (Directory.Exists(counterpart) || (OperatingSystem.IsMacOS()
+                    ? MacPackLayout.HasPayload(counterpart) : File.Exists(counterpart))) return counterpart;
                 return null;
             }
             catch (Exception ex)
