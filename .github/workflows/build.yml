@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-mounted-panel:
+  macos-inactive-clock:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,151 +684,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dd3396f1827bf91e10aead56207c5b26e4a19643
+          ref: 360cca6cf965a2f19f8e7e666b883dae174e8fc6
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dd3396f1827bf91e10aead56207c5b26e4a19643" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "360cca6cf965a2f19f8e7e666b883dae174e8fc6" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Validate ad hoc packaging and mounting in isolation
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
-          mkdir "$CCP_USERDATA_DIR"
-          python3 -B packaging/macos/test_probe_bundle.py
-          python3 -I -B packaging/macos/test_package_disk.py
-          python3 -I -B packaging/macos/test_mounted_panel.py
-          python3 -I -B -Werror packaging/macos/test_mounted_components.py
-          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
-          CCP_MAC_MOUNTED_PANEL=1 python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
-      - name: Check the package report without retaining the app or disk
-        if: always()
-        run: |
-          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
-          import json, os, re, sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
-              sys.exit("No package report")
-          data = json.loads(path.read_text())
-          result = {}
-          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
-                      "apphost_sha256", "assembly_sha256", "dmg_sha256", "nested_signed", "commit",
-                      "mounted_capture_exports", "mounted_onnx_exports", "mounted_ocr_files"):
-              value = str(data.get(key, ""))
-              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
-                  result[key] = value
-          for key in ("exit", "pid", "startup", "quit", "diagnosis", "capture_exit", "panel_pid", "window_id",
-                      "ready_ms", "width", "height", "png_sha256"):
-              value = str(data.get("launch", {}).get(key, ""))
-              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
-                  result["launch_" + key] = value
-          for key, count in data.get("launch", {}).get("denials", {}).items():
-              if (re.fullmatch(r"(startup|ready|shutdown)-(ipc|loader|network|file|unknown)|truncated", key)
-                      and type(count) is int):
-                  result["denials_" + key] = count
-          print(result)
-          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
-          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
-              sys.exit("Expected sandboxed ad hoc packaging")
-          if (result.get("mounted_capture_exports") != "5" or result.get("mounted_onnx_exports") != "1"
-                  or int(result.get("mounted_ocr_files", "0")) < 10):
-              sys.exit("Missing mounted OCR or capture components")
-          import hashlib
-          image = path.parent / "main-window.png"
-          assert image.is_file() and not image.is_symlink()
-          assert result["commit"] == "dd3396f1827bf91e10aead56207c5b26e4a19643"
-          assert result["launch_pid"] == result["launch_panel_pid"]
-          assert result["launch_startup"] == "main-window" and result["launch_quit"] == "SIGTERM"
-          assert result["launch_exit"] == "0" and result["launch_capture_exit"] == "0"
-          assert hashlib.sha256(image.read_bytes()).hexdigest() == result["launch_png_sha256"]
-          PY
-      - name: Review only the isolated packaged application window
-        if: ${{ success() }}
-        run: |
-          cd "$RUNNER_TEMP/ccp-disk"
-          sips -Z 920 -s format jpeg -s formatOptions 74 main-window.png --out "$RUNNER_TEMP/mounted-window.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/mounted-window.jpg" <<'PY'
-          import base64, sys
-          from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "main-window.png", start, preview[start:start+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-disk-report
-          path: ${{ runner.temp }}/disk-result.json
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-mounted-window
-          path: ${{ runner.temp }}/ccp-disk/main-window.png
-          if-no-files-found: error
-          retention-days: 7
-      - name: Reopen the read-only disk and validate all nine signed native components
-        run: python3 -I -B packaging/macos/check_mounted_components.py
-      - name: Play a silent generated clip in the actual mounted MiniPlayerWindow
-        timeout-minutes: 8
-        run: python3 -I -B packaging/macos/check_mounted_player.py
-      - name: Inspect only the player control and its synthetic video
-        if: ${{ success() }}
-        run: |
-          cd "$RUNNER_TEMP"
-          test -f mini-player.png && test ! -L mini-player.png
-          sips -Z 920 -s format jpeg -s formatOptions 74 mini-player.png --out "$RUNNER_TEMP/mini-preview.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/mini-preview.jpg" <<'PY'
-          import base64, sys
-          from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "mini-player.png", start, preview[start:start+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-mini-player
-          path: ${{ runner.temp }}/mini-player.png
-          if-no-files-found: error
-          retention-days: 7
-      - name: Read synthetic Latin and Chinese cards using only the two installed model sets
-        timeout-minutes: 18
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-mounted-ocr"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet build Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release
-          python3 -I -B - <<'PY'
-          import json, os, subprocess, sys
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          sys.path.insert(0, str(Path("packaging/macos").resolve(strict=True)))
-          import check_mounted_components as check
-          folder = check.trusted()
-          output = folder / "ccp-disk"
-          report = json.loads(check.physical(output / "evidence.json", output).read_bytes())
-          image = check.physical(output / check.disk.DMG, output)
-          if report["commit"] != subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip() or check.digest(image) != report["dmg_sha256"]:
-              sys.exit("Different image or revision")
-          with check.disk.mounted(image) as app:
-              if not app.is_absolute() or app.resolve(strict=True) != app:
-                  sys.exit("Unexpected app path")
-              check.run("codesign","--verify","--deep","--strict",app,timeout=180)
-              directory = folder / "installed-model-results"
-              directory.mkdir()
-              subprocess.run(["dotnet", "test", "Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj",
-                  "-c", "Release", "--no-build", "--filter", "FullyQualifiedName~MacPackagedOcrTests",
-                  "--logger", "trx;LogFileName=models.trx", "--results-directory", str(directory)],
-                  env={**os.environ,"CCP_TEST_MAC_APP":str(app)}, timeout=300, check=True)
-              results = ET.parse(directory / "models.trx").findall(".//{*}UnitTestResult")
-              if len(results) != 2 or any(row.attrib["outcome"] != "Passed" for row in results):
-                  sys.exit("Incomplete mounted OCR cases")
-          print("MOUNT_OCR fonts=checked-in cards=2 blank=2 sources=mounted visuals=synthetic")
-          PY
+      - name: Restore normal SDK dependencies to the hosted package cache
+        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
+      - name: Compare two inactive frame samples in isolated processes
+        timeout-minutes: 10
+        run: bash tools/macos/cadence/measure.sh --on-off
