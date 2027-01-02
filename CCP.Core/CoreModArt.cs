@@ -166,7 +166,8 @@ namespace ConditioningControlPanel
         internal static string? Probe(string root, string rel)
         {
             var exact = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(exact)) return exact;
+            if (File.Exists(exact))
+                return OperatingSystem.IsMacOS() ? MacFileSpelling.FromRoot(root, exact) : exact;
             if (OperatingSystem.IsWindows()) return null;
 
             try
