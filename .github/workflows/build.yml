@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-scheduled-motion:
+  macos-native-browser-rules:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,88 +684,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dc0f0d277ea7f2266b7cc5584480a80211a4a528
+          ref: 09bacdfffffe1c5c1fd4bf97b13a04909ecf78c0
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dc0f0d277ea7f2266b7cc5584480a80211a4a528" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "09bacdfffffe1c5c1fd4bf97b13a04909ecf78c0" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
+      - name: Check navigation and request policy integration
         if: ${{ !cancelled() }}
         run: |
+          export CCP_TEST_WEB_RULES=1
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacWebFilterTests|FullyQualifiedName~BrowserAdBlockTests|FullyQualifiedName~WebHostScrolllerGateTests|FullyQualifiedName~ScrolllerWebGateTests|FullyQualifiedName~WebHostSandboxTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-
-
-  windows-scheduled-motion:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dc0f0d277ea7f2266b7cc5584480a80211a4a528
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dc0f0d277ea7f2266b7cc5584480a80211a4a528" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
+      - name: Check shared WebKit domain and top-level exceptions
         if: ${{ !cancelled() }}
         run: |
-          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-
-
-  linux-scheduled-motion:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dc0f0d277ea7f2266b7cc5584480a80211a4a528
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dc0f0d277ea7f2266b7cc5584480a80211a4a528" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Exercise all move, summon, favorites rail and section strip cases with their original assertions
-        if: ${{ !cancelled() }}
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~BrowserAdBlockRulesTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Exercise WKContentRuleList using only a private in-memory URL scheme
+        timeout-minutes: 3
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiDeskMoveTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~FavoritesRailParityTests|FullyQualifiedName~SectionTabStripShellTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+          /usr/bin/xcrun --sdk macosx clang -DCCP_WEB_FILTER_FIXTURE=1 -Werror=objc-method-access -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -framework AppKit -framework WebKit CCP.Avalonia/Platform/MacWebFilter.m tools/macos/web-filter/Trial.m -o "$RUNNER_TEMP/fixture-filter"
+          "$RUNNER_TEMP/fixture-filter"
