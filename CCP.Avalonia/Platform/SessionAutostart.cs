@@ -7,20 +7,30 @@ namespace ConditioningControlPanel.Avalonia.Platform
 {
     /// <summary>
     /// Run on startup, per OS: the Windows Startup-folder shortcut (<see cref="WindowsStartupShortcut"/>,
-    /// WPF StartupManager) on Windows, the freedesktop autostart entry (<see cref="XdgAutostart"/>) elsewhere.
+    /// WPF StartupManager) on Windows, the Login Items service on Mac and the freedesktop autostart entry on Linux.
     /// Windows never reads ~/.config/autostart, so routing both OSes through XdgAutostart did nothing there.
     /// </summary>
     internal static class SessionAutostart
     {
+        // A directory override explicitly selects the isolated desktop-file fixture.
+        internal static bool UsesLoginItems => OperatingSystem.IsMacOS() && XdgAutostart.DirectoryOverride is null;
+
         internal static bool IsRegistered() =>
+            UsesLoginItems ? MacLoginItem.Status == MacLoginItem.State.Enabled :
             OperatingSystem.IsWindows() ? WindowsStartupShortcut.IsRegistered() : XdgAutostart.IsRegistered();
 
         /// <summary>WPF StartupManager.SetStartupState: true when the OS now matches <paramref name="enabled"/>.</summary>
+        // Only a click in General can ask macOS to change Login Items.
+        internal static bool SetFromPreferences(bool enabled) =>
+            UsesLoginItems ? MacLoginItem.Set(enabled) : SetStartupState(enabled);
+
         internal static bool SetStartupState(bool enabled) =>
+            UsesLoginItems ? IsRegistered() == enabled :
             OperatingSystem.IsWindows() ? WindowsStartupShortcut.SetStartupState(enabled) : XdgAutostart.SetStartupState(enabled);
 
         internal static void RepairMissingTarget()
         {
+            if (UsesLoginItems) return;
             try
             {
                 string? target = null;
@@ -51,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>The file that stands for the registration on this OS.</summary>
         internal static string EntryPath =>
+            UsesLoginItems ? string.Empty :
             OperatingSystem.IsWindows() ? WindowsStartupShortcut.ShortcutPath : XdgAutostart.EntryPath;
     }
 
