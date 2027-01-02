@@ -59,6 +59,7 @@ public sealed class MacPanelChromeTests
         Assert.Equal(Key.M, minimize.Gesture!.Key);
         Assert.Equal(KeyModifiers.Meta, close.Gesture.KeyModifiers);
         Assert.Equal(KeyModifiers.Meta, minimize.Gesture.KeyModifiers);
+        Assert.False(MacPanelChrome.CanUse(target));
         close.Command!.Execute(null);
         minimize.Command!.Execute(null);
         Assert.Equal(0, calls);

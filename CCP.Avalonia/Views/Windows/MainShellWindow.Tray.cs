@@ -481,6 +481,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // retry there could never see it and would only freeze the window: that caller gets one attempt.
         private static TrayItemState AskTrayWatcher()
         {
+            // A published Mac item has no D-Bus watcher. Require a second route back
+            // before a user close can hide the panel, and never infer a confirmed icon.
+            if (OperatingSystem.IsMacOS())
+                return Platform.MacPanelChrome.DockRestoreAvailable ? TrayItemState.Unknown : TrayItemState.NotHeld;
             var onUiThread = global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess();
             var attempts = onUiThread ? 1 : 5;
             var refusals = 0;
