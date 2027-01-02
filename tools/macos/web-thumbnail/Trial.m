@@ -32,7 +32,8 @@ static BOOL hosted(void)
     return env("CI", "true") && env("GITHUB_ACTIONS", "true") &&
         env("RUNNER_ENVIRONMENT", "github-hosted") && env("RUNNER_OS", "macOS") &&
         env("RUNNER_ARCH", "ARM64") && env("CCP_THUMBNAIL_TRIAL", "own-page") &&
-        (env("CCP_THUMBNAIL_PHASE", "page") || env("CCP_THUMBNAIL_PHASE", "video")) &&
+        (env("CCP_THUMBNAIL_PHASE", "page") || env("CCP_THUMBNAIL_PHASE", "video") ||
+            env("CCP_THUMBNAIL_PHASE", "blob")) &&
         env("GITHUB_REPOSITORY", "CC-Labs-it/Conditioning-Control-Panel") &&
         (env("CCP_THUMBNAIL_SOURCE", "branch") || env("CCP_THUMBNAIL_SOURCE", "draft-6899"));
 }
@@ -41,7 +42,7 @@ static BOOL hosted(void)
 // samples are centred vertically so image coordinate direction cannot affect them.
 static NSString *const page = @"<!doctype html><meta charset=utf-8>"
     "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; "
-    "base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; media-src data:\">"
+    "base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; media-src data: blob:\">"
     "<style>body{display:flex;margin:0;background:#78828a}div,video{width:64px;height:96px;"
     "object-fit:fill}canvas{width:128px;height:96px}body>*{flex:none}</style>"
     "<div></div><canvas width=128 height=96></canvas>";
@@ -57,13 +58,17 @@ static NSString *const update = @"const box=document.querySelector('div'),c=docu
     "if(!clip)return false;"
     "return await new Promise(resolve=>{"
     " const t=step?1.5:0.5;"
-    " const finish=ok=>{clearTimeout(timer);v.onseeked=v.onloadedmetadata=v.onerror=null;resolve(ok)};"
-    " const timer=setTimeout(()=>finish(false),1800);"
-    " v.onseeked=()=>finish(v.paused&&v.readyState>=2&&Math.abs(v.currentTime-t)<0.1);"
-    " v.onerror=()=>finish(false);"
-    " const seek=()=>{try{v.currentTime=t}catch{finish(false)}};"
-    " if(step===0){v.onloadedmetadata=seek;v.muted=true;v.src='data:video/mp4;base64,'+clip}"
-    " else if(v.readyState>=1)seek();else finish(false);"
+    " const finish=why=>{clearTimeout(timer);v.onseeked=v.onloadedmetadata=v.onerror=null;"
+    " resolve([why,v.readyState,v.networkState,v.error?v.error.code:0,Number(v.seekable.length>0),Number(v.paused)])};"
+    " const timer=setTimeout(()=>finish(2),1800);"
+    " v.onseeked=()=>finish(v.paused&&v.readyState>=2&&Math.abs(v.currentTime-t)<0.1?1:3);"
+    " v.onerror=()=>finish(4);"
+    " const seek=()=>{try{v.currentTime=t}catch{finish(5)}};"
+    " if(step===0){v.onloadedmetadata=seek;v.muted=true;"
+    " if(objectURL){const raw=Uint8Array.from(atob(clip),ch=>ch.charCodeAt(0));"
+    " v.src=URL.createObjectURL(new Blob([raw],{type:'video/mp4'}));v.load()}"
+    " else v.src='data:video/mp4;base64,'+clip}"
+    " else if(v.readyState>=1)seek();else finish(6);"
     "});";
 
 typedef struct { BOOL dom, canvas, video; } Evidence;
@@ -158,14 +163,29 @@ static Evidence check(NSImage *snapshot, unsigned step)
     if (![self owns:web step:step]) { _stopped = YES; return; }
     checkpoint(step ? "script_two" : "script_one");
     _stage = "script";
-    [web callAsyncJavaScript:update arguments:@{@"step":@(step), @"clip":_clip}
+    [web callAsyncJavaScript:update arguments:@{@"step":@(step), @"clip":_clip,
+            @"objectURL":@(env("CCP_THUMBNAIL_PHASE", "blob"))}
         inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
         completionHandler:^(id value, NSError *error) {
-            if (![self owns:web step:step] || error || ![value isKindOfClass:NSNumber.class]) {
-                self.stopped = YES;
-                return;
+            if (![self owns:web step:step] || error) { self.stopped = YES; return; }
+            if (self.clip.length) {
+                if (![value isKindOfClass:NSArray.class] || [value count] != 6) { self.stopped = YES; return; }
+                NSArray<NSNumber *> *values = value;
+                for (id part in values) {
+                    if (![part isKindOfClass:NSNumber.class] || [part unsignedIntValue] > 6) {
+                        self.stopped = YES;
+                        return;
+                    }
+                }
+                printf("seek_state step=%u result=%u ready=%u network=%u error=%u ranges=%u paused=%u\n",
+                       (unsigned)step, values[0].unsignedIntValue, values[1].unsignedIntValue,
+                       values[2].unsignedIntValue, values[3].unsignedIntValue, values[4].unsignedIntValue,
+                       values[5].unsignedIntValue);
+                self.ready = self.ready && values[0].unsignedIntValue == 1;
+            } else {
+                if (![value isKindOfClass:NSNumber.class] || [value boolValue]) { self.stopped = YES; return; }
+                self.ready = NO;
             }
-            self.ready = self.ready && [value boolValue];
             self.stage = "lease";
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                 if (![self owns:web step:step]) { self.stopped = YES; return; }
@@ -262,7 +282,7 @@ int main(int argc, const char *argv[])
         @try {
             if (argc != 2 || strcmp(argv[1], "--own-page") || !hosted()) return 2;
             checkpoint("trusted");
-            if (@available(macOS 15.0, *)) return run(env("CCP_THUMBNAIL_PHASE", "video"));
+            if (@available(macOS 15.0, *)) return run(!env("CCP_THUMBNAIL_PHASE", "page"));
         }
         @catch (NSException *exception) {
             (void)exception;

@@ -100,6 +100,7 @@ run_phase() {
         RUNNER_ARCH=ARM64 RUNNER_OS=macOS GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
         CCP_THUMBNAIL_TRIAL=own-page CCP_THUMBNAIL_SOURCE="$source_kind" CCP_THUMBNAIL_PHASE="$phase" \
         "$work/trial" --own-page </dev/null >"$work/summary" 2>/dev/null || rc=$?
+    local seek='^seek_state step=[01] result=[1-6] ready=[0-4] network=[0-3] error=[0-4] ranges=[01] paused=[01]$'
     while IFS= read -r line; do
         if [[ $line == checkpoint=* ]]; then
             mark=${line#checkpoint=}
@@ -110,6 +111,8 @@ run_phase() {
             initial=other
         elif [[ $line == exception=yes ]]; then
             exception=yes
+        elif [[ $line =~ $seek ]]; then
+            printf 'web_thumbnail phase=%s %s\n' "$phase" "$line"
         elif [[ $line =~ $shape ]]; then
             summary=$line
             count=$((count+1))
@@ -121,7 +124,7 @@ run_phase() {
     if [[ $phase == page ]]; then
         printf 'phase=page %s stage=%s\n' "${summary%% movie=*}" "${summary##* stage=}"
     else
-        printf 'phase=video %s\n' "$summary"
+        printf 'phase=%s %s\n' "$phase" "$summary"
     fi
     if [[ $last != reported || $exception != no || $initial == unknown ]]; then return 2; fi
     case $rc in
@@ -135,3 +138,5 @@ run_phase() {
 # reporting it before attempting the optional fixture in a new process.
 run_phase page
 run_phase video
+# Repeat the identical movie from an in-memory object URL in a fresh process.
+run_phase blob
