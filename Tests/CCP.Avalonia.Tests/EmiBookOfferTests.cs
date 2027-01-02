@@ -174,7 +174,29 @@ public class EmiBookOfferTests
         {
             EmiBookOffer.HasContent = () => true; EmiBookOffer.IsOpen = () => false; EmiBookOffer.Opens = () => 0;
             EmiBookOffer.DelayMs = 80; EmiBookOffer.Fire = (id, context) => { if (id == "bookOffer") { deliveredWhileOut = desk.IsOut && desk.Window?.IsVisible == true; events.Add((id, context)); } };
-            EmiBookOffer.Schedule("tourFinished"); await Task.Delay(40); EmiBookOffer.Schedule("tourSkipped");
+            EmiBookOffer.Schedule("tourFinished");
+            if (OperatingSystem.IsMacOS())
+            {
+                // Both deadlines belong to the UI dispatcher. Keep it free to
+                // deliver an early offer and check that none preceded the rearm.
+                var rearmed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    var early = events.Count;
+                    EmiBookOffer.Schedule("tourSkipped");
+                    rearmed.TrySetResult(early);
+                };
+                timer.Start();
+                try { Assert.Equal(0, await rearmed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)); }
+                finally { timer.Stop(); }
+            }
+            else
+            {
+                await Task.Delay(40);
+                EmiBookOffer.Schedule("tourSkipped");
+            }
             await Task.Delay(160);
             var moment = Assert.Single(events);
             Assert.Equal("tourSkipped", moment.Context!.GetType().GetProperty("why")!.GetValue(moment.Context));

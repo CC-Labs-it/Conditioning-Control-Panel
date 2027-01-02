@@ -771,8 +771,13 @@ public class WebAssetServerTests
     public async Task RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes()
     {
         var dir = Directory.CreateTempSubdirectory("ccp-atlas-iso-").FullName;
+        // Three deliberately blocked decoders, three HTTP handlers and an independent
+        // page request need workers concurrently. Keep the actual 250 ms budget.
+        System.Threading.ThreadPool.GetMinThreads(out int workers, out int io);
+        bool raised = OperatingSystem.IsMacOS() && workers < 12;
         try
         {
+            if (raised) Assert.True(System.Threading.ThreadPool.SetMinThreads(12, io));
             var web = Directory.CreateDirectory(Path.Combine(dir, "web", "game")).FullName;
             File.WriteAllText(Path.Combine(web, "index.html"), "<p>fast</p>");
             var assets = Directory.CreateDirectory(Path.Combine(dir, "assets")).FullName;
@@ -817,7 +822,11 @@ public class WebAssetServerTests
             var hungRes = await http.GetAsync(server.RaceAtlasAssetUrl("p3.png", 128) + $"&ccp_t={server.Token}");
             Assert.Equal(HttpStatusCode.GatewayTimeout, hungRes.StatusCode);
         }
-        finally { Directory.Delete(dir, true); }
+        finally
+        {
+            if (raised) Assert.True(System.Threading.ThreadPool.SetMinThreads(workers, io));
+            Directory.Delete(dir, true);
+        }
     }
 
     internal static byte[] MakeExifJpeg(int width, int height, int orientation, Func<int, int, SKColor> pixelAt)
