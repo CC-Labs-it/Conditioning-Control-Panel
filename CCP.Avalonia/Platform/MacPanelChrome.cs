@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -97,12 +98,12 @@ internal static class MacPanelChrome
             close.Parent != right || minimize.Parent != right || maximize.Parent != right) return false;
 
         // A 14 DIP face in a 22 DIP button leaves room to click without dragging the window.
-        Move(close, 0, "#FF5F57", "×");
-        Move(minimize, 1, "#FEBC2E", "-");
-        Move(maximize, 2, "#28C840", "+");
+        Move(close, 0, "#FF5F57", IconKind.Dismiss);
+        Move(minimize, 1, "#FEBC2E", IconKind.Subtract);
+        Move(maximize, 2, "#28C840", IconKind.Add);
         return true;
 
-        void Move(Button button, int position, string fill, string glyph)
+        void Move(Button button, int position, string fill, IconKind glyph)
         {
             right.Children.Remove(button);
             button.Width = 22;
@@ -110,10 +111,10 @@ internal static class MacPanelChrome
             button.Margin = new Thickness(0, 0, position == 2 ? 10 : 0, 0);
             button.Template = new FuncControlTemplate<Button>((owner, _) =>
             {
-                var mark = new TextBlock
+                var mark = new IconGlyph
                 {
-                    Text = glyph, FontSize = 12, FontWeight = FontWeight.Bold,
-                    Foreground = Brushes.Black, TextAlignment = TextAlignment.Center,
+                    Kind = glyph, Size = 10, Foreground = Brushes.Black,
+                    HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center, IsVisible = false
                 };
                 var face = new Border
@@ -125,8 +126,8 @@ internal static class MacPanelChrome
                 var hit = new Border { Background = Brushes.Transparent, Child = face };
                 hit.PointerEntered += (_, _) =>
                 {
-                    mark.Text = position == 2 && TopLevel.GetTopLevel(owner) is Window { WindowState: WindowState.Maximized }
-                        ? "❐" : glyph;
+                    mark.Kind = position == 2 && TopLevel.GetTopLevel(owner) is Window { WindowState: WindowState.Maximized }
+                        ? IconKind.Copy : glyph;
                     mark.IsVisible = true;
                 };
                 hit.PointerExited += (_, _) => mark.IsVisible = false;
