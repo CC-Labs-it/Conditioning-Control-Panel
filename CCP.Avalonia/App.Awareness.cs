@@ -26,7 +26,8 @@ public partial class App
         {
             observer = new AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground ?? (OperatingSystem.IsWindows() ? new Platform.Win32AwarenessForegroundProbe() : new Platform.X11ForegroundProbe()),
-                input ?? CreateAwarenessInputProbe(OperatingSystem.IsWindows(), Platform.WaylandAwarenessInputProbe.IsSession()),
+                input ?? (OperatingSystem.IsMacOS() ? new Platform.MacAwarenessInputProbe()
+                    : CreateAwarenessInputProbe(OperatingSystem.IsWindows(), Platform.WaylandAwarenessInputProbe.IsSession())),
                 microphone ?? (OperatingSystem.IsWindows() ? new Platform.Win32AwarenessMicrophoneProbe() : new Platform.AwarenessMicrophoneProbe()),
                 media ?? CreateAwarenessMediaWatcher(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763), OperatingSystem.IsLinux(), SandboxNet.Active),
                 state, null, attachAppState: state.Attach);
