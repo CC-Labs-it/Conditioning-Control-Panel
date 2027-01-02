@@ -53,6 +53,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         Environment.GetEnvironmentVariable("CI") is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null;
 
     internal static MacDesktopFrameSource? Create() => Eligible ? new MacDesktopFrameSource(new Native()) : null;
+    internal static bool StillAuthorized() => Eligible && new Native().Allowed;
 
     internal MacDesktopFrameSource(IMacDisplayCapture capture)
     {

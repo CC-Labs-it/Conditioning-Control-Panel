@@ -156,7 +156,7 @@ internal static class KeywordTriggerHead
     private static Task<bool> DeliverOcr(KeywordAudioRuntime engine, IReadOnlyList<ScreenOcrService.Word> words, CancellationToken token) =>
         Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (token.IsCancellationRequested) return false;
+            if (token.IsCancellationRequested || (words is MacScreenFrames.Recognition batch && !batch.CanDeliver())) return false;
             var s = CoreSettings.Current;
             if (s.AwarenessIgnoreOwnUi) words = WithoutOwnWindows(words, OwnWindowRects());
             var foreground = engine.NeedsForeground(DateTime.UtcNow) ? OcrForeground() : (null, false);

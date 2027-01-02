@@ -98,13 +98,16 @@ internal sealed class ScreenOcrService : IDisposable
                     var cache = history?.Words ?? sharedWords;
                     var now = engine.Recognizers;
                     if (token != run || now != readers) { changes.Reset(); cache.Clear(); run = token; readers = now; }
-                    return result.Frames.SelectMany(f =>
+                    var recognized = result.Frames.SelectMany(f =>
                     {
                         if (!changes.Changed(f) && cache.TryGetValue(f.Screen, out var last)) return last;
                         cache.Remove(f.Screen); // a cancelled or failed (null) read leaves no words: the next scan reads it again
                         if (engine.Recognize(f, token) is not { } words) return [];
                         return cache[f.Screen] = words.Select(w => new Word(w.Text, f.ToScreen(w.Bounds), f.Screen)).ToArray();
                     }).ToArray();
+                    if (mac == null) return recognized;
+                    var batch = new MacScreenFrames.Recognition(mac, history!, recognized);
+                    return batch.CanDeliver() ? batch : [];
                 }
             }, token);
             try { return await recognition.ConfigureAwait(false); }

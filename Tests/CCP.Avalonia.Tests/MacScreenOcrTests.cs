@@ -60,7 +60,7 @@ public sealed class MacScreenOcrTests
 
         internal MacScreenFrames Source(Func<IReadOnlyList<Display>>? selection = null) =>
             new(() => { Opens++; return new MacDesktopFrameSource(this); },
-                _ => Task.FromResult<IReadOnlyList<Display>>(selection == null ? [Left, Main] : selection()));
+                _ => Task.FromResult<IReadOnlyList<Display>>(selection == null ? [Left, Main] : selection()), () => Allowed);
     }
 
     private sealed class Engine(Capture capture) : IScreenOcrEngine
@@ -156,6 +156,31 @@ public sealed class MacScreenOcrTests
         Assert.Null(source.CurrentHistory);
         Assert.Single(engine.Frames);
         Assert.Equal(2, capture.Closed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGrantLostDuringRecognitionOrBeforeDispatchDropsTheWords(bool duringRead)
+    {
+        var capture = new Capture();
+        var source = capture.Source(() => [Main]);
+        using var engine = new Engine(capture);
+        if (duringRead) engine.DuringRead = () => capture.Allowed = false;
+        var words = await ScreenOcrService.Scan(source, engine)(TestContext.Current.CancellationToken);
+        if (duringRead) Assert.Empty(words);
+        else
+        {
+            var batch = Assert.IsType<MacScreenFrames.Recognition>(words);
+            Assert.True(batch.CanDeliver());
+            capture.Allowed = false;
+            Assert.False(batch.CanDeliver());
+            capture.Allowed = true;
+            Assert.False(batch.CanDeliver());
+        }
+        Assert.Null(source.CurrentHistory);
+        Assert.All(Assert.Single(engine.Frames).Pixels.ToArray(), b => Assert.Equal(0, b));
+        Assert.Equal(1, capture.Opens);
     }
 
     [Fact]

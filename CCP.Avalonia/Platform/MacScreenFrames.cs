@@ -47,14 +47,34 @@ internal sealed class MacScreenFrames : IScreenFrameSource
 
     internal void ForgetHistory() => Interlocked.Exchange(ref _history, null)?.Stop.Unregister();
 
-    internal MacScreenFrames(Func<MacDesktopFrameSource?> open, Func<CancellationToken, Task<IReadOnlyList<Display>>> eligible)
+    private readonly Func<bool> _granted;
+
+    internal MacScreenFrames(Func<MacDesktopFrameSource?> open, Func<CancellationToken, Task<IReadOnlyList<Display>>> eligible,
+        Func<bool> granted)
     {
         _open = open;
         _eligible = eligible;
+        _granted = granted;
+    }
+
+    // Frames are already closed during recognition. Check the no-prompt system
+    // grant again after the CPU work and when the UI thread dequeues the words.
+    internal sealed class Recognition(MacScreenFrames owner, History history, ScreenOcrService.Word[] words)
+        : System.Collections.ObjectModel.ReadOnlyCollection<ScreenOcrService.Word>(words)
+    {
+        internal bool CanDeliver()
+        {
+            if (!ReferenceEquals(owner.CurrentHistory, history) || history.Run.IsCancellationRequested) return false;
+            try { if (owner._granted()) return true; }
+            catch { }
+            if (ReferenceEquals(Interlocked.CompareExchange(ref owner._history, null, history), history))
+                history.Stop.Unregister();
+            return false;
+        }
     }
 
     internal static IScreenFrameSource Create() => MacDesktopFrameSource.Eligible
-        ? new MacScreenFrames(MacDesktopFrameSource.Create, ActiveDisplays)
+        ? new MacScreenFrames(MacDesktopFrameSource.Create, ActiveDisplays, MacDesktopFrameSource.StillAuthorized)
         : new UnavailableScreenFrames();
 
     private static Task<IReadOnlyList<Display>> ActiveDisplays(CancellationToken token) =>
