@@ -67,6 +67,7 @@ public sealed class MacScreenOcrTests
     {
         public bool IsAvailable { get; set; } = true;
         public readonly List<ScreenFrame> Frames = [];
+        internal Action? DuringRead;
         public IReadOnlyList<OcrWord> Recognize(ScreenFrame frame, CancellationToken cancellationToken = default)
         {
             Assert.Equal(capture.Starts.Count, capture.Closed);
@@ -76,6 +77,7 @@ public sealed class MacScreenOcrTests
             Assert.Equal(17, frame.Pixels.Span[0]);
             Assert.Equal(255, frame.Pixels.Span[3]);
             Frames.Add(frame);
+            DuringRead?.Invoke();
             return [new OcrWord("sample", new Rectangle(0, 0, frame.Width, frame.Height))];
         }
         public void Dispose() { }
@@ -110,6 +112,50 @@ public sealed class MacScreenOcrTests
         Assert.Empty(engine.Frames);
         Assert.Single(capture.Starts);
         Assert.Equal(1, capture.Closed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopDetachesRecognizedTextEvenWhenAReadFinishesLate(bool duringRead)
+    {
+        var capture = new Capture();
+        var source = capture.Source(() => [Main]);
+        using var engine = new Engine(capture);
+        int delivered = 0;
+        using var service = new ScreenOcrService(ScreenOcrService.Scan(source, engine),
+            () => true, (_, _) => { delivered++; return Task.FromResult(false); });
+        service.Sync(true, true, 60000);
+        if (duringRead) engine.DuringRead = service.Stop;
+        await service.TickAsync();
+        Assert.Single(engine.Frames);
+        if (!duringRead)
+        {
+            Assert.Equal("sample", Assert.Single(source.CurrentHistory!.Words["main"]).Text);
+            service.Stop();
+        }
+        Assert.Null(source.CurrentHistory);
+        Assert.Equal(duringRead ? 0 : 1, delivered);
+    }
+
+    [Fact]
+    public async Task RevocationAfterTheFinalCopyDiscardsTheScanAndItsEarlierText()
+    {
+        var capture = new Capture();
+        var source = capture.Source(() =>
+        {
+            if (capture.Copies == 2) capture.Allowed = false;
+            return [Main];
+        });
+        using var engine = new Engine(capture);
+        var scan = ScreenOcrService.Scan(source, engine);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Single(await scan(token));
+        Assert.NotNull(source.CurrentHistory);
+        Assert.Empty(await scan(token));
+        Assert.Null(source.CurrentHistory);
+        Assert.Single(engine.Frames);
+        Assert.Equal(2, capture.Closed);
     }
 
     [Fact]
