@@ -19,6 +19,7 @@ internal static class DesktopIdle
     internal static int? ReadSeconds()
     {
         if (OperatingSystem.IsWindows()) return WindowsProbe.IdleSeconds;
+        if (OperatingSystem.IsMacOS()) return MacDesktopActivity.IdleSeconds();
         if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
             || string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase)
             || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))) return null;
