@@ -289,11 +289,16 @@ namespace ConditioningControlPanel.Avalonia
             try
             {
                 logsDir = System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs");
-                System.IO.Directory.CreateDirectory(logsDir);
+                if (OperatingSystem.IsMacOS())
+                    MacProfilePaths.CreateLogFolder(CorePaths.UserData);
+                else
+                    System.IO.Directory.CreateDirectory(logsDir);
             }
-            catch
+            catch when (!OperatingSystem.IsMacOS() || Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null)
             {
-                logsDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConditioningControlPanel", "logs");
+                logsDir = OperatingSystem.IsMacOS()
+                    ? System.IO.Directory.CreateTempSubdirectory("ccp-logs-").FullName
+                    : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConditioningControlPanel", "logs");
                 try { System.IO.Directory.CreateDirectory(logsDir); } catch { }
             }
             // WPF LogPipeline.cs:96-146: Debug reaches only the flight recorder ring; stderr and the file keep their floor.
@@ -1120,7 +1125,10 @@ namespace ConditioningControlPanel.Avalonia
     /// <summary>One line per event on stderr: time, level, rendered message, exception.</summary>
     internal sealed class StderrSink : Serilog.Core.ILogEventSink
     {
-        public void Emit(Serilog.Events.LogEvent e) =>
-            Console.Error.WriteLine($"{e.Timestamp:HH:mm:ss.fff} [{e.Level}] {e.RenderMessage()}{(e.Exception is null ? "" : " " + e.Exception)}");
+        public void Emit(Serilog.Events.LogEvent e)
+        {
+            var line = $"{e.Timestamp:HH:mm:ss.fff} [{e.Level}] {e.RenderMessage()}{(e.Exception is null ? "" : " " + e.Exception)}";
+            Console.Error.WriteLine(OperatingSystem.IsMacOS() ? ConditioningControlPanel.Services.Logging.LogRedactor.Redact(line) : line);
+        }
     }
 }
