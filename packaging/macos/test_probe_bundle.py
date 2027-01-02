@@ -90,7 +90,7 @@ class ControllerTests(unittest.TestCase):
         deps = {"runtimeTarget": {"name": target}, "targets": {target: {"Avalonia": package}}}
         manifest = self.work / "CCP.Avalonia.deps.json"
         manifest.write_text(json.dumps(deps))
-        for name in ("settings.json", "libAvaloniaNative.dylib", "Localization/Languages/en.json",
+        for name in ("settings.json", "libAvaloniaNative.dylib", "libSkiaSharp.dylib", "Localization/Languages/en.json",
                      "ThirdPartyNotices/FluentIcons.txt", "ThirdPartyNotices/NLayer.txt"):
             (self.work / name).parent.mkdir(parents=True, exist_ok=True)
             (self.work / name).touch()
@@ -106,6 +106,35 @@ class ControllerTests(unittest.TestCase):
         manifest.write_text(json.dumps(deps))
         with self.assertRaisesRegex(probe.ProbeError, "release-rid"):
             probe.payload(self.work)
+
+    def test_skia_requires_an_arm64_slice(self):
+        self.release_fixture()
+        def lipo(*args):
+            arch = b"x86_64" if args[-1].name == "libSkiaSharp.dylib" else b"arm64"
+            return subprocess.CompletedProcess(args, 0, stdout=arch)
+        with patch.object(probe, "run", side_effect=lipo), self.assertRaisesRegex(probe.ProbeError, "missing-native-skia"):
+            probe.payload(self.work)
+
+    def test_native_aliases_stay_inside_the_app_and_exclude_vlc_plugins(self):
+        app = self.work / "sample.app"
+        name = "libSkiaSharp.dylib"
+        native = probe.EXE.parent / name
+        plugin = probe.RESOURCES / "libvlc/osx-arm64/lib/vlc/plugins/libvmem_plugin.dylib"
+        expected = {native, plugin}
+        (app / probe.EXE.parent).mkdir(parents=True)
+        (app / probe.RESOURCES / "Localization").mkdir(parents=True)
+        (app / native).touch()
+        links = probe.runtime_links(expected)
+        self.assertEqual(links, {probe.LINK: probe.TARGET, probe.RESOURCES / name: "../MacOS/" + name})
+        for path, target in links.items():
+            (app / path).symlink_to(target)
+        probe.check_links(app, expected)
+        (app / native).unlink()
+        external = self.work / name
+        external.touch()
+        (app / native).symlink_to(external)
+        with self.assertRaisesRegex(probe.ProbeError, "runtime-link"):
+            probe.check_links(app, expected)
 
     def test_requirement_rejection_is_distinct_from_tool_failure(self):
         def command(*args, **_):
@@ -136,7 +165,9 @@ class ControllerTests(unittest.TestCase):
         for name in ("CCP.Avalonia.dll", "CCP.Core.dll", "Avalonia.dll", "CCP.Avalonia.runtimeconfig.json"):
             (self.work / name).touch()
         with patch.object(probe, "BUILD", self.work), patch.object(probe, "run", side_effect=self.mac_tools):
-            expected = probe.stage(app, {})
+            report = {}
+            expected = probe.stage(app, report)
+            self.assertEqual(report["nested_signed"], 2)
             (app / "Contents/_CodeSignature").mkdir()
             (app / "Contents/_CodeSignature/CodeResources").touch()
             restored = probe.archive(self.work, app, expected)
@@ -146,6 +177,10 @@ class ControllerTests(unittest.TestCase):
                 self.assertTrue(link.is_symlink())
                 self.assertEqual(link.resolve(strict=True), restored.resolve() / probe.RESOURCES / name)
             self.assertFalse((restored / probe.EXE.parent / "libAvaloniaNative.dylib").is_symlink())
+            for name in ("libSkiaSharp.dylib", "libAvaloniaNative.dylib"):
+                alias = restored / probe.RESOURCES / name
+                self.assertTrue(alias.is_symlink())
+                self.assertEqual(alias.resolve(strict=True), restored.resolve() / probe.EXE.parent / name)
             link.unlink()
             link.symlink_to(self.work / "CCP.Avalonia.runtimeconfig.json")
             with self.assertRaisesRegex(probe.ProbeError, "runtime-link"):
@@ -163,7 +198,10 @@ class ControllerTests(unittest.TestCase):
                 for item in z.infolist():
                     if item.external_attr >> 16 == 0o120777:
                         link = Path(args[-1]) / item.filename
-                        self.assertEqual(z.read(item), ("../Resources/" + link.name).encode())
+                        if link.parent.name == "Resources":
+                            self.assertEqual(z.read(item), ("../MacOS/" + link.name).encode())
+                        else:
+                            self.assertEqual(z.read(item), ("../Resources/" + link.name).encode())
                         link.symlink_to(z.read(item).decode())
                     else:
                         z.extract(item, args[-1])

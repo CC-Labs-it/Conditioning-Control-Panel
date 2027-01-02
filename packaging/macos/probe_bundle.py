@@ -84,6 +84,7 @@ def payload(build):
         if b"arm64" in run("lipo", "-archs", lib).stdout.split():
             files.add(Path(lib.name))
     require(Path("libAvaloniaNative.dylib") in files, "missing-native-backend")
+    require(Path("libSkiaSharp.dylib") in files, "missing-native-skia")
     vlc = build / "libvlc/osx-arm64/lib"
     if vlc.is_dir():
         for lib in vlc.rglob("*.dylib"):
@@ -102,8 +103,15 @@ def payload(build):
 def runtime_links(expected):
     # .NET resolves the managed entry point and configuration beside the apphost.
     # Apple seals non-Mach-O files as data under Resources (TN2206, Nested Code).
-    return {LINK: TARGET, **{EXE.parent / p.name: "../Resources/" + p.name
-                            for p in expected if p.parent == RESOURCES and p.suffix in (".dll", ".json")}}
+    links = {LINK: TARGET}
+    for path in expected:
+        if path.parent == RESOURCES and path.suffix in (".dll", ".json"):
+            links[EXE.parent / path.name] = "../Resources/" + path.name
+        elif path.parent == EXE.parent and path.suffix == ".dylib":
+            # .NET may probe beside the resolved assembly in Resources. Keep one
+            # signed native file in MacOS and preserve the private VLC plugin tree.
+            links[RESOURCES / path.name] = "../MacOS/" + path.name
+    return links
 
 
 def stage(app, report):
@@ -127,7 +135,9 @@ def stage(app, report):
     require(b"CCP.Avalonia.dll\0" in (app / EXE).read_bytes(), "apphost-entry-point")
     report["assembly_sha256"] = hashlib.sha256((BUILD / "CCP.Avalonia.dll").read_bytes()).hexdigest()
     report["nested_signed"] = 0
-    for lib in sorted(app.rglob("*.dylib"), key=lambda p: (-len(p.parts), str(p))):
+    natives = (app / p for p in expected if p.suffix == ".dylib")
+    for lib in sorted(natives, key=lambda p: (-len(p.parts), str(p))):
+        require(lib.is_file() and not lib.is_symlink(), "native-link")
         if run("codesign", "-d", lib, check=False).returncode == 0:
             run("codesign", "--remove-signature", lib)
         run("codesign", "--sign", "-", "--timestamp=none", lib)
@@ -281,9 +291,10 @@ def launch(app, env, row):
 def check_links(app, expected):
     for path, target in runtime_links(expected).items():
         link = app / path
+        folder = EXE.parent if path.parent == RESOURCES else RESOURCES
         require(link.is_symlink() and os.readlink(link) == target
                 and (link.is_dir() if path == LINK else link.is_file())
-                and link.resolve(strict=True) == app.resolve() / RESOURCES / path.name, "runtime-link")
+                and link.resolve(strict=True) == app.resolve() / folder / path.name, "runtime-link")
 
 
 def archive(work, app, expected):
