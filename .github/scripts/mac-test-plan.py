@@ -14,6 +14,36 @@ TOOLS = ("CCP.MacSmoke/", "docs/macos-port/", "tools/macos/", "packaging/macos/"
 # Every selected feature is tested on all three platforms. These are exact path sets.
 # Keep the fixture names explicit so a missing or renamed class cannot disappear silently.
 FEATURES = {
+    "devices": ({
+        "Tests/CCP.Core.Tests/MacDeviceProviderTests.cs",
+    }, {
+        CORE: "MacDeviceProviderTests LovenseFailedSendTests HapticStrokeTests HapticDrainTests AttentionToyButtonBindingTests".split(),
+    }),
+    "counter": ({
+        "CCP.Avalonia/Platform/MacWebState.cs",
+        "CCP.Avalonia/Views/Controls/WebHost.PageVisibility.cs",
+        "CCP.Avalonia/Views/Controls/WebHost.axaml.cs",
+        "CCP.Avalonia/Views/Games/GameCounterSheet.cs",
+        "Tests/CCP.Avalonia.Tests/MacGameCounterTests.cs",
+    }, {
+        UI: "MacGameCounterTests MacWebStateTests GameStillTests GameWindowTests WebHostBoundsResyncTests BrowserEmbeddedFullscreenTests".split(),
+    }),
+    "hint": ({
+        "Tests/CCP.Avalonia.Tests/QuickRecalHotkeyTests.cs",
+    }, {
+        UI: "QuickRecalHotkeyTests".split(),
+    }),
+    "comparison": ({
+        "CCP.Avalonia/Views/Dialogs/VaultGateDialog.Compare.cs",
+    }, {
+        UI: "VaultCompareTests VaultCompareShotTests VaultCompareReviewTests VaultGateTests".split(),
+    }),
+    "catalogue": ({
+        "Tests/CCP.Avalonia.CatalogueStartup.Tests/RealCatalogueFailureFallbackTests.cs",
+    }, {
+        UI: "CatalogueTabViewTests".split(),
+        "CCP.Avalonia.CatalogueStartup.Tests": ["RealCatalogueFailureFallbackTests"],
+    }),
     "output": ({
         "CCP.Avalonia/Platform/LibVlcAudio.cs",
         "CCP.Avalonia/Platform/MacOutputDevices.cs",
