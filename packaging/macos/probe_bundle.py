@@ -301,7 +301,7 @@ def deployment_version(commands):
     # Read the deployment target, not the SDK used to compile. A universal
     # library can set a different minimum on its other architectures.
     records = []
-    for command in re.split(rb"(?m)^\s*Load command [0-9]+\s*$", commands):
+    for command in re.split(rb"(?m)^\s*Load command [0-9]+\s*$", commands)[1:]:
         fields = {}
         for line in command.splitlines():
             tokens = line.split()
@@ -324,15 +324,31 @@ def deployment_version(commands):
     return records[0]
 
 
+def native_files(expected):
+    return sorted(path for path in expected
+                  if path.suffix == ".dylib" or path in (EXE, EXE.parent / "createdump"))
+
+
+def native_fingerprints(app, expected):
+    result = {}
+    for path in native_files(expected):
+        digest = hashlib.sha256()
+        with (app / path).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        result[path] = digest.digest()
+    return result
+
+
 def verify_deployment(app, expected, report):
     meta = plistlib.loads((app / PLIST).read_bytes())
     require(meta.get("LSMinimumSystemVersion") == "15.0" and
             "LSMinimumSystemVersionByArchitecture" not in meta, "deployment-metadata")
     libraries = {path for path in expected if path.suffix == ".dylib"}
     require(EXE in expected and libraries, "deployment-layout")
-    targets = libraries | ({EXE, EXE.parent / "createdump"} & set(expected))
+    targets = native_files(expected)
     highest = (0, 0, 0)
-    for path in sorted(targets):
+    for path in targets:
         binary = app / path
         require(not binary.is_symlink() and binary.is_file(), "deployment-file")
         archs = run(*OFFLINE, "/usr/bin/lipo", "-archs", binary).stdout.split()

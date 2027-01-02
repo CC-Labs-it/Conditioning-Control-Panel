@@ -16,6 +16,6 @@ Keep ad hoc signing diagnostic only. This temporary ID needs no certificate or e
 
 ## Minimum Mac version
 
-The restored framework-dependent bundle and the signed self-contained app each require a 15.0 minimum in the property list. The self-contained image also has to match the staged files after mounting. The offline check uses the Apple tools on each physical apphost, optional crash helper and native library, including the private VLC plugins. It checks the arm64 deployment target, independent of the SDK or Intel slice. Unidentified, ambiguous, non-macOS or newer targets fail the check. Reports contain only the count and highest required system version.
+The restored framework-dependent bundle and the signed self-contained app each require a 15.0 minimum in the property list. The mounted native files also have to match the inspected copy byte for byte. The offline check uses the Apple tools on each physical apphost, optional crash helper and native library, including the private VLC plugins. It checks the arm64 deployment target, independent of the SDK or Intel slice. Unidentified, ambiguous, non-macOS or newer targets fail the check. Reports contain only the count and highest required system version.
 
 This checks the libraries' declared requirements. Launch on macOS 15.0 and exercise optional features before claiming compatibility with that system.

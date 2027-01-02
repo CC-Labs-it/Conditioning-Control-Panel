@@ -25,7 +25,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(probe.deployment_version(named), (14, 0, 0))
 
     def test_unknown_ambiguous_and_non_macos_records_fail(self):
-        for commands in (b"", self.LEGACY + self.MODERN,
+        for commands in (b"", self.LEGACY + self.MODERN, self.MODERN.split(b"\n", 1)[1],
                          self.MODERN.replace(b"platform 1", b"platform 6"),
                          self.LEGACY.replace(b"MACOSX", b"IPHONEOS"),
                          self.MODERN.replace(b"minos", b"other"),
@@ -62,6 +62,13 @@ class DeploymentTests(unittest.TestCase):
         calls = [c.args[-1] for c in run.call_args_list if c.args[-2] == "-l"]
         self.assertCountEqual(calls, [self.app / path for path in self.targets])
         self.assertEqual(report, {"deployment_files": 4, "deployment_max": "15.0.0"})
+
+    def test_native_fingerprints_include_nested_plugin_changes(self):
+        before = probe.native_fingerprints(self.app, self.expected)
+        self.assertEqual(set(before), self.targets)
+        (self.app / self.plugin).write_bytes(b"different")
+        after = probe.native_fingerprints(self.app, self.expected)
+        self.assertEqual([p for p in before if before[p] != after[p]], [self.plugin])
 
     def test_rejects_later_patch_even_if_app_itself_runs(self):
         self.MODERN = self.MODERN.replace(b"15.0", b"15.0.1")
