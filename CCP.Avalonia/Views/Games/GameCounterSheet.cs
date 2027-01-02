@@ -38,10 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static readonly ConditionalWeakTable<Window, GameCounterSheet> ByWindow = new();
 
         /// <summary>The game's last frame (tests swap it: no web engine headless).</summary>
-        internal static Func<WebHost, Task<Bitmap?>> Capture { get; set; } = web =>
-            OperatingSystem.IsMacOS() && (!web.OwnsMacCounterGame() || web.CurrentUrl == null || web.ActiveNavigation != null)
-                ? Task.FromResult<Bitmap?>(null)
-                : WebViewStill.CaptureAsync(web);
+        internal static Func<WebHost, Task<Bitmap?>> Capture { get; set; } = WebViewStill.CaptureAsync;
 
         /// <summary>Cut the game's native view out (true) or put it back (false); false = nothing to shape (tests swap it).</summary>
         internal static Func<WebHost, bool, bool> CutGame { get; set; } =
@@ -131,10 +128,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             try
             {
+                var current = OperatingSystem.IsMacOS() && _game.HasEngine ? _game.PinMacCounterDocument() : null;
                 var bmp = await Capture(_game).ConfigureAwait(true);
                 if (bmp == null) return;
-                if (token != _freeze) { bmp.Dispose(); return; }
+                if (token != _freeze || current?.Invoke() == false) { bmp.Dispose(); return; }
                 PlaceStill();
+                if (current != null && (token != _freeze || !current())) { bmp.Dispose(); return; }
                 _still.Source = bmp;
                 _still.IsVisible = true;
                 Stepped?.Invoke(this, Step.Still);

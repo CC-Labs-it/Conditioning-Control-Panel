@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -104,6 +108,98 @@ public sealed class MacGameCounterTests
             Assert.Equal(new[] { WebViewStill.PageFrameAsk, WebViewStill.PageFrameRead }, calls);
         });
 
+    private static WebHost FakeRace()
+    {
+        ChatThresholdLinksTests.Setup();
+        var source = new Uri("http://127.0.0.1:1234/glassroad/index.html");
+        return new WebHost { Source = source, MacLocalGame = true, AllowNavigation = uri => GameWindow.SameOrigin(source, uri) };
+    }
+
+    [Theory]
+    [InlineData("origin")]
+    [InlineData("path")]
+    [InlineData("reload")]
+    [InlineData("navigation")]
+    [InlineData("adapter")]
+    [InlineData("invoker")]
+    [InlineData("failed")]
+    public Task DocumentChangeDuringAskPreventsEveryRead(string change) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var web = FakeRace();
+            var source = web.Source!;
+            var calls = new List<string>();
+            web.ScriptInvoker = async script =>
+            {
+                calls.Add(script);
+                if (script != WebViewStill.PageFrameAsk) return "-";
+                await Task.Yield();
+                switch (change)
+                {
+                    case "origin": web.OnNavigationCompleted(new Uri("http://127.0.0.1:4321/")); break;
+                    case "path": web.OnNavigationCompleted(new Uri(source, "/other.html")); break;
+                    case "reload": web.OnNavigationCompleted(source); break;
+                    case "navigation": web.RecordAllowedNavigation(source); break;
+                    case "adapter": web.NewScrolllerEngine(); break;
+                    case "invoker":
+                        web.ScriptInvoker = next => { calls.Add(next); return Task.FromResult<string?>("-"); };
+                        break;
+                    case "failed": web.OnNavigationCompleted(source, success: false); break;
+                }
+                return "1";
+            };
+            web.OnNavigationCompleted(source);
+            var valid = web.PinMacCounterDocument();
+            Assert.True(valid());
+            using var still = await WebViewStill.CaptureMacGameAsync(web);
+            Assert.Null(still);
+            Assert.False(valid());
+            Assert.Equal(new[] { WebViewStill.PageFrameAsk }, calls);
+        });
+
+    [Fact]
+    public Task ReloadDuringPollDelayDoesNotReadTheReplacement() =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var web = FakeRace();
+            int calls = 0;
+            web.ScriptInvoker = _ => Task.FromResult<string?>(++calls == 1 ? "1" : "-");
+            web.OnNavigationCompleted(web.Source);
+            var pending = WebViewStill.CaptureMacGameAsync(web);
+            Assert.Equal(1, calls);
+            web.OnNavigationCompleted(web.Source);
+            using var still = await pending;
+            Assert.Null(still);
+            Assert.Equal(1, calls);
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task OnlyTheOriginalDocumentMayReturnAnImage(bool reload) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            var web = FakeRace();
+            using var pixel = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using var bytes = new System.IO.MemoryStream();
+            pixel.Save(bytes);
+            var data = "data:image/png;base64," + Convert.ToBase64String(bytes.ToArray());
+            int reads = 0;
+            web.ScriptInvoker = async script =>
+            {
+                if (script == WebViewStill.PageFrameAsk) return "1";
+                ++reads;
+                await Task.Yield();
+                if (reload) web.OnNavigationCompleted(web.Source);
+                return data;
+            };
+            web.OnNavigationCompleted(web.Source);
+            using var still = await WebViewStill.CaptureMacGameAsync(web);
+            Assert.Equal(1, reads);
+            if (reload) Assert.Null(still);
+            else Assert.NotNull(still);
+        });
+
     [Fact]
     public Task DefaultCutRemembersOnlyLocalGamesWhileWaitingForAnAdapter() =>
         AvaloniaTestDispatcher.RunAsync(() =>
@@ -163,5 +259,34 @@ public sealed class MacGameCounterTests
                 web.OnNavigationCompleted(invalid);
                 Assert.False(web.OwnsMacCounterGame());
             }
+        });
+}
+
+// Exercise the sheet's own handoff after the asynchronous capture returns.
+public sealed partial class GameWindowTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GameSheet_OnlyMacDiscardsAnImageFromThePriorLoad(bool reload) =>
+        RunGameSheet((_, game, steps, _) =>
+        {
+            var web = game.Web;
+            var page = new Uri("http://127.0.0.1:1234/backroom/index.html");
+            web.MacLocalGame = true;
+            web.AllowNavigation = uri => uri == page;
+            web.ScriptInvoker = _ => Task.FromResult<string?>(null);
+            web.Source = page;
+            web.OnNavigationCompleted(page);
+            var pending = new TaskCompletionSource<Bitmap?>();
+            GameCounterSheet.Capture = _ => { steps.Add("capture"); return pending.Task; };
+            GameWindow.LaunchPrizeCounter("backroom", "backroom");
+            Assert.Contains("capture", steps);
+            var sheet = PrizeSheetHost.OpenGame!;
+            if (reload) web.OnNavigationCompleted(page);
+            pending.SetResult(TinyFrame());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(sheet.IsCut);
+            Assert.Equal(!reload || !OperatingSystem.IsMacOS(), sheet.ShowsStill);
         });
 }

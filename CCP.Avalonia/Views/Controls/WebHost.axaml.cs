@@ -172,6 +172,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void PrepareProgrammaticNavigation()
         {
+            _macCounterDocument = null;
             if (ActiveNavigation is { } replaced)
             {
                 RememberReplacedNavigation(replaced);
@@ -183,6 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearActiveNavigation()
         {
+            _macCounterDocument = null;
             ActiveNavigation = null;
             _awaitingReplacementStart = false;
             _replacedNavigations.Clear();
@@ -214,6 +216,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ClearActiveNavigation();
             if (url is null || _panicBlank) return;
             CurrentUrl = url;
+            if (success && (OperatingSystem.IsMacOS() || ScriptInvoker != null)
+                && Source is { IsAbsoluteUri: true } source && MacCounterHost(source)) _macCounterDocument = new();
             if (TopFrameGated)
             {
                 TopFrameToken = Guid.NewGuid().ToString("N");
@@ -692,7 +696,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
-            if (OperatingSystem.IsMacOS()) _macVisibility?.Detach();
+            if (OperatingSystem.IsMacOS())
+            {
+                _macCounterDocument = null;
+                _macVisibility?.Detach();
+            }
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -921,7 +929,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             Log.Warning("WebHost: navigation blocked to {Host}{Path}", target.Host, target.AbsolutePath);
         }
 
-        internal void RecordAllowedNavigation(Uri? target) => ActiveNavigation = target;
+        internal void RecordAllowedNavigation(Uri? target)
+        {
+            _macCounterDocument = null;
+            ActiveNavigation = target;
+        }
 
         // Only a page that passed every check clears the gate error: a later refused one would otherwise show blank.
         private void AcceptNavigation(Uri? target)

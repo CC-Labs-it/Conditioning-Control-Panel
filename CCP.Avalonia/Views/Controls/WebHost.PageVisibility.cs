@@ -20,11 +20,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         // Only the game's own loopback view can be cut. Rain's wardrobe has its
         // own WebAssetServer and never goes through MacGameWebView.Prepare.
+        private bool MacCounterHost(Uri source) => MacLocalGame || source.AbsolutePath == "/rain-wardrobe/index.html";
+
         internal bool OwnsMacCounterGame()
         {
             if (Source is not { IsAbsoluteUri: true } source || source.Scheme != Uri.UriSchemeHttp
                 || source.Host != "127.0.0.1" || source.Port <= 0 || source.UserInfo.Length != 0
-                || (!MacLocalGame && source.AbsolutePath != "/rain-wardrobe/index.html")
+                || !MacCounterHost(source)
                 || AllowNavigation is not { } allowed) return false;
             bool SameGame(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == source.Scheme &&
                 uri.Authority == source.Authority && uri.UserInfo.Length == 0 && allowed(uri);
@@ -34,6 +36,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     && (ActiveNavigation == null || SameGame(ActiveNavigation));
             }
             catch (Exception ex) { Log.Debug("WebHost: game unavailable ({Type})", ex.GetType().Name); return false; }
+        }
+
+        // A successful top-level completion gets a new identity even on a reload
+        // of the exact same URI. The gate's engine number changes on both adapter
+        // destruction and creation, including reuse of the same NativeWebView.
+        private object? _macCounterDocument;
+
+        internal Func<bool> PinMacCounterDocument()
+        {
+            var document = _macCounterDocument;
+            var engine = _scrolllerEngine;
+            var native = _web;
+            var invoke = ScriptInvoker;
+            var source = Source;
+            var uri = CurrentUrl;
+            return () => document != null && uri != null && OwnsMacCounterGame()
+                && ReferenceEquals(document, _macCounterDocument) && _scrolllerEngine == engine
+                && ReferenceEquals(native, _web) && ReferenceEquals(invoke, ScriptInvoker) && HasEngine
+                && ReferenceEquals(Source, source) && ReferenceEquals(CurrentUrl, uri)
+                && ActiveNavigation == null && !_awaitingReplacementStart && !_panicBlank;
         }
 
         internal bool MacGameCut => _macVisibility?.GameCut == true;

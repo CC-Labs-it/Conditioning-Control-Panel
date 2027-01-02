@@ -27,7 +27,23 @@ internal static class WebViewStill
     /// <summary>How long the page's own canvas is waited on (the WPF still budget is 350 ms in all).</summary>
     internal const int PageFramePollMs = 40, PageFramePolls = 6;
 
-    internal static async Task<Bitmap?> CaptureAsync(WebHost web)
+    internal static Task<Bitmap?> CaptureAsync(WebHost web) =>
+        OperatingSystem.IsMacOS() ? CaptureMacGameAsync(web) : CaptureEngineAsync(web);
+
+    internal static async Task<Bitmap?> CaptureMacGameAsync(WebHost web)
+    {
+        var current = web.PinMacCounterDocument();
+        try
+        {
+            var bmp = await FromPageCanvas(web, current).ConfigureAwait(true);
+            if (bmp == null || current()) return bmp;
+            bmp.Dispose();
+        }
+        catch (Exception ex) { Log.Debug("GameStill: page frame unavailable ({Type})", ex.GetType().Name); }
+        return null;
+    }
+
+    private static async Task<Bitmap?> CaptureEngineAsync(WebHost web)
     {
         IPlatformHandle? handle = null;
         try { handle = web.NativeView?.TryGetPlatformHandle(); }
@@ -71,14 +87,18 @@ internal static class WebViewStill
 
     internal const string PageFrameRead = "(function(){var s=window.__ccpStill||'';if(s)window.__ccpStill='';return s;})()";
 
-    private static async Task<Bitmap?> FromPageCanvas(WebHost web)
+    private static async Task<Bitmap?> FromPageCanvas(WebHost web, Func<bool>? current = null)
     {
-        if (!web.HasEngine) return null;
-        if (await web.InvokeScriptAsync(PageFrameAsk).ConfigureAwait(true) == null) return null;
+        if (!web.HasEngine || current?.Invoke() == false) return null;
+        var asked = await web.InvokeScriptAsync(PageFrameAsk).ConfigureAwait(true);
+        if (current?.Invoke() == false || asked == null) return null;
         for (int i = 0; i < PageFramePolls; i++)
         {
             await Task.Delay(PageFramePollMs).ConfigureAwait(true);
-            var url = Unquote(await web.InvokeScriptAsync(PageFrameRead).ConfigureAwait(true));
+            if (current?.Invoke() == false) return null;
+            var raw = await web.InvokeScriptAsync(PageFrameRead).ConfigureAwait(true);
+            if (current?.Invoke() == false) return null;
+            var url = Unquote(raw);
             if (string.IsNullOrEmpty(url)) continue;
             return DecodeDataUrl(url);
         }
