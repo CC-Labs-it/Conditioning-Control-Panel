@@ -20,7 +20,7 @@ The [approved single trial](https://github.com/CC-Labs-it/Conditioning-Control-P
 
 ## Evidence and human check
 
-Run `bash tools/macos/panic/probe.sh "$RUNNER_TEMP/mac-evidence"` on an isolated Mac with .NET 10 and the Apple SDK. Each run signs a fresh native app ad hoc. The .NET driver uses LaunchServices twice with the same bundle ID and checks for distinct PIDs. Read `panic/run.*` for the SHA, identity, access flags and OSStatus values. A grant, active Secure Input or refusal stops the test without changing permissions. Harness errors exit nonzero.
+Run `bash tools/macos/panic/probe.sh "$RUNNER_TEMP/mac-evidence"` on an isolated Mac with .NET 10 and the Apple SDK. Each run signs a fresh native app ad hoc. The .NET driver uses LaunchServices twice with the same bundle ID and checks for distinct PIDs. Read `panic/run.*` for the SHA, identity, access flags and OSStatus values. A grant, active Secure Input or refusal stops the test without changing permissions. Safety stops exit 10 so CI fails when the shortcut cannot be verified. Harness errors also exit nonzero.
 
 Ordinary CI stops after the queue fixture, registration, release, rebind and relaunch. Synthetic delivery is off by default. A third launch requires explicit `CCP_PANIC_SYNTHETIC_OPT_IN=send-ctrl-cmd-esc-once` and a GitHub-hosted macOS workflow dispatch on `CC-Labs-it/Conditioning-Control-Panel` at `refs/heads/mac/ci-gate-a`. The workflow leaves the opt-in unset. This launch omits the fixture. Use a fresh runner without recording. The sender checks existing posting access, Secure Input, known capture indicators and ownership of the focused blank window. It cannot detect every recorder.
 

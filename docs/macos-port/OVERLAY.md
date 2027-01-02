@@ -9,7 +9,7 @@ was blank. Its cause is unconfirmed. A verified window screenshot is pending.
 Run `bash tools/macos/overlay/probe.sh "$RUNNER_TEMP/mac-evidence"` from the
 repo root on an isolated Apple silicon macOS 15+ runner with .NET 10 and
 Xcode tools. The managed and native builds have 120 s and 30 s limits.
-Each Dock policy gets a fresh process and 25 s. Capture failures return 3
+Each Dock policy gets a fresh process and 25 s. Capture failures, lost passivity and incorrect hidden input toggles return 3
 after both trials. Other harness errors also return nonzero.
 
 ## Evidence to review in `overlay/`

@@ -90,6 +90,13 @@ def payload(build):
     return files | {LICENSE}
 
 
+def runtime_links(expected):
+    # .NET resolves the managed entry point and configuration beside the apphost.
+    # Apple seals non-Mach-O files as data under Resources (TN2206, Nested Code).
+    return {LINK: TARGET, **{EXE.parent / p.name: "../Resources/" + p.name
+                            for p in expected if p.parent == RESOURCES and p.suffix in (".dll", ".json")}}
+
+
 def stage(app, report):
     require(os.access(BUILD / NAME, os.X_OK), "release-apphost-missing")
     files = payload(BUILD)
@@ -98,13 +105,14 @@ def stage(app, report):
         root = Path.cwd() if path == LICENSE else BUILD
         src = root / path
         require(src.is_file() and src.resolve() == root.resolve() / path, "build-file")
-        folder = RESOURCES if path == LICENSE or len(path.parts) > 1 else EXE.parent
+        folder = EXE.parent if path == Path(NAME) or path.suffix == ".dylib" else RESOURCES
         expected.add(folder / path)
         dest = app / folder / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dest)
-    (app / LINK).symlink_to(TARGET, target_is_directory=True)
-    check_link(app)
+    for link, target in runtime_links(expected).items():
+        (app / link).symlink_to(target, target_is_directory=link == LINK)
+    check_links(app, expected)
     shutil.copyfile(SOURCE / PLIST.name, app / PLIST)
     require(run("lipo", "-archs", app / EXE).stdout.strip() == b"arm64", "host-architecture")
     require(b"CCP.Avalonia.dll\0" in (app / EXE).read_bytes(), "apphost-entry-point")
@@ -251,27 +259,31 @@ def launch(app, env, row):
     row["sandbox_flags_after_exit"] = True
 
 
-def check_link(app):
-    link = app / LINK
-    require(link.is_symlink() and os.readlink(link) == TARGET and link.is_dir()
-            and link.resolve(strict=True) == app.resolve() / RESOURCES / LINK.name, "localization-link")
+def check_links(app, expected):
+    for path, target in runtime_links(expected).items():
+        link = app / path
+        require(link.is_symlink() and os.readlink(link) == target
+                and (link.is_dir() if path == LINK else link.is_file())
+                and link.resolve(strict=True) == app.resolve() / RESOURCES / path.name, "runtime-link")
 
 
 def archive(work, app, expected):
     paths = list(app.rglob("*"))
-    require(not any(p.is_symlink() and p != app / LINK for p in paths), "archive-symlink")
-    require({p.relative_to(app) for p in paths if not p.is_dir()} == expected, "archive-files")
-    check_link(app)
+    links = runtime_links(expected)
+    require(not any(p.is_symlink() and p.relative_to(app) not in links for p in paths), "archive-symlink")
+    require({p.relative_to(app) for p in paths if not p.is_symlink() and not p.is_dir()} == expected, "archive-files")
+    check_links(app, expected)
     with zipfile.ZipFile(work / "bundle.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(app / RESOURCES / LICENSE, LICENSE)
         for path in sorted(expected):
             z.write(app / path, Path(app.name) / path)
-        info = zipfile.ZipInfo(str(Path(app.name) / LINK))
-        info.external_attr = 0o120777 << 16
-        z.writestr(info, TARGET)
+        for link, target in sorted(links.items()):
+            info = zipfile.ZipInfo(str(Path(app.name) / link))
+            info.external_attr = 0o120777 << 16
+            z.writestr(info, target)
     run("ditto", "-x", "-k", work / "bundle.zip", work / "unpacked")
     restored = work / "unpacked" / app.name
-    check_link(restored)
+    check_links(restored, expected)
     require((restored / RESOURCES / LICENSE).read_bytes() == LICENSE.read_bytes(), "license-bytes")
     run("codesign", "--verify", "--deep", "--strict", restored)
     return restored

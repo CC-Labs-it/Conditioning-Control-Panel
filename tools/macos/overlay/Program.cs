@@ -85,7 +85,8 @@ internal static class Program
                     continue;
                 }
                 var parent = Open(samples, $"display{i}", screen, null);
-                if (i == 0 && parent != null) Open(samples, "owned", screen, parent);
+                if (parent == null) return;
+                if (i == 0 && Open(samples, "owned", screen, parent) == null) return;
             }
             if (samples.Count == 0)
             {
@@ -93,7 +94,6 @@ internal static class Program
                 return;
             }
 
-            expected = samples.Count;
             await Fade(samples, true);
             await Task.Delay(250); // Allow the final opacity to reach the compositor.
             foreach (var sample in samples)
@@ -122,6 +122,8 @@ internal static class Program
                 if (!Observe(sample, "reapplied")) return;
             }
             await Fade(samples, false);
+            // Count a run only after all post-capture passivity checks finish.
+            expected = samples.Count;
         }
         finally
         {
@@ -186,7 +188,7 @@ internal static class Program
         int IgnoredAt(int x, int y) => Native.trial(handle, Region.Contains(new Point(x, y)) ? 1 : 0);
         int outside = IgnoredAt(4, 4), inside = IgnoredAt(56, 36), left = IgnoredAt(27, 36);
         log.WriteLine($"{sample.Id} hiddenIgnores={outside},{inside},{left} expected=1,0,1");
-        return Observe(sample, "configured");
+        return outside == 1 && inside == 0 && left == 1 && Observe(sample, "configured");
     }
 
     private static bool Observe(Sample sample, string phase)
