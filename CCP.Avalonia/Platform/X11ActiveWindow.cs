@@ -71,15 +71,16 @@ internal static class X11ActiveWindow
     // WPF AwarenessProbes.cs:72-90 reads title and process from the same foreground handle.
     // X11 exposes the client PID on that window; missing or stale PIDs leave the process unknown.
     internal static (string Title, string Process) ReadForeground() =>
+        OperatingSystem.IsMacOS() ? MacWindows.Foreground() :
         ReadActive(window => (ReadTitle(window), ReadProcessName(window)), ("", ""));
 
     // Keyword scope needs the PID as well as the name, so our own windows can be excluded.
-    internal static uint ReadForegroundPid() => ReadActive(ReadProcessId, 0u);
+    internal static uint ReadForegroundPid() => OperatingSystem.IsMacOS() ? MacWindows.ForegroundPid() : ReadActive(ReadProcessId, 0u);
 
     /// <summary>Restack b179 (#3946): the v2 observer's foreground sample (WPF AwarenessProbes.cs:72-96,
     /// 135-149) from the same active window: title, normalised process and the fullscreen flag. A
     /// desktop or dock window is never fullscreen. Null when nothing can be read.</summary>
-    internal static ForegroundSample? ReadSample() => ReadActive<ForegroundSample?>(window =>
+    internal static ForegroundSample? ReadSample() => OperatingSystem.IsMacOS() ? MacWindows.Read() : ReadActive<ForegroundSample?>(window =>
     {
         var types = ReadCardinals(window, _windowType, 32, IntPtr.Zero);
         bool shell = Array.IndexOf(types, unchecked((uint)_typeDesktop.ToInt64())) >= 0
@@ -88,7 +89,7 @@ internal static class X11ActiveWindow
     }, null);
 
     // Tube-only: preserve the awareness probe's geometry semantics while requiring EWMH above or fullscreen.
-    internal static ForegroundSample? ReadTubeSample() => ReadActive<ForegroundSample?>(window =>
+    internal static ForegroundSample? ReadTubeSample() => OperatingSystem.IsMacOS() ? MacWindows.Fullscreen() : ReadActive<ForegroundSample?>(window =>
     {
         if (!TubeTopmost(ReadCardinals(window, _wmState, 256, IntPtr.Zero), unchecked((uint)_wmAbove.ToInt64()), unchecked((uint)_wmFullscreen.ToInt64()))) return null;
         var types = ReadCardinals(window, _windowType, 32, IntPtr.Zero);

@@ -87,8 +87,8 @@ internal static class Win32Windows
     }
 
     /// <summary>The do-not-disturb sources for this OS: user32 on Windows, X11 elsewhere, the desktop's own call for native Wayland windows (WaylandForeground).</summary>
-    internal static Func<string> ForegroundSource => OperatingSystem.IsWindows() ? ForegroundProcess : WaylandForeground.ForegroundProcess;
-    internal static Func<List<string>> RunningAppsSource => OperatingSystem.IsWindows() ? RunningWindowedProcesses : WaylandForeground.RunningWindowedProcesses;
+    internal static Func<string> ForegroundSource => OperatingSystem.IsMacOS() ? MacWindows.ForegroundProcess : OperatingSystem.IsWindows() ? ForegroundProcess : WaylandForeground.ForegroundProcess;
+    internal static Func<List<string>> RunningAppsSource => OperatingSystem.IsMacOS() ? MacWindows.Running : OperatingSystem.IsWindows() ? RunningWindowedProcesses : WaylandForeground.RunningWindowedProcesses;
 
     /// <summary>The process id owning the foreground window; 0 when there is none or it cannot be read.</summary>
     internal static uint ForegroundProcessId()
