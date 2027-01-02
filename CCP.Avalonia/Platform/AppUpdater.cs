@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
@@ -100,7 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 Log.Information("Offline mode enabled, skipping update check");
                 return null;
             }
-            // Only installed users can self-update on Windows (UpdateService.cs:316); Linux notifies.
+            // Only installed users can self-update on Windows (UpdateService.cs:316); other platforms notify.
             if (!Installed())
             {
                 Log.Information("App not installed via installer (running from source/dev), skipping update check");
@@ -154,35 +155,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
             .FirstOrDefault(a => a.Key == "CcpReleaseChannel")?.Value, "beta", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The page "Download" opens off Windows: the offered release's own page (ccp-bugs #1627).</summary>
-        internal static string? LinuxPage { get; private set; }
+        internal static string? PackagePage { get; private set; }
 
         private static Task<UpdateInfo?> FetchLatestAsync(string api) =>
-            OperatingSystem.IsWindows() ? FetchWindowsAsync(api) : FetchLinuxAsync(api);
+            OperatingSystem.IsWindows() ? FetchWindowsAsync(api) : FetchPackageAsync(api);
 
-        /// <summary>
-        /// ccp-bugs #1627: /releases/latest is the Windows installer, so off Windows the newest
-        /// release that carries the linux-x64 tarball is offered instead, and nothing when none is
-        /// newer than this build. Pre-releases count only on a beta install.
-        /// </summary>
-        private static async Task<UpdateInfo?> FetchLinuxAsync(string api)
+        /// <summary>Off Windows, compare only packages for this host and open their release page.</summary>
+        private static async Task<UpdateInfo?> FetchPackageAsync(string api)
         {
-            LinuxPage = null;
+            PackagePage = null;
+            var mac = OperatingSystem.IsMacOS();
+            if (mac && (!OperatingSystem.IsMacOSVersionAtLeast(15) ||
+                RuntimeInformation.ProcessArchitecture != Architecture.Arm64)) return null;
             try
             {
                 using var client = Client(TimeSpan.FromSeconds(15));
                 var response = await client.GetStringAsync($"{api}/releases?per_page=50");
                 var beta = BetaInstall();
-                var pick = ReleaseFeed.PickLinuxRelease(response, includePrereleases: beta);
                 if (!Version.TryParse(CoreReleaseContent.AppVersion, out var current)) current = new Version(1, 0, 0);
-                Log.Information("Linux release check: newest Linux release={Latest} ({Tag}), current={Current}, beta={Beta}",
-                    pick?.Version, pick?.Tag, current, beta);
-                if (pick is null || pick.Version <= current) return null;
-                LinuxPage = pick.PageUrl;
-                return new UpdateInfo
+
+                UpdateInfo? Offer(Version version, string tag, string page, string notes, long size)
                 {
-                    Version = pick.Version.ToString(), ReleaseDate = DateTime.Now, IsNewer = true, IsGitHubFallback = true,
-                    ReleaseNotes = pick.Notes, FileSizeBytes = pick.Size,
-                };
+                    Log.Information("Package release check: newest={Latest} ({Tag}), current={Current}, beta={Beta}",
+                        version, tag, current, beta);
+                    if (version <= current) return null;
+                    PackagePage = page;
+                    return new UpdateInfo
+                    {
+                        Version = version.ToString(), ReleaseDate = DateTime.Now, IsNewer = true, IsGitHubFallback = true,
+                        ReleaseNotes = notes, FileSizeBytes = size,
+                    };
+                }
+
+                if (mac)
+                {
+                    var dmg = ReleaseFeed.PickMacRelease(response, includePrereleases: beta);
+                    return dmg == null ? null : Offer(dmg.Version, dmg.Tag, dmg.PageUrl, dmg.Notes, dmg.Size);
+                }
+                var tar = ReleaseFeed.PickLinuxRelease(response, includePrereleases: beta);
+                return tar == null ? null : Offer(tar.Version, tar.Tag, tar.PageUrl, tar.Notes, tar.Size);
             }
             catch (Exception ex)
             {
@@ -425,7 +436,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
-        /// <summary>WPF MainWindow.AccountShell.cs:482. A known update on Linux opens the page
+        /// <summary>WPF MainWindow.AccountShell.cs:482. A known update off Windows opens the page
         /// directly (the pill's tooltip says so); otherwise the manual check runs.</summary>
         internal static Task PillClickedAsync(Window owner) =>
             !OperatingSystem.IsWindows() && Latest?.IsNewer == true
@@ -497,10 +508,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static Func<bool> ServerIndicatedUpdate = () => BannerSaysUpdate(Shell);
 
         /// <summary>The page the fallback opens: WPF's /releases/latest on Windows; off Windows the
-        /// offered Linux release's page, never /releases/latest, which is the Windows-only build
+        /// offered package release's page, never /releases/latest, which is the Windows-only build
         /// (ccp-bugs #1627, as <see cref="InstallAsync"/>).</summary>
         internal static string FallbackPage(bool windows) =>
-            windows ? ReleaseLinks.ReleasesPageUrl : LinuxPage ?? ReleaseLinks.ReleasesListUrl;
+            windows ? ReleaseLinks.ReleasesPageUrl : PackagePage ?? ReleaseLinks.ReleasesListUrl;
 
         /// <summary>Hands the browser launcher the page as <c>uri.AbsoluteUri</c>, refusing quotes and
         /// control characters (the house rule for any URL given to the launcher).</summary>
@@ -522,15 +533,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>
-        /// "Install" for <see cref="Latest"/>. Off Windows this is notify-only by design (the Linux
+        /// "Install" for <see cref="Latest"/>. Off Windows this is notify-only by design (native
         /// packages update through their own channels): open the releases page, nothing else.
         /// </summary>
         internal static async Task InstallAsync(Window owner)
         {
             if (!OperatingSystem.IsWindows())
             {
-                // The offered Linux release's page; never /releases/latest, the Windows build (ccp-bugs #1627).
-                await OpenUrl(owner, LinuxPage ?? ReleaseLinks.ReleasesListUrl);
+                // The offered package release's page; never /releases/latest, the Windows build (ccp-bugs #1627).
+                await OpenUrl(owner, FallbackPage(false));
                 return;
             }
             if (Latest is { } info) await DownloadAndRunAsync(owner, info);

@@ -277,11 +277,14 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         private const int FullInstallAudioThreshold = 25;
 
-        private static bool DetectFullInstall()
+        private static bool DetectFullInstall() => HasBundledAudio(
+            OperatingSystem.IsMacOS() ? ContentLocator.InstallRoot : AppContext.BaseDirectory, OperatingSystem.IsMacOS());
+
+        internal static bool HasBundledAudio(string installRoot, bool mac)
         {
             try
             {
-                var probe = Path.Combine(AppContext.BaseDirectory, LegacyAudioProbe);
+                var probe = Path.Combine(installRoot, LegacyAudioProbe);
                 if (!Directory.Exists(probe)) return false;
                 var audioCount = 0;
                 foreach (var f in Directory.EnumerateFiles(probe, "*", SearchOption.AllDirectories))
@@ -292,6 +295,7 @@ namespace ConditioningControlPanel.Services
                         ext.Equals(".ogg", StringComparison.OrdinalIgnoreCase) ||
                         ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase))
                     {
+                        if (mac && !MacPackLayout.HasPayload(f)) continue;
                         if (++audioCount >= FullInstallAudioThreshold) return true;
                     }
                 }
@@ -534,6 +538,11 @@ namespace ConditioningControlPanel.Services
                     foreach (var entry in ccpmods)
                     {
                         if (string.IsNullOrWhiteSpace(entry)) continue;
+                        if (OperatingSystem.IsMacOS())
+                        {
+                            if (MacPackLayout.HasArchive(root, entry)) return true;
+                            continue;
+                        }
                         var rel = entry.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
                         if (File.Exists(Path.Combine(root, rel))) return true;
                     }
@@ -844,7 +853,9 @@ namespace ConditioningControlPanel.Services
                 var root = Path.GetFullPath(ContentRoot);
                 if (string.IsNullOrWhiteSpace(info.TargetRoot)) return root;
 
-                var rel = info.TargetRoot.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+                var rel = OperatingSystem.IsMacOS() ? MacPackLayout.RelativePath(info.TargetRoot)
+                    : info.TargetRoot.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+                if (rel == null) return null;
                 var full = Path.GetFullPath(Path.Combine(root, rel));
 
                 var rootWithSep = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
