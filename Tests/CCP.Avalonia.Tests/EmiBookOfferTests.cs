@@ -224,4 +224,197 @@ public class EmiBookOfferTests
             EmiBookOffer.HasContent = content; EmiBookOffer.IsOpen = open; EmiBookOffer.Opens = opens; EmiBookOffer.DelayMs = delay;
         }
     });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public Task WakeSample0(int sample) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var emi = new EmiTestScope();
+        var trace = new System.Diagnostics.Stopwatch();
+        long first = -1, second = -1, armed = -1, due = -1;
+        int seen = 0;
+        var events = new List<(string Id, object? Context)>();
+        var fire = EmiBookOffer.Fire; bool deliveredWhileOut = false;
+        var desk = EmiDeskService.Instance;
+        var content = EmiBookOffer.HasContent; var open = EmiBookOffer.IsOpen; var opens = EmiBookOffer.Opens;
+        var delay = EmiBookOffer.DelayMs;
+        try
+        {
+            EmiBookOffer.HasContent = () => true; EmiBookOffer.IsOpen = () => false; EmiBookOffer.Opens = () => 0;
+            EmiBookOffer.DelayMs = 80; EmiBookOffer.Fire = (id, context) => { if (id == "bookOffer") { if (++seen == 1) first = trace.ElapsedMilliseconds; else if (seen == 2) second = trace.ElapsedMilliseconds; deliveredWhileOut = desk.IsOut && desk.Window?.IsVisible == true; events.Add((id, context)); } };
+            int pending = 0, posted = 0, pumped = 0;
+            var completed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                due = trace.ElapsedMilliseconds;
+                int count = events.Count;
+                EmiBookOffer.Schedule("tourSkipped");
+                armed = trace.ElapsedMilliseconds;
+                completed.TrySetResult(count);
+            };
+            var dispatcher = Dispatcher.UIThread;
+            void Wake()
+            {
+                if (System.Threading.Interlocked.Exchange(ref pending, 1) != 0) return;
+                posted++;
+                dispatcher.Post(() =>
+                {
+                    pumped++;
+                    System.Threading.Interlocked.Exchange(ref pending, 0);
+                }, DispatcherPriority.Background);
+            }
+            var worker = Task.Run(async () =>
+            {
+                while (!completed.Task.IsCompleted)
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                    Wake();
+                }
+            });
+            trace.Start();
+            EmiBookOffer.Schedule("tourFinished");
+            timer.Start();
+            try
+            {
+                int early = await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                Assert.InRange(due, 40L, 79L);
+                Assert.InRange(armed, 40L, 79L);
+                Assert.Equal(0, early);
+            }
+            finally
+            {
+                timer.Stop();
+                completed.TrySetCanceled();
+                await worker;
+                File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-rearm.txt"),
+                    $"WAKE 0 {sample} {posted} {pumped}\n");
+            }
+            await Task.Delay(160);
+            var moment = Assert.Single(events);
+            Assert.Equal("tourSkipped", moment.Context!.GetType().GetProperty("why")!.GetValue(moment.Context));
+            events.Clear(); EmiBookOffer.HasContent = () => false; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            EmiBookOffer.HasContent = () => true; EmiBookOffer.Opens = () => 1; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            EmiBookOffer.Opens = () => 0; EmiBookOffer.IsOpen = () => true; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            Assert.Empty(events);
+            // App exit and the test reset cancel a pending offer. Panic does not: WPF EmiCodex.MaybeOfferSoon
+            // keeps its timer and the line engine's panic silence holds the line.
+            EmiBookOffer.IsOpen = () => false; EmiBookOffer.Schedule("tourFinished"); EmiBookOffer.Stop(); await Task.Delay(120);
+            Assert.Empty(events);
+        }
+        finally
+        {
+            EmiBookOffer.Fire = fire; TutorialHead.ResetForTests();
+            File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-rearm.txt"),
+                $"REARM 0 {sample} {armed} {due} {first} {second} {seen}\n");
+            EmiBookOffer.HasContent = content; EmiBookOffer.IsOpen = open; EmiBookOffer.Opens = opens; EmiBookOffer.DelayMs = delay;
+        }
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public Task WakeSample1(int sample) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var emi = new EmiTestScope();
+        var trace = new System.Diagnostics.Stopwatch();
+        long first = -1, second = -1, armed = -1, due = -1;
+        int seen = 0;
+        var events = new List<(string Id, object? Context)>();
+        var fire = EmiBookOffer.Fire; bool deliveredWhileOut = false;
+        var desk = EmiDeskService.Instance;
+        var content = EmiBookOffer.HasContent; var open = EmiBookOffer.IsOpen; var opens = EmiBookOffer.Opens;
+        var delay = EmiBookOffer.DelayMs;
+        try
+        {
+            EmiBookOffer.HasContent = () => true; EmiBookOffer.IsOpen = () => false; EmiBookOffer.Opens = () => 0;
+            EmiBookOffer.DelayMs = 80; EmiBookOffer.Fire = (id, context) => { if (id == "bookOffer") { if (++seen == 1) first = trace.ElapsedMilliseconds; else if (seen == 2) second = trace.ElapsedMilliseconds; deliveredWhileOut = desk.IsOut && desk.Window?.IsVisible == true; events.Add((id, context)); } };
+            int pending = 0, posted = 0, pumped = 0;
+            var completed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                due = trace.ElapsedMilliseconds;
+                int count = events.Count;
+                EmiBookOffer.Schedule("tourSkipped");
+                armed = trace.ElapsedMilliseconds;
+                completed.TrySetResult(count);
+            };
+            var dispatcher = Dispatcher.UIThread;
+            void Wake()
+            {
+                if (System.Threading.Interlocked.Exchange(ref pending, 1) != 0) return;
+                posted++;
+                dispatcher.Post(() =>
+                {
+                    pumped++;
+                    System.Threading.Interlocked.Exchange(ref pending, 0);
+                }, DispatcherPriority.Background);
+            }
+            var worker = Task.Factory.StartNew(() =>
+            {
+                while (!completed.Task.IsCompleted)
+                {
+                    System.Threading.Thread.Sleep(2);
+                    Wake();
+                }
+            }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            trace.Start();
+            EmiBookOffer.Schedule("tourFinished");
+            timer.Start();
+            try
+            {
+                int early = await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                Assert.InRange(due, 40L, 79L);
+                Assert.InRange(armed, 40L, 79L);
+                Assert.Equal(0, early);
+            }
+            finally
+            {
+                timer.Stop();
+                completed.TrySetCanceled();
+                await worker;
+                File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-rearm.txt"),
+                    $"WAKE 1 {sample} {posted} {pumped}\n");
+            }
+            await Task.Delay(160);
+            var moment = Assert.Single(events);
+            Assert.Equal("tourSkipped", moment.Context!.GetType().GetProperty("why")!.GetValue(moment.Context));
+            events.Clear(); EmiBookOffer.HasContent = () => false; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            EmiBookOffer.HasContent = () => true; EmiBookOffer.Opens = () => 1; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            EmiBookOffer.Opens = () => 0; EmiBookOffer.IsOpen = () => true; EmiBookOffer.Schedule("tourFinished"); await Task.Delay(120);
+            Assert.Empty(events);
+            // App exit and the test reset cancel a pending offer. Panic does not: WPF EmiCodex.MaybeOfferSoon
+            // keeps its timer and the line engine's panic silence holds the line.
+            EmiBookOffer.IsOpen = () => false; EmiBookOffer.Schedule("tourFinished"); EmiBookOffer.Stop(); await Task.Delay(120);
+            Assert.Empty(events);
+        }
+        finally
+        {
+            EmiBookOffer.Fire = fire; TutorialHead.ResetForTests();
+            File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-rearm.txt"),
+                $"REARM 1 {sample} {armed} {due} {first} {second} {seen}\n");
+            EmiBookOffer.HasContent = content; EmiBookOffer.IsOpen = open; EmiBookOffer.Opens = opens; EmiBookOffer.DelayMs = delay;
+        }
+    });
+
 }
