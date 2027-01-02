@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-letter-coverage:
+  macos-start-and-state:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,63 +684,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1ab32f44e01e3a205c680e716a1bb2f304afd409
+          ref: 8494fd5637c1fcbdcf60b26ee3b8f87196c4b806
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "1ab32f44e01e3a205c680e716a1bb2f304afd409" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "8494fd5637c1fcbdcf60b26ee3b8f87196c4b806" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Measure isolated text and path coverage from the same font bytes
+      - name: Exercise the staged startup monitor and Mac view state with exact icon checks
         if: ${{ !cancelled() }}
         run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLetterSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacStartupDisplayTests|FullyQualifiedName~StartupPlacementTests|FullyQualifiedName~ShellWorkAreaFitTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~MacGameCounterTests|FullyQualifiedName~QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed|FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacPackagedOcrTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~OnnxRuntimeSplitTests|FullyQualifiedName~MacMediaSymlinkTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~MacGameWebViewTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record layout and glyph metrics without labels or screen content
+      - name: Exercise the offline provider and platform fixtures
         if: ${{ !cancelled() }}
         run: |
-          test -f "$RUNNER_TEMP/fixture-layout.txt"
-          grep '^LETTER ' "$RUNNER_TEMP/fixture-layout.txt"
-
-  linux-letter-coverage:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 1ab32f44e01e3a205c680e716a1bb2f304afd409
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "1ab32f44e01e3a205c680e716a1bb2f304afd409" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Measure isolated text and path coverage from the same font bytes
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLetterSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record layout and glyph metrics without labels or screen content
-        if: ${{ !cancelled() }}
-        run: |
-          test -f "$RUNNER_TEMP/fixture-layout.txt"
-          grep '^LETTER ' "$RUNNER_TEMP/fixture-layout.txt"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDeviceProviderTests|FullyQualifiedName~MacLogPathsTests|FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~MacReleaseTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
