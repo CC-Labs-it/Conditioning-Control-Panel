@@ -154,7 +154,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     CoreSettings.Save();
                     Log.Information("Settings/General: RunOnStartup adopted from an externally added autostart entry");
                 }
-                Set(ChkWinStart, registered);
+                if (SessionAutostart.UsesLoginItems) ChkWinStart.IsChecked = MacLoginItem.Checked(login);
+                else Set(ChkWinStart, registered);
                 // Assign only on a real difference: these raise IsCheckedChanged, and their
                 // handlers are live editors.
                 Set(ChkStartHidden, s.StartMinimized);
@@ -221,7 +222,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         internal async Task ApplyWinStartAsync()
         {
             var owner = TopLevel.GetTopLevel(this) as Window;
-            var isEnabled = ChkWinStart.IsChecked ?? false;
+            var isEnabled = SessionAutostart.UsesLoginItems
+                ? MacLoginItem.Requested(MacLoginItem.Status, ChkWinStart.IsChecked)
+                : ChkWinStart.IsChecked ?? false;
             if (isEnabled && (ChkStartHidden.IsChecked ?? false)
                 && !await AskAsync(owner, "title_startup_warning", "msg_startup_hidden_warning", confirm: true))
             {
@@ -232,6 +235,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var s = CoreSettings.Current;
             if (!SessionAutostart.SetFromPreferences(isEnabled))
             {
+                if (SessionAutostart.UsesLoginItems && MacLoginItem.Status == MacLoginItem.State.RequiresApproval)
+                {
+                    ChkWinStart.IsChecked = null;
+                    s.RunOnStartup = false;
+                    CoreSettings.Save();
+                    return;
+                }
                 await AskAsync(owner, "title_startup_error", "msg_failed_to_update_startup", confirm: false);
                 ChkWinStart.IsChecked = SessionAutostart.IsRegistered();
                 s.RunOnStartup = ChkWinStart.IsChecked ?? false;

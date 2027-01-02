@@ -10,6 +10,13 @@ internal static class MacLoginItem
 {
     internal enum State : long { Unavailable = -1, Off, Enabled, RequiresApproval, NotFound }
 
+    // Indeterminate means registered but waiting for the user's decision in System Settings.
+    internal static bool? Checked(State state) =>
+        state == State.RequiresApproval ? null : state == State.Enabled;
+
+    internal static bool Requested(State state, bool? afterClick) =>
+        state != State.RequiresApproval && afterClick == true;
+
     internal static bool Installed(string? process, string home)
     {
         if (string.IsNullOrEmpty(process) || !process.StartsWith("/", StringComparison.Ordinal) ||

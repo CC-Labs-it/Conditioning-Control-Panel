@@ -40,6 +40,27 @@ public sealed class MacLoginItemTests
     }
 
     [Fact]
+    public void PendingIsIndeterminateAndTheNextClickCanWithdrawIt()
+    {
+        Assert.Null(MacLoginItem.Checked(State.RequiresApproval));
+        Assert.False(MacLoginItem.Checked(State.Off));
+        Assert.True(MacLoginItem.Checked(State.Enabled));
+        var state = State.RequiresApproval;
+        int calls = 0;
+        var want = MacLoginItem.Requested(state, true);
+        Assert.False(want);
+        Assert.True(MacLoginItem.Change(want, () => state, enabled =>
+        {
+            Assert.False(enabled);
+            calls++;
+            state = State.Off;
+            return true;
+        }));
+        Assert.Equal(1, calls);
+        Assert.Equal(State.Off, state);
+    }
+
+    [Fact]
     public void MissingServiceAndRefusedRequestsNeverReportSuccess()
     {
         Assert.False(MacLoginItem.Change(true, () => State.NotFound, _ => throw new System.Exception()));
