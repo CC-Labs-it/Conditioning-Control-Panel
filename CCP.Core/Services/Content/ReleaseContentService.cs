@@ -525,6 +525,7 @@ namespace ConditioningControlPanel.Services
 
                 if (!string.Equals(full, root, PathComparison))
                 {
+                    if (OperatingSystem.IsMacOS()) return MacPackLayout.HasLoosePayload(full);
                     // A real sub-folder target: its existence with any content is proof enough.
                     return Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any();
                 }
@@ -551,6 +552,7 @@ namespace ConditioningControlPanel.Services
 
                 // Loose-media pack: .downloads is ours, not payload. Enumerate = first entry only.
                 var resources = Path.Combine(root, "Resources");
+                if (OperatingSystem.IsMacOS()) return MacPackLayout.HasLoosePayload(resources);
                 return Directory.Exists(resources) && Directory.EnumerateFileSystemEntries(resources).Any();
             }
             catch (Exception ex)

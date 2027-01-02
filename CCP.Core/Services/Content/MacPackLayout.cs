@@ -38,8 +38,7 @@ internal static class MacPackLayout
         {
             var file = new FileInfo(path);
             if (!file.Exists || file.Length == 0) return false;
-            if (file.Length > 1024 || file.Extension.ToLowerInvariant() is not
-                (".mp4" or ".mov" or ".mp3" or ".ccpmod" or ".wav" or ".ogg" or ".m4a")) return true;
+            if (file.Length > 1024) return true;
             ReadOnlySpan<byte> prefix = "version https://git-lfs.github.com/spec/v1"u8;
             if (file.Length < prefix.Length) return true;
             Span<byte> header = stackalloc byte[prefix.Length];
@@ -48,6 +47,32 @@ internal static class MacPackLayout
             return !header.SequenceEqual(prefix);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool HasLoosePayload(string directory)
+    {
+        if (!Directory.Exists(directory)) return false;
+        // Never follow symlinks out of a content tree or count Finder metadata as a pack.
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System,
+            IgnoreInaccessible = true
+        };
+        foreach (var file in Directory.EnumerateFiles(directory, "*", options))
+            if (!Path.GetFileName(file).StartsWith('.') && HasPayload(file)) return true;
+        return false;
+    }
+
+    internal static string Resolve(string? installed, string? downloaded, string fallback)
+    {
+        if (installed != null && HasPayload(installed)) return installed;
+        if (downloaded != null && HasPayload(downloaded)) return downloaded;
+        // Prefer a missing path for the caller's normal File.Exists guard. Never
+        // present an existing placeholder as a readable clip when both copies are empty.
+        if (installed != null && !File.Exists(installed)) return installed;
+        if (downloaded != null && !File.Exists(downloaded)) return downloaded;
+        return installed == null && downloaded == null ? fallback : string.Empty;
     }
 
     internal static bool HasArchive(string root, string entry) =>

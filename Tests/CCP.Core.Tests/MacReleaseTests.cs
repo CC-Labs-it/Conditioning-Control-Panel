@@ -109,6 +109,30 @@ public sealed class MacPackLayoutTests
     }
 
     [Fact]
+    public void EmptyFoldersFinderFilesAndPlaceholdersAreNotLooseMedia()
+    {
+        var temp = Directory.CreateTempSubdirectory("ccp-mac-loose-");
+        try
+        {
+            var dir = temp.CreateSubdirectory(Path.Combine("Resources", "sounds"));
+            var installed = Path.Combine(dir.FullName, "installed.mp3");
+            var downloaded = Path.Combine(dir.FullName, "downloaded.mp3");
+            File.WriteAllText(Path.Combine(dir.FullName, ".DS_Store"), "metadata");
+            File.WriteAllText(downloaded, Pointer);
+            Assert.False(File.Exists(MacPackLayout.Resolve(installed, downloaded, "missing")));
+            File.WriteAllText(installed, Pointer);
+            Assert.False(MacPackLayout.HasLoosePayload(temp.FullName));
+            Assert.False(File.Exists(MacPackLayout.Resolve(installed, downloaded, "missing")));
+            File.WriteAllText(downloaded, "fixture");
+            Assert.True(MacPackLayout.HasLoosePayload(temp.FullName));
+            Assert.Equal(downloaded, MacPackLayout.Resolve(installed, downloaded, "missing"));
+            File.WriteAllText(installed, "fixture");
+            Assert.Equal(installed, MacPackLayout.Resolve(installed, downloaded, "missing"));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public void TheManifestAndExtractedArchiveAgreeOnDirectorySeparators()
     {
         var temp = Directory.CreateTempSubdirectory("ccp-mac-content-");
