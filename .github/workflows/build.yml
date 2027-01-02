@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-ui-deadlines:
+  macos-inactive-clock:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,30 +684,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bea2a2c615b9f57f8fa8cf5e505f10ffe6658dad
+          ref: a272d2076e3e046ad93f244ac0cb489061226317
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "bea2a2c615b9f57f8fa8cf5e505f10ffe6658dad" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "a272d2076e3e046ad93f244ac0cb489061226317" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Measure the 40 ms rearm against the 80 ms dispatcher timer
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_TIMER_SURVEY="$RUNNER_TEMP/timers.txt"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacTimerSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Exercise the original layout timing and simulated shortcut hint expectations
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~ChaosEStimChargeTests.Player_click_spends_only_with_near_targets_and_pays_nearest|FullyQualifiedName~EmiDeskMoveTests.ReplacingPulseStartsAtTheCurrentScale|FullyQualifiedName~ExploreGuideTests.TheStreetMovesAndCanBeLeftAtAnyMoment|FullyQualifiedName~FavoritesRailParityTests.DrawerReversesFromCurrentWidth|FullyQualifiedName~QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed|FullyQualifiedName~SectionTabStripShellTests.ChangedCrumbFadesAndAnUnchangedCrumbKeepsItsAnimation|FullyQualifiedName~UiThreadStackCaptureTests.LinuxNamesWhyThereIsNoStack|FullyQualifiedName~VaultCompareReviewTests.DealAndKnobSettleWithOvershoot' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Record only elapsed milliseconds and event counts
-        if: ${{ !cancelled() }}
-        run: |
-          echo 'iteration mode scheduled rearm done count events'
-          grep -E '^[0-9 ]+$' "$RUNNER_TEMP/timers.txt"
+      - name: Restore normal SDK dependencies to the hosted package cache
+        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
+      - name: Compare two inactive frame samples in isolated processes
+        timeout-minutes: 10
+        run: bash tools/macos/cadence/measure.sh --off-on
