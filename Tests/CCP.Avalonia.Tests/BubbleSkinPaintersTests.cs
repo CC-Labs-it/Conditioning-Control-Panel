@@ -142,7 +142,7 @@ public sealed class BubbleSkinPaintersTests
             var buf = Marshal.AllocHGlobal(4);
             try
             {
-                image.CopyPixels(new PixelRect(70, 150, 1, 1), buf, 4, 4);   // inside the sprite, outside the wine
+                image.CopyBgraPixels(new PixelRect(70, 150, 1, 1), buf, 4, 4);   // inside the sprite, outside the wine
                 var v = unchecked((uint)Marshal.ReadInt32(buf));   // BGRA premultiplied
                 byte a = (byte)(v >> 24), r = (byte)(v >> 16), b = (byte)v;
                 Assert.True(a > 200 && r > b + 25, $"gold-tinted sprite, got A{a} R{r} B{b}");

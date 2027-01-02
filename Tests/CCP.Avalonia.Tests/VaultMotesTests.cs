@@ -167,7 +167,7 @@ public sealed class VaultMotesTests
         bitmap.Render(control);
         var pixels = new byte[width * height * 4];
         var pin = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
-        try { bitmap.CopyPixels(new PixelRect(0, 0, width, height), pin.AddrOfPinnedObject(), pixels.Length, width * 4); }
+        try { bitmap.CopyBgraPixels(new PixelRect(0, 0, width, height), pin.AddrOfPinnedObject(), pixels.Length, width * 4); }
         finally { pin.Free(); }
         return pixels;
     }

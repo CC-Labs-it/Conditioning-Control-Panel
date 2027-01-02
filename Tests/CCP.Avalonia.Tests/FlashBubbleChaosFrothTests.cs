@@ -320,7 +320,7 @@ public sealed class FlashBubbleChaosFrothTests
             var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
             try
             {
-                image.CopyPixels(new PixelRect(150, 150, 1, 1), buf, 4, 4);
+                image.CopyBgraPixels(new PixelRect(150, 150, 1, 1), buf, 4, 4);
                 var px = unchecked((uint)System.Runtime.InteropServices.Marshal.ReadInt32(buf));
                 // WPF BubbleLayer.Froth.cs:35-72: one picture sits in the middle of the glass.
                 Assert.True((px & 0xFF) > 0x80 && ((px >> 16) & 0xFF) < 0x60, $"the carrier did not draw its picture: {px:X8}");

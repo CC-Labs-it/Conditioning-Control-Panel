@@ -84,7 +84,7 @@ public sealed class QuestClipboardArtTests
         var view = new Probe(draw); view.Measure(new Size(200, 240)); view.Arrange(new Rect(0, 0, 200, 240));
         using var bmp = new RenderTargetBitmap(new PixelSize(200, 240)); bmp.Render(view);
         var pixels = new byte[200 * 240 * 4]; var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try { bmp.CopyPixels(new PixelRect(0, 0, 200, 240), pin.AddrOfPinnedObject(), pixels.Length, 800); }
+        try { bmp.CopyBgraPixels(new PixelRect(0, 0, 200, 240), pin.AddrOfPinnedObject(), pixels.Length, 800); }
         finally { pin.Free(); }
         return pixels;
     }
