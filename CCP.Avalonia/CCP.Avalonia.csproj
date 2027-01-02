@@ -664,4 +664,18 @@
              RemoveProperties="PublishProfile;TargetFramework"
              Properties="Configuration=$(Configuration);RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true;PublishReadyToRun=false;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))\" />
   </Target>
+  <!-- Build the local ScreenCaptureKit bridge on an Apple silicon Mac only. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) And ('$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == '')">
+    <MacCaptureFile>$(BaseIntermediateOutputPath)mac-capture/$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libCCPDesktopCapture.dylib</MacCaptureFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacCaptureFile)' != ''">
+    <Content Include="$(MacCaptureFile)" Link="libCCPDesktopCapture.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BuildMacDesktopCapture" BeforeTargets="PrepareForBuild"
+          Condition="'$(MacCaptureFile)' != '' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="Platform/MacDesktopCapture.swift;$(MSBuildProjectFullPath)" Outputs="$(MacCaptureFile)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacCaptureFile)'))" />
+    <Exec Command="xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macosx15.0 -O -parse-as-library -emit-library -module-name CCPDesktopCapture -Xlinker -install_name -Xlinker @rpath/libCCPDesktopCapture.dylib &quot;Platform/MacDesktopCapture.swift&quot; -o &quot;$(MacCaptureFile)&quot;" />
+  </Target>
 </Project>
