@@ -53,6 +53,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     : "global keyboard hook FAILED to install - the panic key cannot work");
                 return hooked;
             }
+            if (OperatingSystem.IsMacOS())
+            {
+                // Leave PanicListeners.Live tied to the configured key so cards and
+                // videos keep their local fallback when only the fixed chord is bound.
+                bool stopped = false;
+                void PostHold(Action step) => Dispatcher.UIThread.Post(() => { if (!stopped) step(); });
+                var chord = MacPanicKey.Start(
+                    () => QueuePanic(() => { if (!stopped) HandlePanicKeyPress(DateTime.Now); }),
+                    () => PostHold(() =>
+                    {
+                        // Only actual Carbon downs advance a hold. Rearm the existing clock
+                        // on each one, so silence (unknown key state on Mac) ends it.
+                        _leashHoldClock?.Stop();
+                        LeashHoldPressed();
+                    }),
+                    () => PostHold(LeashHoldReleased));
+                Platform.VideoDiag.Log("PANIC", chord == null
+                    ? "Mac fixed shortcut unavailable" : "Mac fixed shortcut registered");
+                if (chord == null) return false;
+                void StopChord(object? sender, EventArgs e)
+                {
+                    if (stopped) return;
+                    stopped = true;
+                    Closed -= StopChord;
+                    Dispatcher.UIThread.ShutdownStarted -= StopChord;
+                    chord.Dispose();
+                    if (LeashHoldHeld) LeashHoldReleased();
+                }
+                Closed += StopChord;
+                Dispatcher.UIThread.ShutdownStarted += StopChord;
+                return true;
+            }
             X11PanicKey.Unhearable = WarnUnhearable;
             var started = X11PanicKey.Start(() => CoreSettings.Current.PanicKey, OnX11PanicPress);
             Platform.VideoDiag.Log("PANIC", started
