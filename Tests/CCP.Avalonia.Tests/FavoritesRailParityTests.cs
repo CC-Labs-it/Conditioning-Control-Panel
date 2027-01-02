@@ -167,12 +167,23 @@ public class FavoritesRailParityTests
             drawer.OnNavigated("play");
             window.Show();
             Dispatcher.UIThread.RunJobs();
+            var clock = OperatingSystem.IsMacOS() ? new TestAnimationClock() : null;
+            clock?.Attach(drawer.Body);
             drawer.SetOpen(true, true);
-            for (int i = 0; i < 5; i++)
+            if (clock != null)
             {
-                System.Threading.Thread.Sleep(10);
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                clock.Step();
+                clock.Step(50);
                 Dispatcher.UIThread.RunJobs();
+            }
+            else
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    System.Threading.Thread.Sleep(10);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Dispatcher.UIThread.RunJobs();
+                }
             }
             double width = drawer.Body.Width;
             Assert.InRange(width, 0.01, 91.99);

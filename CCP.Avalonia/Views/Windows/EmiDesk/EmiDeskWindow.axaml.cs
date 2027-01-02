@@ -1887,6 +1887,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         /// <summary>The tween tick. The same 16 ms the drag sampler runs on.</summary>
         private const int TweenTickMs = 16;
+        // A per-window elapsed clock lets the Mac headless fixture sample the actual
+        // keyframes. The live dispatcher, cancellation and curve remain in charge.
+        internal TimeProvider? TweenClock;
 
         /// <summary>
         /// AVALONIA CANNOT ANIMATE A TRANSFORM OBJECT, AND IT DOES NOT SAY SO OUT LOUD.
@@ -1915,7 +1918,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 apply(0);
                 if (ms <= 0) { apply(1); return; }
 
-                var started = DateTime.UtcNow;
+                var clock = OperatingSystem.IsMacOS() ? TweenClock : null;
+                var started = clock?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
                 DispatcherTimer? timer = null;
                 timer = new DispatcherTimer(
                     TimeSpan.FromMilliseconds(TweenTickMs), DispatcherPriority.Render, (_, _) =>
@@ -1923,7 +1927,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                         try
                         {
                             if (token.IsCancellationRequested || _closingForGood) { timer!.Stop(); return; }
-                            double p = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / ms);
+                            var now = clock?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
+                            double p = Math.Min(1, (now - started).TotalMilliseconds / ms);
                             apply(p);
                             if (p >= 1) timer!.Stop();
                         }

@@ -308,8 +308,29 @@ public sealed class EmiDeskSummonTests
         int completed = 0;
         try
         {
+            int now = 0, order = 0;
+            var pending = new System.Collections.Generic.PriorityQueue<Action, (int Due, int Order)>();
+            void Advance(int until)
+            {
+                while (pending.TryPeek(out _, out var key) && key.Due <= until)
+                {
+                    now = key.Due;
+                    pending.Dequeue()();
+                }
+                now = until;
+            }
+            if (OperatingSystem.IsMacOS())
+                win.AfterScheduler = (ms, step) => pending.Enqueue(step, (now + ms, order++));
             win.RunSummon(() => completed++);
             await Pump(700);
+            if (OperatingSystem.IsMacOS())
+            {
+                // Step the actual nested 380 + 240 ms callbacks to the same observation point.
+                Advance(700);
+                win.AfterScheduler = null;
+                Assert.False(win.InputLocked);
+                Assert.Equal(0, completed);
+            }
             Assert.True(win.ChainLive);
             if (panic) win.StopChainForPanic(); else win.Say("x");
             Assert.Equal(1, completed);
@@ -330,6 +351,7 @@ public sealed class EmiDeskSummonTests
             Assert.Same(controlledShock, win.ChainPlayer.Current);
             Assert.Equal(pets, ConditioningControlPanel.Services.EmiDesk.EmiState.Current.PetsTotal);
             await Pump(2000);
+            if (OperatingSystem.IsMacOS()) Advance(2700);
             Assert.Equal(1, completed);
             win.ChainPlayer.ElapsePendingHold();
             Assert.Equal("0_0", win.Face);
