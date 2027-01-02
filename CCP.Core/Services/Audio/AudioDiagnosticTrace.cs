@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Services.Audio
                             File.Move(_path, _path + ".1", true);
                         using var stream = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough);
                         using var writer = new StreamWriter(stream);
-                        writer.WriteLine(item.Line);
+                        writer.WriteLine(OperatingSystem.IsMacOS() ? Logging.LogRedactor.Redact(item.Line) : item.Line);
                         writer.Flush();
                         stream.Flush(true);
                     }

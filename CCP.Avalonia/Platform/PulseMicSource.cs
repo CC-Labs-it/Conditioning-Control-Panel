@@ -31,7 +31,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Seed <see cref="CoreSpeech"/> from one engine, as WPF App.xaml.cs:519 does.</summary>
         internal static void Seed()
         {
-            var mic = CreateMic(OperatingSystem.IsLinux(), OperatingSystem.IsWindows());
+            var mic = OperatingSystem.IsMacOS() ? new MacMicSource()
+                : CreateMic(OperatingSystem.IsLinux(), OperatingSystem.IsWindows());
             if (mic == null) return;
             Use(new SpeechEngine(mic, SpeechEngine.DefaultModelRoots), mic);
         }

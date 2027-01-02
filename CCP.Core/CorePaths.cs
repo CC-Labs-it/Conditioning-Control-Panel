@@ -32,8 +32,12 @@ namespace ConditioningControlPanel
             : Path.Combine(UserData, "roaming", "ConditioningControlPanel");
 
         /// <summary>The WPF app's own folders, whatever this process uses. The preview only reads them (first-start copy).</summary>
-        public static string WpfUserData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), PreviewProfile.WpfFolderName);
-        public static string WpfRoamingData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), PreviewProfile.WpfFolderName);
+        public static string WpfUserData => OperatingSystem.IsMacOS()
+            ? MacProfilePaths.Default(Environment.SpecialFolder.LocalApplicationData, PreviewProfile.WpfFolderName)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), PreviewProfile.WpfFolderName);
+        public static string WpfRoamingData => OperatingSystem.IsMacOS()
+            ? MacProfilePaths.Default(Environment.SpecialFolder.ApplicationData, PreviewProfile.WpfFolderName)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), PreviewProfile.WpfFolderName);
 
         /// <summary>The roaming folder the older services name by hand (custom presets, custom sessions, moderation counter):
         /// follows the active profile, including test sandboxes.</summary>
@@ -65,8 +69,12 @@ namespace ConditioningControlPanel
         public static string UserDataFor(string? overrideDir)
         {
             if (string.IsNullOrEmpty(overrideDir))
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    PreviewProfile.IsActive ? PreviewProfile.FolderName : PreviewProfile.WpfFolderName);
+            {
+                var folder = PreviewProfile.IsActive ? PreviewProfile.FolderName : PreviewProfile.WpfFolderName;
+                return OperatingSystem.IsMacOS()
+                    ? MacProfilePaths.Default(Environment.SpecialFolder.LocalApplicationData, folder)
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), folder);
+            }
             if (!Path.IsPathFullyQualified(overrideDir) || Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(overrideDir))) == null)
                 throw new ArgumentException("CCP_USERDATA_DIR must be an absolute directory below a filesystem root.", nameof(overrideDir));
             return overrideDir;
