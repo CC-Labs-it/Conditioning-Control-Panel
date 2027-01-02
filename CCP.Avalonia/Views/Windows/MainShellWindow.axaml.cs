@@ -128,6 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
+            if (OperatingSystem.IsMacOS()) Platform.MacPanelChrome.Install(this);
             if (OperatingSystem.IsLinux())
                 Opened += (_, _) => global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).WatchIdlePressure();
             Opened += (_, _) => global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).EaseBehindOtherPrograms();
