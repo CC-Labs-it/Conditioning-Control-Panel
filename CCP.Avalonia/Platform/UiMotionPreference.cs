@@ -12,7 +12,8 @@ internal static class UiMotionPreference
             : !osAnimationsEnabled || gentleVisuals ? MotionLevel.Reduced : setting;
 
     // WPF caches SystemParameters until WM_SETTINGCHANGE; per-frame readers here re-probe at most once a second.
-    internal static Func<bool> OsProbe = ProbeOs; // test seam
+    private static readonly Func<bool>? MacProbe = OperatingSystem.IsMacOS() ? MacSystemMotion.Probe : null;
+    internal static Func<bool> OsProbe = MacProbe ?? ProbeOs; // test seam
     internal static long CacheStamp = long.MinValue;
     private static bool _cached = true;
 
@@ -20,6 +21,9 @@ internal static class UiMotionPreference
     {
         get
         {
+            // The live Mac probe caches on its UI callback. Never put a worker's
+            // earlier result over it or route an injected probe through AppKit.
+            if (MacProbe != null && ReferenceEquals(OsProbe, MacProbe)) return MacProbe();
             var now = Environment.TickCount64;
             if (CacheStamp == long.MinValue || now - CacheStamp >= 1000)
             {
