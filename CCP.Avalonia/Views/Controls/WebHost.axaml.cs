@@ -786,7 +786,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 {
                     if (preferGtk && e is LinuxWpeWebViewEnvironmentRequestedEventArgs wpe) wpe.PreferWebKitGtkInstead = true;
                     // Windows: the WebView2 profile under UserData, never beside the exe (Platform/WebViewProfile).
-                    Platform.WebViewProfile.Apply(e);
+                    if (OperatingSystem.IsMacOS() && e is AppleWKWebViewEnvironmentRequestedEventArgs apple)
+                        Platform.WebViewProfile.ApplyApple(apple,
+                            PersistentUserDataFolder ?? WindowsUserDataFolder ?? Platform.WebViewProfile.Folder);
+                    else
+                        Platform.WebViewProfile.Apply(e);
                     ApplyWindowsOptions(e);
                     ApplyPersistentProfile(e);
                 };
