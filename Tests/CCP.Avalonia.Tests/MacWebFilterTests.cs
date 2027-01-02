@@ -27,8 +27,18 @@ public sealed class MacWebFilterTests
             && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true"
             && Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } dir)
         {
-            File.WriteAllText(Path.Combine(dir, "home-rules.json"), home.Rules);
-            File.WriteAllText(Path.Combine(dir, "embedded-rules.json"), other.Rules);
+            Assert.True(Path.IsPathFullyQualified(dir));
+            Assert.Equal("github-hosted", Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT"));
+            Assert.Equal("CC-Labs-it/Conditioning-Control-Panel", Environment.GetEnvironmentVariable("GITHUB_REPOSITORY"));
+            Assert.Equal("refs/pull/6899/merge", Environment.GetEnvironmentVariable("GITHUB_REF"));
+            void WriteFixture(string name, string rules)
+            {
+                using var output = new FileStream(Path.Combine(dir, name), FileMode.CreateNew, FileAccess.Write);
+                using var writer = new StreamWriter(output);
+                writer.Write(rules);
+            }
+            WriteFixture("home-rules.json", home.Rules);
+            WriteFixture("embedded-rules.json", other.Rules);
         }
     }
 }
