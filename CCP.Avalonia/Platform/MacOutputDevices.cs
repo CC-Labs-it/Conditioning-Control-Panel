@@ -81,6 +81,22 @@ internal sealed class MacOutputDevices
     internal void OnNextList(Action<IReadOnlyList<Device>>? publish) =>
         Interlocked.Exchange(ref _awaitingList, publish);
 
+    // A silent voice still has a clock and can be unmuted later. Set zero
+    // before Play and again on Playing without waiting on output discovery.
+    internal static void ApplyVoiceLevel(bool beforePlay, Func<int> read, Action route, Action<int> write)
+    {
+        if (read() <= 0)
+        {
+            write(0);
+            return;
+        }
+
+        route();
+        // A mute may have arrived while AUHAL was listing devices.
+        var latest = read();
+        if (!beforePlay || latest <= 0) write(Math.Max(0, latest));
+    }
+
     internal void Apply(MediaPlayer player, bool beforePlay)
     {
         try

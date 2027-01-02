@@ -126,6 +126,46 @@ public sealed class MacOutputDevicesTests
         Assert.Equal(2, reads);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SilentVoiceLeavesThePendingRefreshForUnmute(bool hasSelection)
+    {
+        var outputs = new MacOutputDevices();
+        var picked = Choices(Headset)[1];
+        var events = new List<string>();
+        var level = 0;
+        outputs.OnNextList(_ => events.Add("published"));
+        void Apply(bool beforePlay) => MacOutputDevices.ApplyVoiceLevel(beforePlay, () => level, () =>
+        {
+            events.Add("route");
+            outputs.Route(hasSelection ? picked.Id : "", hasSelection ? picked.Name : "", beforePlay,
+                () => null, () => { events.Add("enumerate"); return [Headset]; }, id => events.Add(id));
+        }, value => events.Add($"gain={value}"));
+
+        Apply(true);
+        Apply(false);
+        Assert.Equal(new[] { "gain=0", "gain=0" }, events);
+
+        events.Clear();
+        level = 60;
+        Apply(false);
+        Assert.Equal(hasSelection
+            ? new[] { "route", "enumerate", "published", Headset.Id, "gain=60" }
+            : new[] { "route", "enumerate", "published", "gain=60" }, events);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MuteDuringDiscoveryCannotRestoreAnOldVoiceLevel(bool beforePlay)
+    {
+        var level = 80;
+        var writes = new List<int>();
+        MacOutputDevices.ApplyVoiceLevel(beforePlay, () => level, () => level = 0, writes.Add);
+        Assert.Equal(0, Assert.Single(writes));
+    }
+
     [Fact]
     public void ANewRefreshSupersedesAnOlderInFlightRequest()
     {
