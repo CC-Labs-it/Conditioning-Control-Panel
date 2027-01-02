@@ -56,9 +56,16 @@ internal static class MacDisplayGeometry
         var turn = Math.Abs(selected.Rotation % 180);
         if (turn != 0 && turn != 90) return null;
         // A rotated monitor can still report dimensions in its original orientation.
-        if (MonitorCentimetres.Plausible((width, height), pixels)) return (width, height);
-        if (turn == 90 && MonitorCentimetres.Plausible((height, width), pixels)) return (height, width);
-        return null;
+        var direct = MonitorCentimetres.Plausible((width, height), pixels);
+        var swapped = turn == 90 && MonitorCentimetres.Plausible((height, width), pixels);
+        if (!direct && !swapped) return null;
+        if (!direct) return (height, width);
+        if (!swapped || width == height) return (width, height);
+
+        // Both pass for a nearly square screen. Match its longer dimension to
+        // the longer pixel axis, leaving a true pixel tie to manual calibration.
+        if (pixels.Width == pixels.Height) return null;
+        return (pixels.Width > pixels.Height) == (width > height) ? (width, height) : (height, width);
     }
 
     // Touching edges are normal. Overlap in the common point space is ambiguous.
