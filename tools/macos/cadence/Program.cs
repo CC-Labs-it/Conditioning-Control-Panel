@@ -160,6 +160,36 @@ internal static class Program
         return handle?.HandleDescriptor?.ToUpperInvariant() is "NSWINDOW" or "NSVIEW" ? handle.Handle : 0;
     }
 
+    // Sample all sources on the same monotonic time scale. Retain only counts and
+    // gap statistics. No input, window title or device sample is involved.
+    private sealed class Series
+    {
+        private readonly object _gate = new();
+        private readonly List<double> _gaps = new(Seconds * 60);
+        private double? _last;
+
+        public void Add()
+        {
+            lock (_gate)
+            {
+                double now = (double)Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+                if (_last is { } before) _gaps.Add(now - before);
+                _last = now;
+            }
+        }
+
+        public (int Count, double Median, double P95, double Worst) Read()
+        {
+            lock (_gate)
+            {
+                if (_gaps.Count == 0) return default;
+                _gaps.Sort();
+                return (_gaps.Count + 1, _gaps[(_gaps.Count - 1) / 2],
+                    _gaps[(int)Math.Ceiling(0.95 * _gaps.Count) - 1], _gaps[^1]);
+            }
+        }
+    }
+
     private static async Task<int> Measure(string mode, string profile)
     {
         await using var foreground = new Foreground();
@@ -174,6 +204,21 @@ internal static class Program
         var clock = new FrameClock(tile) { Interval = Interval };
         var gaps = new List<double>(Seconds * 32);
         var elapsed = new Stopwatch();
+        var frames = new Series();
+        var scheduled = new Series();
+        var worker = new Series();
+        var timer = new DispatcherTimer { Interval = Interval };
+        void OnTick(object? sender, EventArgs e)
+        {
+            if (elapsed.IsRunning) scheduled.Add();
+        }
+        void Frame(TimeSpan _)
+        {
+            if (!elapsed.IsRunning) return;
+            frames.Add();
+            window.RequestAnimationFrame(Frame);
+        }
+        var sample = new System.Threading.Timer(_ => worker.Add());
         int ticks = 0, inactive = 0, invalid = 0, acquired = 0, released = 0;
         double previous = 0, first = 0, wallMs = 0;
         var expected = mode == "on" ? 1 : 0;
@@ -210,9 +255,14 @@ internal static class Program
             if (expected == 1 && (acquired = Native.start_activity()) != 1) return 2;
 
             var wallStart = DateTime.UtcNow;
+            timer.Tick += OnTick;
             elapsed.Start();
+            window.RequestAnimationFrame(Frame);
+            sample.Change(Interval, Interval);
+            timer.Start();
             await Task.Delay(TimeSpan.FromSeconds(Seconds));
             elapsed.Stop();
+            sample.Change(Timeout.Infinite, Timeout.Infinite);
             wallMs = (DateTime.UtcNow - wallStart).TotalMilliseconds;
             Dispatcher.UIThread.VerifyAccess();
             if (Native.visibility(Handle(window)) < 0 || Native.activity_count() != expected) invalid++;
@@ -220,10 +270,13 @@ internal static class Program
         finally
         {
             elapsed.Stop();
+            timer.Stop();
+            timer.Tick -= OnTick;
             if (acquired == 1) released = Native.stop_activity();
             clock.Stop();
             clock.Tick -= Tick;
             window.Close();
+            await sample.DisposeAsync();
         }
         if (acquired != released || Native.activity_count() != 0 || clock.IsEnabled) return 2;
         if (!foreground.Running) return 2;
@@ -232,13 +285,19 @@ internal static class Program
         gaps.Sort();
         double? Percentile(double p) => gaps.Count == 0 ? null : gaps[(int)Math.Ceiling(p * gaps.Count) - 1];
         bool timing = ms >= Seconds * 1000 - 100 && Math.Abs(wallMs - ms) <= 1000;
-        bool observed = timing && invalid == 0 && ticks >= 2 && inactive >= 0.95 * ticks;
+        var raw = frames.Read();
+        var ui = scheduled.Read();
+        var bg = worker.Read();
+        bool observed = raw.Count > 1 && ui.Count > 1 && bg.Count > 1 && timing && invalid == 0 && ticks >= 2 && inactive >= 0.95 * ticks;
         using var output = new FileStream(Path.Combine(profile, "aggregate.json"), FileMode.CreateNew);
         JsonSerializer.Serialize(output, new
         {
             mode, status = observed ? "sampled" : "inconclusive",
             targetMs = Interval.TotalMilliseconds, elapsedMs = ms, wallDifferenceMs = wallMs - ms,
             ticks, inactive, invalid, acquired, released,
+            rawCount = raw.Count, rawMedianMs = raw.Median, rawP95Ms = raw.P95, rawMaxMs = raw.Worst,
+            uiCount = ui.Count, uiMedianMs = ui.Median, uiP95Ms = ui.P95, uiMaxMs = ui.Worst,
+            workerCount = bg.Count, workerMedianMs = bg.Median, workerP95Ms = bg.P95, workerMaxMs = bg.Worst,
             firstMs = ticks > 0 ? first : (double?)null, tailMs = ms - previous,
             medianMs = Percentile(0.5), p95Ms = Percentile(0.95), maxMs = Percentile(1),
             gapsOver100Ms = gaps.Count(g => g > 100)

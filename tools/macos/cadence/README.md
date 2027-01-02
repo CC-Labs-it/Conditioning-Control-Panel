@@ -39,3 +39,9 @@ activation and window visibility. It cannot establish continuous inactivity
 between ticks, an actual App Nap transition, a displayed frame or a causal
 effect. This experiment excludes the separate DispatcherTimer and direct
 animation-frame paths. The product never acquires the trial activity.
+
+## Companion measurements
+
+This revision keeps the product FrameClock running and samples three other sources alongside it. The raw series observes consecutive animation frame requests on the test window. The UI series uses a default-priority dispatcher timer at the requested 30 Hz, and the worker series uses a managed timer at the same requested interval. Each series reports counts, median, 95th percentile and maximum wall intervals measured with a monotonic clock. No image, title, input or per-event timestamp leaves the test process.
+
+The additional requests can affect scheduling. Compare these numbers with a run of the original single-source experiment on the same OS. A slow raw series can limit the delivered effects even if worker timers meet their target. This alone cannot establish the cause of the delay or justify changing an application power policy.

@@ -136,6 +136,9 @@ try:
         sys.exit(2)
     result = {"mode": mode, "status": status}
     for key in ("targetMs", "elapsedMs", "wallDifferenceMs", "ticks", "inactive", "invalid",
+                "rawCount", "rawMedianMs", "rawP95Ms", "rawMaxMs",
+                "uiCount", "uiMedianMs", "uiP95Ms", "uiMaxMs",
+                "workerCount", "workerMedianMs", "workerP95Ms", "workerMaxMs",
                 "acquired", "released", "firstMs", "tailMs", "medianMs", "p95Ms", "maxMs", "gapsOver100Ms"):
         value = row[key]
         if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
