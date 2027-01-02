@@ -28,7 +28,7 @@ internal interface IScreenOcrEngine : IDisposable
 /// <summary>PP-OCRv5 through RapidOcrNet (https://github.com/BobLd/RapidOcrNet), CPU only, with the recognizer for the
 /// user's languages (WPF reads with the user-profile OCR languages: ScreenOcrService.cs:41 TryCreateFromUserProfileLanguages).
 /// Models load on the first <see cref="Recognize"/> and on a language change, from &lt;app dir&gt;/models/v5 (CCP.Avalonia.csproj).
-/// Linux head only until #5231 (SkiaSharp 4 + ORT 1.32 for both heads) lands, then it moves to Core (docs/avalonia-decisions.html 2026-12-07).</summary>
+/// The packaged Mac app keeps the same model tree in Contents/Resources.</summary>
 internal sealed class RapidScreenOcrEngine : IScreenOcrEngine
 {
     // Two intra-op threads: a scan must never compete with the UI for every core.
@@ -46,7 +46,9 @@ internal sealed class RapidScreenOcrEngine : IScreenOcrEngine
     /// <param name="languages">Language codes; defaults to the OS languages then the UI language.</param>
     public RapidScreenOcrEngine(string? modelDir = null, Func<IEnumerable<string?>>? languages = null)
     {
-        _modelDir = Path.GetFullPath(modelDir ?? Path.Combine(AppContext.BaseDirectory, RapidOcr.ModelsFolderName, RapidOcr.ModelsVersion));
+        _modelDir = Path.GetFullPath(modelDir ?? (OperatingSystem.IsMacOS()
+            ? MacOcrModels.Folder(AppContext.BaseDirectory)
+            : Path.Combine(AppContext.BaseDirectory, RapidOcr.ModelsFolderName, RapidOcr.ModelsVersion)));
         _languages = languages ?? (() => OsLanguages().Append(ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage));
     }
 
@@ -77,7 +79,10 @@ internal sealed class RapidScreenOcrEngine : IScreenOcrEngine
 
     public string Recognizers => string.Join("|", ModelPaths);
 
-    public bool IsAvailable { get { lock (_gate) return !_failed && !_disposed && ModelPaths.All(File.Exists); } }
+    private static bool ModelPresent(string path) =>
+        OperatingSystem.IsMacOS() ? MacOcrModels.Materialized(path) : File.Exists(path);
+
+    public bool IsAvailable { get { lock (_gate) return !_failed && !_disposed && ModelPaths.All(ModelPresent); } }
 
     public IReadOnlyList<OcrWord>? Recognize(ScreenFrame frame, CancellationToken cancellationToken = default)
     {
@@ -125,7 +130,7 @@ internal sealed class RapidScreenOcrEngine : IScreenOcrEngine
         var paths = ModelPaths;
         if (_loaded == string.Join("|", paths)) return true;
         Unload(); // the languages changed: load their recognizers
-        if (!paths.All(File.Exists))
+        if (!paths.All(ModelPresent))
         {
             _failed = true;
             Log.Warning("Screen OCR unavailable: models missing in {Dir}", _modelDir);

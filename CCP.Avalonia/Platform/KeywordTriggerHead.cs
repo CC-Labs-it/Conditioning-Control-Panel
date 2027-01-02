@@ -19,7 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 
 /// <summary>Keyboard slice of WPF KeywordTriggerService: audio, visual effect, haptic, XP, Chaster and avatar
 /// comment actions, plus the OCR consumer and scan lifecycle (restack b220, #4299). The OCR engine is the
-/// Windows OCR helper on Windows and capture plus RapidOcrNet on Linux (ScreenOcrService.Linux). The Brain Drain visual fires the shared melt payload (BubblePayloadHost).</summary>
+/// Windows OCR helper on Windows and capture plus RapidOcrNet on Linux and Mac (ScreenOcrService.Linux). The Brain Drain visual fires the shared melt payload (BubblePayloadHost).</summary>
 internal static class KeywordTriggerHead
 {
     internal static KeywordAudioRuntime Engine { get; } = new();
@@ -100,7 +100,7 @@ internal static class KeywordTriggerHead
         return changed;
     }
 
-    /// <summary>Optional test source. Production uses the WinRT OCR helper on Windows and <see cref="ScreenOcrService.Linux"/> on Linux.</summary>
+    /// <summary>Optional test source. Production uses the WinRT OCR helper on Windows and <see cref="ScreenOcrService.Linux"/> on Linux and Mac.</summary>
     internal static Func<CancellationToken, Task<IReadOnlyList<ScreenOcrService.Word>>>? OcrSource;
     private static ScreenOcrService? _ocr;
     private static readonly object _ocrGate = new();
@@ -156,18 +156,21 @@ internal static class KeywordTriggerHead
     private static Task<bool> DeliverOcr(KeywordAudioRuntime engine, IReadOnlyList<ScreenOcrService.Word> words, CancellationToken token) =>
         Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (token.IsCancellationRequested) return false;
+            if (token.IsCancellationRequested || (words is MacScreenFrames.Recognition batch && !batch.CanDeliver())) return false;
             var s = CoreSettings.Current;
             if (s.AwarenessIgnoreOwnUi) words = WithoutOwnWindows(words, OwnWindowRects());
             var foreground = engine.NeedsForeground(DateTime.UtcNow) ? OcrForeground() : (null, false);
             return engine.CheckOcrWords(words, foreground.Process, foreground.Own);
         }).GetTask();
 
-    // WPF KeywordTriggerService.cs:763,679-700: the OCR app scope reads the foreground app; X11 off Windows.
+    // WPF KeywordTriggerService.cs:763,679-700: the OCR app scope reads the foreground app.
     internal static Func<string> LinuxForegroundSource = X11Windows.ForegroundProcess;
+    internal static Func<(string? Process, bool Own)> MacOcrForegroundSource =
+        () => Foreground(X11ActiveWindow.ReadForegroundPid());
     internal static (string? Process, bool Own) OcrForeground()
     {
         if (OperatingSystem.IsWindows()) { GetWindowThreadProcessId(GetForegroundWindow(), out var id); return Foreground(id); }
+        if (OperatingSystem.IsMacOS()) return MacOcrForegroundSource();
         var name = LinuxForegroundSource();
         if (string.IsNullOrEmpty(name)) return (null, false);
         string self;
