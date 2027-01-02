@@ -110,6 +110,13 @@ def stage(probe, packages, cache, publish, work):
     origins = {"libvosk.dylib": "Vosk", "libsherpa-onnx-c-api.dylib": probe.SHERPA,
                probe.SHERPA_ORT: probe.SHERPA, probe.ORT: "Microsoft.ML.OnnxRuntime"}
     bindings = {"Vosk": "0.3.38", "org.k2fsa.sherpa.onnx": "1.13.3", "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"}
+    # The .deps.json content hash is not the digest of the signed .nupkg.
+    # Both archives verified with dotnet nuget verify --all on Mac and Linux
+    # in run 53251046292. Pin the full archive bytes as in the native probe.
+    managed_archives = {
+        ("org.k2fsa.sherpa.onnx", "1.13.3"): "R6jMnZ95sA6WnQgJmfO2g3oyeAlOyTb7kxCEz8pQM6No6P0hxSCwnB92nrvh+BSP/n+i7olvRDa8uVDF2O24/A==",
+        ("Microsoft.ML.OnnxRuntime.Managed", "1.32.0"): "GdoOd9TOONvV5biTd3KLf5PLJHyjB3gh15rrDpxhGQjT+qJl8Yd5C1tN2lqrYW3f+ZNlbZbGMauPfZPid+mNKQ==",
+    }
     missing = set()
     for package in dict.fromkeys([*bindings, *origins.values()]):
         STAGE = "package-" + package
@@ -123,8 +130,9 @@ def stage(probe, packages, cache, publish, work):
             pin, expected, paths = probe.PACKAGES[package]
             require(pin == version)
         else:
-            require(lib["sha512"].startswith("sha512-"))
-            expected, paths = lib["sha512"][7:], {}
+            expected, paths = managed_archives[(package, version)], {}
+            recorded = Path(str(archive) + ".sha512")
+            require(recorded.is_file() and not recorded.is_symlink() and recorded.read_text().strip() == expected)
         with archive.open("rb") as stream:
             require(probe.digest(stream, "sha512") == base64.b64decode(expected, validate=True))
             with zipfile.ZipFile(stream) as z:

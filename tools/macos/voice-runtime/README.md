@@ -12,7 +12,10 @@ python3 -I -B -S tools/macos/voice-runtime/measure.py "$publish"
 
 The check reads the publish manifests, three managed bindings and four dylibs. It
 compares their bytes with the cached archives, using the native probe's package pins
-and the publish manifest's hashes for the other managed packages. Each native file
+and separate pins for the signed managed archives. The SDK content hashes in the
+publish manifest differ from the raw signed archive hashes. The [paired restores](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53251046292)
+verified both packages with the SDK on Linux and Mac and measured identical archive
+digests. The helper also checks each published binding byte for byte. Each native file
 must include arm64. The helper builds separately with empty package sources and
 launches three short processes with network access denied and fresh temporary
 profiles. Only fixed result labels, library names, compiler codes and the helper
