@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-glass-before:
+  macos-own-page:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,47 +684,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bc680cd4a0affa5995e938b0016bd9b75e5c1999
+          ref: 182f9049a8a68973ed3efff49cfa713c739c9fb3
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "bc680cd4a0affa5995e938b0016bd9b75e5c1999" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "182f9049a8a68973ed3efff49cfa713c739c9fb3" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Measure the original shop label spacing with Avalonia and Skia
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_TRAFFIC="$RUNNER_TEMP/traffic"
-          mkdir "$CCP_TRAFFIC"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGlassSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record the tiny broadcast labels and private offline review images
-        if: ${{ !cancelled() }}
-        run: |
-          cd "$RUNNER_TEMP/traffic"
-          grep -E '^GLASS |^SURVEY ' shop.txt
-          python3 - <<'PY'
-          import base64, re, subprocess
-          from pathlib import Path
-          for locale in ("glass-60", "glass-152"):
-              for bill in ("hover",):
-                  base=locale
-                  report="60x54" if locale=="glass-60" else "152x137"
-                  assert re.fullmatch(r"[ .0-9/x]+",report)
-                  print("TICKET",base,report)
-                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
-                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
-                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
-                  assert len(data)<400000
-                  for i in range(0,len(data),2048):
-                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-shop-glass
-          path: ${{ runner.temp }}/traffic/*.png
-          retention-days: 7
-          if-no-files-found: error
+      - name: Check two detached synthetic WebKit states
+        timeout-minutes: 3
+        run: bash tools/macos/web-thumbnail/trial.sh --own-page
