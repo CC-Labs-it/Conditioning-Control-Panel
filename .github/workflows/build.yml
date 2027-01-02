@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-own-page:
+  macos-desktop-corrections:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,13 +684,88 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2464ebc952086c618067a000b7cf8d0aadecee3e
+          ref: 6410192ffe38283e3d7c2221b0083598a9ee2aeb
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "2464ebc952086c618067a000b7cf8d0aadecee3e" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "6410192ffe38283e3d7c2221b0083598a9ee2aeb" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check two detached synthetic WebKit states
-        timeout-minutes: 3
-        run: bash tools/macos/web-thumbnail/trial.sh --own-page
+      - name: Verify browser and audio ownership, title controls, OCR and measured labels
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~PanicSurfacesTests.EveryStarterIsRegisteredOrAllowlisted|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MacDesktopFrameSourceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+
+
+  windows-desktop-corrections:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6410192ffe38283e3d7c2221b0083598a9ee2aeb
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "6410192ffe38283e3d7c2221b0083598a9ee2aeb" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify browser and audio ownership, title controls, OCR and measured labels
+        if: ${{ !cancelled() }}
+        run: |
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~PanicSurfacesTests.EveryStarterIsRegisteredOrAllowlisted|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MacDesktopFrameSourceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+
+
+  linux-desktop-corrections:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6410192ffe38283e3d7c2221b0083598a9ee2aeb
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "6410192ffe38283e3d7c2221b0083598a9ee2aeb" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify browser and audio ownership, title controls, OCR and measured labels
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~PanicSurfacesTests.EveryStarterIsRegisteredOrAllowlisted|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MacDesktopFrameSourceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
