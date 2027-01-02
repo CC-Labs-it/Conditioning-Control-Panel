@@ -28,6 +28,32 @@ FEATURES = {
 }
 
 
+def trusted():
+    env = os.environ
+    repo = "CC-Labs-it/Conditioning-Control-Panel"
+    require(env.get("CI") == "true" and env.get("GITHUB_ACTIONS") == "true"
+            and env.get("RUNNER_ENVIRONMENT") == "github-hosted" and env.get("GITHUB_REPOSITORY") == repo
+            and sys.platform == "darwin" and platform.machine() == "arm64", "host")
+    event, ref = env["GITHUB_EVENT_NAME"], env["GITHUB_REF"]
+    if event in ("push", "workflow_dispatch"):
+        require(ref == "refs/heads/port/macos" or ref.startswith("refs/heads/mac/"), "branch")
+    else:
+        require(event == "pull_request" and ref == "refs/pull/6899/merge"
+                and env.get("GITHUB_HEAD_REF") == "mac/ci-preflight" and env.get("GITHUB_BASE_REF") == "port/macos", "event")
+        path = Path(env["GITHUB_EVENT_PATH"])
+        require(path.is_absolute() and path.is_file() and not path.is_symlink(), "event-file")
+        data = json.loads(path.read_bytes())
+        origin, pr = data["repository"], data["pull_request"]
+        ident = origin["id"]
+        require(type(ident) is int and ident > 0 and pr["state"] == "open" and pr["draft"] is True
+                and data["number"] == pr["number"] == 6899 and pr["head"]["ref"] == "mac/ci-preflight"
+                and pr["base"]["ref"] == "port/macos" and all(r["id"] == ident and r["full_name"] == repo
+                    and r["fork"] is False for r in (origin, pr["head"]["repo"], pr["base"]["repo"])), "origin")
+    root = Path(env["RUNNER_TEMP"])
+    require(root.is_absolute() and root.is_dir() and not root.is_symlink(), "scratch")
+    return root.resolve(strict=True)
+
+
 def physical(path, root):
     require(path.is_file() and not path.is_symlink() and
             path.resolve(strict=True) == path and path.is_relative_to(root), "physical-file")
@@ -92,10 +118,7 @@ def check(output):
 
 if __name__ == "__main__":
     try:
-        require(os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and os.getenv("GITHUB_ACTIONS") == "true"
-                and os.getenv("GITHUB_REPOSITORY") == "CC-Labs-it/Conditioning-Control-Panel"
-                and sys.platform == "darwin" and platform.machine() == "arm64", "host")
-        check(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True) / "ccp-disk")
+        check(trusted() / "ccp-disk")
     except ProbeError as error:
         sys.exit("COMPONENTS failed " + str(error))
     except Exception as error:

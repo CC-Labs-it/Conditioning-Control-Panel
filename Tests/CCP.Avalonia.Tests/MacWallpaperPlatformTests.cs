@@ -126,6 +126,34 @@ public sealed class MacWallpaperPlatformTests
         Assert.Equal(4, desktop.Writes);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void UncertainSpaceKeepsTheRecoveryRecordBeforeAndAfterCommit(bool pendingOnly, bool sameFile)
+    {
+        var desktop = new Desktop();
+        string? pending = null;
+        var platform = new MacWallpaperPlatform(desktop, () => desktop.Journal,
+            data => { pending ??= data; desktop.Journal = data; }, _ => true);
+        var handle = Assert.IsType<string>(platform.CaptureForCollage());
+        Assert.True(platform.Apply(Image, WallpaperFit.Fill));
+        var owned = desktop.Screens[0];
+        if (pendingOnly) desktop.Journal = Assert.IsType<string>(pending);
+        desktop.SpaceVersion = "another-process";
+        var untouched = owned with { Picture = new MacPicture(sameFile ? Image : First, 1, false) };
+        desktop.Screens[0] = untouched;
+        Assert.True(desktop.Open().Restore(handle));
+        Assert.Equal(untouched, desktop.Screens[0]);
+        Assert.NotNull(desktop.Journal);
+        desktop.Screens[0] = owned;
+        Assert.True(desktop.Open().Restore(handle));
+        Assert.Equal(new MacPicture(First, 2, false), desktop.Screens[0].Picture);
+        Assert.Null(desktop.Journal);
+        Assert.Equal(4, desktop.Writes);
+    }
+
     [Fact]
     public void APartialNativeWriteRollsBackBeforeReturning()
     {
