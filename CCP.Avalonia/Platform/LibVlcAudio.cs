@@ -167,7 +167,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static string[] _sharedOptions = Array.Empty<string>();
         // WPF VideoService.cs:1139-1163 retires a poisoned engine. Bubble Count instead
         // owns an isolated engine, so a wedged game cannot poison shared audio or video.
-        internal static Func<string[], LibVLC> VideoFactory = options => CreateVideoEngine(options, o => new LibVLC(o), (v, name, agent) => v.SetUserAgent(name, agent));
+        internal static Func<string[], LibVLC> VideoFactory = options => CreateVideoEngine(options, o => OperatingSystem.IsMacOS() ? CreateRealNative(o) : new LibVLC(o), (v, name, agent) => v.SetUserAgent(name, agent));
         internal static LibVLC CreateVideoEngine(string[] options, Func<string[], LibVLC> create, Action<LibVLC, string, string> setAgent)
         { var engine = create(options); setAgent(engine, "Conditioning Control Panel", "CCP"); return engine; }
         internal static LibVLC CreateIsolatedVideo() => VideoFactory(_sharedOptions);
@@ -200,6 +200,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 // No global --no-video: video shares this instance. Audio media opt out per item instead.
+                if (OperatingSystem.IsMacOS()) options = MacVlcNative.WithOutput(options);
                 var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
                 var vlc = create != null ? create(effectiveOptions) : CreateRealNative(effectiveOptions);
                 return new NativeEngine(vlc, effectiveOptions, null, clock.ElapsedMilliseconds);
@@ -221,9 +222,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// thread, because setenv beside another thread's getenv is unsafe; only the load itself moves.</summary>
         internal static Task<NativeEngine> StartNative(string[] options, Func<string[], LibVLC>? create = null)
         {
-            if (create == null && OperatingSystem.IsLinux())
+            if (create == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
             {
-                try { LibVlcNative.Install(); }
+                try
+                {
+                    if (OperatingSystem.IsMacOS()) _ = MacVlcNative.DirectoryPath;
+                    else LibVlcNative.Install();
+                }
                 catch (Exception ex) { return Task.FromResult(new NativeEngine(null, Array.Empty<string>(), System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex), 0)); }
             }
             return Task.Run(() => CreateNative(options, create));
@@ -243,6 +248,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal static void InitializeNative()
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                Core.Initialize(MacVlcNative.DirectoryPath);
+                return;
+            }
             // Windows ships libvlc beside the exe; a single-file publish has no
             // assembly location for LibVLCSharp to probe from, so point it there as WPF's VideoService does. Linux: system libvlc.
             // publish\libvlc (CopyLibVLCAfterPublish), else the build output's libvlc\win-x64.
