@@ -31,6 +31,18 @@ public sealed class MacDisplayGeometryTests
         Assert.Equal((widthCm, heightCm), size!.Value);
     }
 
+    [Theory]
+    [InlineData(500, 480, 90)]
+    [InlineData(480, 500, 270)]
+    [InlineData(500, 480, -90)]
+    public void NearSquareRotatedPanelsKeepTheCorrectLongAxis(int width, int height, int rotation)
+    {
+        var panel = new Display(new PixelRect(0, 0, 960, 1000), new PixelSize(960, 1000), width, height, rotation);
+        Assert.Equal((48d, 50d), MacDisplayGeometry.Match(panel.Points, [panel])!.Value);
+        var square = panel with { Points = new PixelRect(0, 0, 1000, 1000), Backing = new PixelSize(1000, 1000) };
+        Assert.Null(MacDisplayGeometry.Match(square.Points, [square]));
+    }
+
     [Fact]
     public void SameSizedDisplaysAreDistinguishedByPosition()
     {

@@ -176,4 +176,47 @@ public sealed class MacWallpaperPlatformTests
         Assert.Equal(0, desktop.Writes);
         Assert.Null(desktop.Journal);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetryAfterPartialWriteKeepsTheOriginalHandleAndOptions(bool rotating)
+    {
+        var desktop = new Desktop();
+        var original = desktop.Read();
+        var platform = desktop.Open();
+        var handle = Assert.IsType<string>(platform.CaptureForCollage());
+        if (rotating) Assert.True(platform.Apply(Image, WallpaperFit.Fill));
+        desktop.Fail = "right";
+        Assert.False(platform.Apply(Path.GetFullPath("next.jpg"), WallpaperFit.Center));
+        if (rotating) Assert.NotNull(desktop.Journal); // The right display still needs to be restored.
+        else Assert.Null(desktop.Journal);
+        desktop.Fail = null;
+        Assert.True(platform.Apply(Image, WallpaperFit.Fit));
+        Assert.All(desktop.Screens, s => Assert.Equal(new MacPicture(Image, 3, false), s.Picture));
+        Assert.True(platform.Restore(handle));
+        Assert.Equal(original, desktop.Screens);
+        Assert.Null(desktop.Journal);
+        Assert.False(desktop.WriteBeforeJournal);
+    }
+
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(1, true)]
+    public void PendingJournalLeavesAManualFitChangeOnTheSameImageAlone(int scale, bool clip)
+    {
+        var desktop = new Desktop();
+        string? pending = null;
+        var platform = new MacWallpaperPlatform(desktop, () => desktop.Journal,
+            data => { pending ??= data; desktop.Journal = data; }, _ => true);
+        var handle = Assert.IsType<string>(platform.CaptureForCollage());
+        Assert.True(platform.Apply(Image, WallpaperFit.Fill));
+        desktop.Journal = Assert.IsType<string>(pending); // Interrupted before commit.
+        MacPicture changed = new(Image, scale, clip);
+        desktop.Screens[0] = new("left", changed);
+        Assert.True(desktop.Open().Restore(handle));
+        Assert.Equal(changed, desktop.Screens[0].Picture);
+        Assert.Equal(new MacPicture(Second, 3, true), desktop.Screens[1].Picture);
+        Assert.Null(desktop.Journal);
+    }
 }

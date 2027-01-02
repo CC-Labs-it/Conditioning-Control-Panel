@@ -1,5 +1,9 @@
 using System;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Styling;
 using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
@@ -16,6 +20,24 @@ internal static class MacLoginItem
 
     internal static bool Requested(State state, bool? afterClick) =>
         state != State.RequiresApproval && afterClick == true;
+
+    internal static bool WarnForHiddenStartup(State status, bool? displayed) =>
+        displayed != false || status is State.Enabled or State.RequiresApproval;
+
+    // The shared toggle normally paints an indeterminate value as off.
+    // Scope the middle position and colour to this login item alone.
+    internal static void ShowPendingPosition(CheckBox option)
+    {
+        option.Styles.Add(new Style(s => s.OfType<CheckBox>().Class(":indeterminate")
+            .Template().OfType<Border>().Name("thumb"))
+        {
+            Setters =
+            {
+                new Setter(Border.MarginProperty, new Thickness(14, 0, 0, 0)),
+                new Setter(Border.BackgroundProperty, Brushes.Gold)
+            }
+        });
+    }
 
     internal static bool Installed(string? process, string home)
     {

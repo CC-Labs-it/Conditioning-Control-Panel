@@ -243,7 +243,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             AvaloniaXamlLoader.Load(this);
             _field = this.FindControl<Canvas>("Field")!;
             SetWidgetGeometry(bodyPx, anchorPx);
-            StartDismissListener = callback => TryGetPlatformHandle()?.HandleDescriptor == "HWND"
+            StartDismissListener = callback => OperatingSystem.IsMacOS() ? Platform.MacEmiDismiss.Listen(callback)
+                : TryGetPlatformHandle()?.HandleDescriptor == "HWND"
                 ? Platform.Win32OptionsDismiss.Start(callback) : null;
             Closed += (_, _) =>
             {

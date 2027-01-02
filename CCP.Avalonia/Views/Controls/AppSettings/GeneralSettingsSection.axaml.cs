@@ -49,6 +49,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (CmbLanguageSetting.SelectedIndex < 0) CmbLanguageSetting.SelectedIndex = 0; // WPF PopulateLanguageCombo falls back to the first entry
 
             CmbLanguageSetting.SelectionChanged += CmbLanguageSetting_SelectionChanged;
+            if (SessionAutostart.UsesLoginItems) MacLoginItem.ShowPendingPosition(ChkWinStart);
             ChkWinStart.Click += ChkWinStart_Click;
             ChkStartHidden.Click += ChkStartHidden_Click;
             ChkAutoRun.IsCheckedChanged += ChkAutoRun_Changed;
@@ -250,6 +251,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 CoreSettings.Save();
                 return;
             }
+            if (SessionAutostart.UsesLoginItems) ChkWinStart.IsChecked = isEnabled;
             s.RunOnStartup = isEnabled;
             CoreSettings.Save();
         }
@@ -259,7 +261,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// <summary>WPF ChkStartHidden_Click: warn when startup is on (may revert), then persist.</summary>
         internal async Task ApplyStartHiddenAsync()
         {
-            if ((ChkWinStart.IsChecked ?? false) && (ChkStartHidden.IsChecked ?? false)
+            var startup = SessionAutostart.UsesLoginItems
+                ? MacLoginItem.WarnForHiddenStartup(MacLoginItem.Status, ChkWinStart.IsChecked)
+                : ChkWinStart.IsChecked ?? false;
+            if (startup && (ChkStartHidden.IsChecked ?? false)
                 && !await AskAsync(TopLevel.GetTopLevel(this) as Window, "title_startup_warning", "msg_startup_hidden_warning", confirm: true))
                 ChkStartHidden.IsChecked = false;
 
