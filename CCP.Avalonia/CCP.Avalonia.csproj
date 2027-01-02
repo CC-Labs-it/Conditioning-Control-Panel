@@ -705,4 +705,19 @@
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacWallpaperFile)'))" />
     <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -dynamiclib -framework AppKit -framework CoreGraphics -framework Foundation -framework IOKit -Wl,-install_name,@rpath/libCCPWallpaper.dylib &quot;Platform/MacWallpaperFrame.m&quot; -o &quot;$(MacWallpaperFile)&quot;" />
   </Target>
+  <!-- Compile native WKContentRuleList support only for Apple silicon. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) And ('$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == '')">
+    <MacWebFilterFile>$(BaseIntermediateOutputPath)mac-web-filter/$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libCCPWebFilter.dylib</MacWebFilterFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacWebFilterFile)' != ''">
+    <Content Include="$(MacWebFilterFile)" Link="libCCPWebFilter.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BuildMacWebFilter" BeforeTargets="PrepareForBuild"
+          Condition="'$(MacWebFilterFile)' != '' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="Platform/MacWebFilter.m;$(MSBuildProjectFullPath)" Outputs="$(MacWebFilterFile)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacWebFilterFile)'))" />
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -dynamiclib -framework Foundation -framework WebKit -Wl,-install_name,@rpath/libCCPWebFilter.dylib &quot;Platform/MacWebFilter.m&quot; -o &quot;$(MacWebFilterFile)&quot;" />
+  </Target>
+
 </Project>
