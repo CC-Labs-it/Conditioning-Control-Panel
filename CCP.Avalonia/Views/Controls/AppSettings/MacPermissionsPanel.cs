@@ -28,6 +28,21 @@ internal sealed class MacPermissionsPanel : Border
     private Window? _owner;
     private bool _compact;
 
+    // The full view render constructs every panel, including on Linux. Only
+    // reflection can reach this sample. It cannot query or change a permission.
+    private MacPermissionsPanel()
+        : this(RenderSample(), access => access == MacAccess.Bluetooth ? MacGrant.Companion : MacGrant.Unknown,
+            _ => false) { }
+
+    private static MacPermissionsText RenderSample()
+    {
+        var rows = new Dictionary<MacAccess, (string, string)>();
+        var states = new Dictionary<MacGrant, string>();
+        foreach (var item in Enum.GetValues<MacAccess>()) rows.Add(item, (item.ToString(), "Sample"));
+        foreach (var state in Enum.GetValues<MacGrant>()) states.Add(state, state.ToString());
+        return new MacPermissionsText("Permissions", "Render sample", "Settings", rows, states);
+    }
+
     internal MacPermissionsPanel(MacPermissionsText text)
         : this(text, MacPermissionStatus.Read, MacPermissionStatus.OpenSettings) { }
 
