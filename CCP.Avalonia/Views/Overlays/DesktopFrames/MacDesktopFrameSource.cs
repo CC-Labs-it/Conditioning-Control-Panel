@@ -8,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
-internal readonly record struct MacDisplay(uint Id, double X, double Y, double Width, double Height, bool Primary);
+internal readonly record struct MacDisplay(uint Id, double X, double Y, double Width, double Height, bool Primary, bool Mirrored = false);
 internal interface IMacDisplayStream : IDisposable
 {
     int Status => 1;
@@ -86,13 +86,13 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         uint match = 0;
         foreach (var d in displays)
         {
-            if (d.Id == 0 || d.Primary != primary) continue;
             bool Same(double factor) => Math.Round(d.Width * factor) == bounds.Width &&
                 Math.Round(d.Height * factor) == bounds.Height &&
                 ((Math.Round(d.X * factor) == bounds.X && Math.Round(d.Y * factor) == bounds.Y) ||
                  (d.X == bounds.X && d.Y == bounds.Y));
             if (!Same(1) && !Same(scale)) continue;
-            if (match != 0) return 0;
+            // A second geometry match is ambiguous even if the primary flags differ.
+            if (match != 0 || d.Mirrored || d.Id == 0 || d.Primary != primary) return 0;
             match = d.Id;
         }
         return match;
@@ -181,6 +181,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         [DllImport(Quartz)] private static extern int CGGetActiveDisplayList(uint capacity, [Out] uint[] ids, out uint count);
         [DllImport(Quartz)] private static extern Bounds CGDisplayBounds(uint id);
         [DllImport(Quartz)] private static extern uint CGDisplayIsMain(uint id);
+        [DllImport(Quartz)] private static extern uint CGDisplayIsInMirrorSet(uint id);
         [DllImport(Library)] private static extern int ccp_desktop_allowed();
         [DllImport(Library)] private static extern IntPtr ccp_desktop_start(uint display, int width, int height, int excludingProcess);
         [DllImport(Library)] private static extern int ccp_desktop_status(Stream stream);
@@ -195,7 +196,8 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
             for (int i = 0; i < count; i++)
             {
                 var b = CGDisplayBounds(ids[i]);
-                yield return new MacDisplay(ids[i], b.X, b.Y, b.Width, b.Height, CGDisplayIsMain(ids[i]) != 0);
+                yield return new MacDisplay(ids[i], b.X, b.Y, b.Width, b.Height,
+                    CGDisplayIsMain(ids[i]) != 0, CGDisplayIsInMirrorSet(ids[i]) != 0);
             }
         }
 

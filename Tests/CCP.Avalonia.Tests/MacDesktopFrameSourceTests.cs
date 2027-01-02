@@ -106,6 +106,16 @@ public sealed class MacDesktopFrameSourceTests
     }
 
     [Fact]
+    public void MixedPrimaryFlagsNeverDisambiguateClonedDisplayBounds()
+    {
+        var panel = new Fake().Screens[1];
+        var clone = panel with { Id = 13, Primary = true };
+        Assert.Equal(0u, MacDesktopFrameSource.Match([clone, panel], Bounds, 2, false));
+        Assert.Equal(0u, MacDesktopFrameSource.Match([panel, clone], Bounds, 2, false));
+        Assert.Equal(0u, MacDesktopFrameSource.Match([panel with { Mirrored = true }], Bounds, 2, false));
+    }
+
+    [Fact]
     public void AnUnmatchedOrAmbiguousDisplayNeverFallsBackToTheFirstScreen()
     {
         var fake = new Fake();
