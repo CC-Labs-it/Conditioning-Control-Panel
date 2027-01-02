@@ -5,7 +5,7 @@
 #import <WebKit/WebKit.h>
 
 // No DNS or sockets. Every test resource uses the handler registered below.
-extern int ccp_web_attach(void *, const char *, const char *, int64_t, void (*)(int64_t, int));
+extern int ccp_web_fixture_attach(void *, const char *, const char *, int64_t, void (*)(int64_t, int));
 extern char *ccp_web_document(void *);
 
 static int64_t lastTicket;
@@ -65,7 +65,7 @@ static int trial(int mode, NSString *rules) {
     void *raw = (__bridge void *)view;
     if (mode) {
         NSString *name = [NSString stringWithFormat:@"ccp-fixture-%d", mode];
-        if (!ccp_web_attach(raw, name.UTF8String, rules.UTF8String, mode, complete)) return 11;
+        if (!ccp_web_fixture_attach(raw, name.UTF8String, rules.UTF8String, mode, complete)) return 11;
         if (!waitFor(^BOOL { return lastTicket == mode; })) return 12;
         if (mode == 3) return lastResult ? 13 : 0;
         if (!lastResult) return 14;

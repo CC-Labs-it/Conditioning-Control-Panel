@@ -5,6 +5,10 @@
 // Only the content controller and the immutable rules survive compilation.
 typedef void (*CCPReport)(int64_t request, int installed);
 
+#ifdef CCP_WEB_FILTER_FIXTURE
+// A production object must not link into the isolated rule store trial.
+#define ccp_web_attach ccp_web_fixture_attach
+#endif
 int ccp_web_attach(void *raw, const char *name, const char *json, int64_t request, CCPReport report)
 {
     if (!raw || !name || !json || !report || ![NSThread isMainThread]) return 0;
