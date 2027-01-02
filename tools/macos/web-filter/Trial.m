@@ -1,4 +1,7 @@
 #import <AppKit/AppKit.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #import <WebKit/WebKit.h>
 
 // No DNS or sockets. Every test resource uses the handler registered below.
@@ -83,24 +86,88 @@ static int trial(int mode, NSString *rules) {
     return 0;
 }
 
+static WKContentRuleListStore *ruleStore;
+WKContentRuleListStore *ccp_fixture_store(void) { return ruleStore; }
+
+static NSData *regular(NSString *path, NSUInteger maxSize) {
+    if (!path.isAbsolutePath) return nil;
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return nil;
+    struct stat s;
+    NSData *bytes = nil;
+    if (!fstat(fd, &s) && S_ISREG(s.st_mode) && s.st_size > 0 && s.st_size <= maxSize) {
+        NSFileHandle *handle = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:NO];
+        bytes = [handle readDataOfLength:(NSUInteger)s.st_size + 1];
+        if (bytes.length != s.st_size) bytes = nil;
+    }
+    close(fd);
+    return bytes;
+}
+
+static BOOL trusted(NSDictionary *env) {
+    NSString *name = @"CC-Labs-it/Conditioning-Control-Panel";
+    NSDictionary *expected = @{@"CI": @"true", @"GITHUB_ACTIONS": @"true",
+        @"GITHUB_REPOSITORY": name, @"RUNNER_ENVIRONMENT": @"github-hosted",
+        @"RUNNER_OS": @"macOS", @"RUNNER_ARCH": @"ARM64", @"GITHUB_EVENT_NAME": @"pull_request",
+        @"GITHUB_REF": @"refs/pull/6899/merge", @"GITHUB_BASE_REF": @"port/macos",
+        @"GITHUB_HEAD_REF": @"mac/ci-preflight"};
+    for (NSString *key in expected) if (![env[key] isEqual:expected[key]]) return NO;
+    NSData *event = regular(env[@"GITHUB_EVENT_PATH"], 4 << 20);
+    if (!event) return NO;
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:event options:0 error:NULL];
+    NSDictionary *pr = data[@"pull_request"], *repo = data[@"repository"];
+    NSDictionary *head = pr[@"head"], *base = pr[@"base"];
+    if (![data[@"number"] isEqual:@6899] || ![pr[@"number"] isEqual:@6899] ||
+        ![pr[@"state"] isEqual:@"open"] || pr[@"draft"] != @YES ||
+        ![head[@"ref"] isEqual:env[@"GITHUB_HEAD_REF"]] || ![base[@"ref"] isEqual:env[@"GITHUB_BASE_REF"]] ||
+        ![repo[@"id"] isKindOfClass:NSNumber.class] || [repo[@"id"] longLongValue] <= 0) return NO;
+    for (NSDictionary *r in @[repo, head[@"repo"], base[@"repo"]]) {
+        if (![r[@"id"] isEqual:repo[@"id"]] || ![r[@"full_name"] isEqual:name] || r[@"fork"] != @NO) return NO;
+    }
+    return YES;
+}
+
+static BOOL inactive(void) {
+    return NSApp.activationPolicy == NSApplicationActivationPolicyProhibited && !NSApp.active;
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 3 || !getenv("GITHUB_ACTIONS")) return 2;
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-        for (int mode = 0; mode < 4; mode++) {
-            @autoreleasepool {
-                NSString *rules = @"invalid rules";
-                if (mode == 1 || mode == 2) {
-                    rules = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:argv[mode]]
-                        encoding:NSUTF8StringEncoding error:NULL];
-                    if (!rules.length) return 3;
+        NSDictionary *env = NSProcessInfo.processInfo.environment;
+        NSString *temp = env[@"RUNNER_TEMP"];
+        @try {
+            if (argc != 1 || !trusted(env) || !temp.isAbsolutePath) return 2;
+        } @catch (NSException *exception) { return 2; }
+        NSString *folder = [temp stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSFileManager *fs = NSFileManager.defaultManager;
+        if (![fs createDirectoryAtPath:folder withIntermediateDirectories:NO
+              attributes:@{NSFilePosixPermissions:@0700} error:NULL]) return 4;
+        @try {
+            [NSApplication sharedApplication];
+            if (![NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited] || !inactive()) return 5;
+            ruleStore = [WKContentRuleListStore storeWithURL:[NSURL fileURLWithPath:folder isDirectory:YES]];
+            if (!ruleStore) return 6;
+            for (int mode = 0; mode < 4; mode++) {
+                @autoreleasepool {
+                    NSString *rules = @"invalid rules";
+                    if (mode == 1 || mode == 2) {
+                        NSString *name = mode == 1 ? @"embedded-rules.json" : @"home-rules.json";
+                        NSData *data = regular([temp stringByAppendingPathComponent:name], 1 << 20);
+                        if (!data) return 3;
+                        rules = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                        if (!rules.length) return 3;
+                    }
+                    int result = trial(mode, rules);
+                    if (!inactive()) return 7;
+                    if (result) { printf("WEB_RULES mode=%d failure=%d\n", mode, result); return result; }
                 }
-                int result = trial(mode, rules);
-                if (result) { printf("WEB_RULES mode=%d failure=%d\n", mode, result); return result; }
             }
+        } @finally {
+            ruleStore = nil;
+            [fs removeItemAtPath:folder error:NULL];
         }
-        puts("WEB_RULES malformed=rejected");
+        if ([fs fileExistsAtPath:folder]) return 8;
+        puts("WEB_RULES malformed=rejected activation=prohibited active=0 storage=removed");
         return 0;
     }
 }

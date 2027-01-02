@@ -12,7 +12,12 @@ int ccp_web_attach(void *raw, const char *name, const char *json, int64_t reques
         WKWebView *view = (__bridge WKWebView *)raw;
         if (![view isKindOfClass:WKWebView.class]) return 0;
         WKUserContentController *controller = view.configuration.userContentController;
+#ifdef CCP_WEB_FILTER_FIXTURE
+        extern WKContentRuleListStore *ccp_fixture_store(void);
+        WKContentRuleListStore *store = ccp_fixture_store();
+#else
         WKContentRuleListStore *store = WKContentRuleListStore.defaultStore;
+#endif
         NSString *identifier = [NSString stringWithUTF8String:name];
         NSString *rules = [NSString stringWithUTF8String:json];
         if (!store || !controller || !identifier.length || !rules.length) return 0;
