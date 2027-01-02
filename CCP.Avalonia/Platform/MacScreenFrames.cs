@@ -25,8 +25,21 @@ internal sealed class MacScreenFrames : IScreenFrameSource
     // Keep unchanged-screen recognition only for this run. Stop must release the
     // history without waiting on the OCR worker. A late worker can finish writing
     // to its detached history but cannot put it back into the scanner.
-    internal sealed class History(CancellationToken run)
+    internal sealed class Layout(Func<IEnumerable<MacDisplay>> read)
     {
+        internal readonly MacDisplay[] Displays = read().OrderBy(d => d.Id).ToArray();
+        internal bool Current() => Displays.SequenceEqual(read().OrderBy(d => d.Id));
+    }
+
+    private sealed class Captured(IList<ScreenFrame> frames, Layout layout)
+        : System.Collections.ObjectModel.ReadOnlyCollection<ScreenFrame>(frames)
+    {
+        internal readonly Layout Pinned = layout;
+    }
+
+    internal sealed class History(CancellationToken run, Layout layout)
+    {
+        internal readonly Layout Pinned = layout;
         internal readonly CancellationToken Run = run;
         internal readonly ScreenFrameChanges Changes = new();
         internal readonly Dictionary<string, ScreenOcrService.Word[]> Words = new();
@@ -36,10 +49,16 @@ internal sealed class MacScreenFrames : IScreenFrameSource
     private History? _history;
     internal History? CurrentHistory => Volatile.Read(ref _history);
 
-    internal History HistoryFor(CancellationToken token)
+    internal History? HistoryFor(CancellationToken token, IReadOnlyList<ScreenFrame> frames)
     {
-        if (CurrentHistory is { } current && current.Run == token) return current;
-        var next = new History(token);
+        if (frames is not Captured scan || !scan.Pinned.Current())
+        {
+            ForgetHistory();
+            return null;
+        }
+        if (CurrentHistory is { } current && current.Run == token &&
+            current.Pinned.Displays.SequenceEqual(scan.Pinned.Displays)) return current;
+        var next = new History(token, scan.Pinned);
         Interlocked.Exchange(ref _history, next)?.Stop.Unregister();
         next.Stop = token.Register(() => Interlocked.CompareExchange(ref _history, null, next));
         return next;
@@ -65,7 +84,7 @@ internal sealed class MacScreenFrames : IScreenFrameSource
         internal bool CanDeliver()
         {
             if (!ReferenceEquals(owner.CurrentHistory, history) || history.Run.IsCancellationRequested) return false;
-            try { if (owner._granted()) return true; }
+            try { if (owner._granted() && history.Pinned.Current()) return true; }
             catch { }
             if (ReferenceEquals(Interlocked.CompareExchange(ref owner._history, null, history), history))
                 history.Stop.Unregister();
@@ -116,17 +135,22 @@ internal sealed class MacScreenFrames : IScreenFrameSource
                 return ScreenFrameResult.Unavailable;
             }
             using var cancel = token.Register(source.Dispose);
+            // Pin physical display identity for the whole scan, through recognition
+            // and queued delivery. A replacement can have identical pixel bounds.
+            var layout = new Layout(source.DisplayLayout);
             foreach (var display in displays)
             {
                 token.ThrowIfCancellationRequested();
                 var b = display.Bounds;
                 if (b.Width <= 0 || b.Height <= 0) return ScreenFrameResult.Unavailable;
+                var id = MacDesktopFrameSource.Match(layout.Displays, b, display.Scaling, display.IsPrimary);
+                if (id == 0) return ScreenFrameResult.Unavailable;
                 source.SetTargets([(b, display.Scaling, display.IsPrimary)]);
                 int downscale = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((double)b.Width * b.Height / 16_777_216)));
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    using var frame = source.Capture(b, downscale);
+                    using var frame = source.Capture(b, downscale, id);
                     token.ThrowIfCancellationRequested();
                     if (frame != null)
                     {
@@ -142,12 +166,12 @@ internal sealed class MacScreenFrames : IScreenFrameSource
                 }
                 // Refuse the entire scan on an access, app scope or monitor change.
                 if (!displays.SequenceEqual(await _eligible(token).WaitAsync(token).ConfigureAwait(false)) ||
-                    !source.Allowed)
+                    !source.Allowed || !layout.Current())
                     return ScreenFrameResult.Unavailable;
             }
             token.ThrowIfCancellationRequested();
             published = true;
-            return new ScreenFrameResult(ScreenFrameStatus.Available, frames);
+            return new ScreenFrameResult(ScreenFrameStatus.Available, new Captured(frames, layout));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch { return ScreenFrameResult.Unavailable; }

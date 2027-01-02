@@ -27,8 +27,9 @@ public sealed class MacScreenOcrTests
         public Action? OnPoll;
         public readonly List<(uint Id, int Width, int Height, int Excluding)> Starts = [];
 
+        public uint LeftId = 1;
         public IEnumerable<MacDisplay> Displays() =>
-            [new(1, -5, 0, 5, 3, false), new(2, 0, 0, 9, 7, true)];
+            [new(LeftId, -5, 0, 5, 3, false), new(2, 0, 0, 9, 7, true)];
 
         public IMacDisplayStream Start(uint display, int width, int height, int excludingProcess)
         {
@@ -181,6 +182,36 @@ public sealed class MacScreenOcrTests
         Assert.Null(source.CurrentHistory);
         Assert.All(Assert.Single(engine.Frames).Pixels.ToArray(), b => Assert.Equal(0, b));
         Assert.Equal(1, capture.Opens);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SameGeometrySwapDropsTheEntireBatch(int phase)
+    {
+        var capture = new Capture();
+        var source = capture.Source(() =>
+        {
+            if (phase == 0 && capture.Copies == 1) capture.LeftId = 3;
+            return [Left, Main];
+        });
+        using var engine = new Engine(capture);
+        if (phase == 1) engine.DuringRead = () => capture.LeftId = 3;
+        var words = await ScreenOcrService.Scan(source, engine)(TestContext.Current.CancellationToken);
+        if (phase != 2) Assert.Empty(words);
+        else
+        {
+            var batch = Assert.IsType<MacScreenFrames.Recognition>(words);
+            Assert.True(batch.CanDeliver());
+            capture.LeftId = 3;
+            Assert.False(batch.CanDeliver());
+            capture.LeftId = 1;
+            Assert.False(batch.CanDeliver());
+        }
+        Assert.Null(source.CurrentHistory);
+        Assert.Equal(phase == 0 ? 1 : 2, capture.Closed);
+        Assert.All(engine.Frames, frame => Assert.All(frame.Pixels.ToArray(), b => Assert.Equal(0, b)));
     }
 
     [Fact]

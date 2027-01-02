@@ -93,7 +93,8 @@ internal sealed class ScreenOcrService : IDisposable
             {
                 lock (sharedWords)
                 {
-                    var history = mac?.HistoryFor(token);
+                    var history = mac?.HistoryFor(token, result.Frames);
+                    if (mac != null && history == null) return [];
                     var changes = history?.Changes ?? sharedChanges;
                     var cache = history?.Words ?? sharedWords;
                     var now = engine.Recognizers;

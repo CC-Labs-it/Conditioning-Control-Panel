@@ -99,7 +99,11 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         return match;
     }
 
-    public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale)
+    internal IEnumerable<MacDisplay> DisplayLayout() => _capture.Displays();
+
+    public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) => Capture(monitor, downscale, 0);
+
+    internal BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale, uint expected)
     {
         var (w, h) = DesktopFrameRules.SmallSize(monitor.Width, monitor.Height, downscale);
         if (monitor.Width <= 0 || monitor.Height <= 0 || (long)w * h > 16_777_216) return null;
@@ -120,7 +124,8 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
                 // An existing stream can still hold its last frame after a grant is withdrawn.
                 if (!Allowed) throw new InvalidOperationException();
                 var display = Match(_capture.Displays(), monitor, target.Scale, target.Primary);
-                if (display == 0 || (target.Display != 0 && target.Display != display))
+                if (display == 0 || (expected != 0 && display != expected) ||
+                    (target.Display != 0 && target.Display != display))
                     throw new InvalidOperationException();
                 if (target.Stream == null || target.Width != w || target.Height != h)
                 {
