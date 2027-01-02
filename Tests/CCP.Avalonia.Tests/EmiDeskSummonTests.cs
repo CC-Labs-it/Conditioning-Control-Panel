@@ -312,7 +312,7 @@ public sealed class EmiDeskSummonTests
             var pending = new System.Collections.Generic.PriorityQueue<Action, (int Due, int Order)>();
             void Advance(int until)
             {
-                while (pending.TryPeek(out _, out var key) && key.Due <= until)
+                while (pending.TryPeek(out var next, out var key) && key.Due <= until)
                 {
                     now = key.Due;
                     pending.Dequeue()();

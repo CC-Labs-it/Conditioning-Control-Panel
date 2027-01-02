@@ -167,7 +167,7 @@ public class FavoritesRailParityTests
             drawer.OnNavigated("play");
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            var clock = OperatingSystem.IsMacOS() ? new TestAnimationClock() : null;
+            var clock = System.OperatingSystem.IsMacOS() ? new TestAnimationClock() : null;
             clock?.Attach(drawer.Body);
             drawer.SetOpen(true, true);
             if (clock != null)
