@@ -37,8 +37,8 @@ missing activity or unbalanced cleanup fails the trial.
 A sampled result (exit 0) reports timing only. Each tick checks this process's
 activation and window visibility. It cannot establish continuous inactivity
 between ticks, an actual App Nap transition, a displayed frame or a causal
-effect. This experiment excludes the separate DispatcherTimer and direct
-animation-frame paths. The product never acquires the trial activity.
+effect. The original single-clock experiment excluded the separate
+DispatcherTimer and direct animation-frame paths. This comparison includes both. The product never acquires the trial activity.
 
 ## Companion measurements
 
