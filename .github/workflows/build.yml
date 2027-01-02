@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-profile-audio:
+  macos-install:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,69 +684,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2c41e7cf9304fa9c9e291b6118a0f3faed23c49b
+          ref: 98a5bf5cafbb84729a757b7044fbacfc75f42b9c
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "2c41e7cf9304fa9c9e291b6118a0f3faed23c49b" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "98a5bf5cafbb84729a757b7044fbacfc75f42b9c" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check declarations against the host SDK without opening an input
-        run: |
-          xcrun clang -x c -fsyntax-only - <<'C'
-          #include <AudioToolbox/AudioToolbox.h>
-          #include <CoreAudio/CoreAudio.h>
-          #include <stddef.h>
-          _Static_assert(kAudioObjectPropertyScopeGlobal == 0x676c6f62, "global");
-          _Static_assert(kAudioDevicePropertyScopeInput == 0x696e7074, "input");
-          _Static_assert(kAudioDevicePropertyScopeOutput == 0x6f757470, "output");
-          _Static_assert(kAudioHardwarePropertyDevices == 0x64657623, "devices");
-          _Static_assert(kAudioDevicePropertyStreams == 0x73746d23, "streams");
-          _Static_assert(kAudioObjectPropertyName == 0x6c6e616d, "name");
-          _Static_assert(kAudioDevicePropertyDeviceUID == 0x75696420, "uid");
-          _Static_assert(kAudioQueueProperty_CurrentDevice == 0x61716364, "queue device");
-          _Static_assert(kAudioFormatLinearPCM == 0x6c70636d, "format");
-          _Static_assert((kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked) == 12, "flags");
-          _Static_assert(sizeof(AudioStreamBasicDescription) == 40, "stream");
-          _Static_assert(offsetof(AudioQueueBuffer, mAudioData) == 8, "data");
-          _Static_assert(offsetof(AudioQueueBuffer, mAudioDataByteSize) == 16, "length");
-          C
-      - name: Verify storage locations and scrubbed diagnostics
+      - name: Exercise redaction, app data isolation and local diagnostics
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~MacLogPathsTests|FullyQualifiedName~CorePathsTests|FullyQualifiedName~LogRedactorTests|FullyQualifiedName~AudioDiagnosticTraceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWindowsTests|FullyQualifiedName~MacKeychainTests|FullyQualifiedName~SecretStoreTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~X11ForegroundProbeTests|FullyQualifiedName~AwarenessForegroundPrivacyTests|FullyQualifiedName~StallFactsTests|FullyQualifiedName~RenderFailureReportTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Verify Core Audio source contract and existing audio paths
+      - name: Validate ad hoc packaging and mounting in isolation
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacMicSourceTests|FullyQualifiedName~PulseMicSourceTests|FullyQualifiedName~WinMmMicSourceTests|FullyQualifiedName~OnnxRuntimeSplitTests|FullyQualifiedName~AudioOutputBreakerTests|FullyQualifiedName~MacVlcNativeTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Verify the offline app window on the current Mac build
+          python3 -B packaging/macos/test_probe_bundle.py
+          python3 -I -B packaging/macos/test_package_disk.py
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
+      - name: Check the package report without retaining the app or disk
+        if: always()
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/blank-profile"
-          mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/blank-evidence"
-          dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/blank-evidence"
-          cd "$RUNNER_TEMP/blank-evidence"
-          test -s main-window.png && test ! -L main-window.png
-          sips -Z 1050 -s format jpeg -s formatOptions 86 main-window.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
-          import base64, sys
+          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
+          import json, os, re, sys
           from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "main-window.png", start, preview[start:start+2048])
+          path = Path(sys.argv[1])
+          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+              sys.exit("No package report")
+          data = json.loads(path.read_text())
+          result = {}
+          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
+                      "app_sha256", "dmg_sha256", "nested_signed", "sha"):
+              value = str(data.get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result[key] = value
+          for key in ("exit", "pid", "startup", "quit", "diagnosis"):
+              value = str(data.get("launch", {}).get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result["launch_" + key] = value
+          print(result)
+          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
+          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
+              sys.exit("Expected sandboxed ad hoc packaging")
           PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: macos-clean-start
-          path: |
-            ${{ runner.temp }}/blank-evidence/main-window.png
-            ${{ runner.temp }}/blank-evidence/smoke-window.json
+          name: macos-disk-report
+          path: ${{ runner.temp }}/disk-result.json
           if-no-files-found: error
           retention-days: 7
