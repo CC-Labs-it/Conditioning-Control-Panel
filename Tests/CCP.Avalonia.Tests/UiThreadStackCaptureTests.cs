@@ -20,6 +20,13 @@ public class UiThreadStackCaptureTests
     {
         if (OperatingSystem.IsWindows()) Assert.Skip("Linux line; Windows captures the stack");
         var text = UiThreadStacks.CaptureWithBudget(1, 90_000);
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.StartsWith(MacThreadFacts.Unavailable, text);
+            Assert.Contains(" threads in all", text);
+            Assert.DoesNotContain("Linux", text);
+            return;
+        }
         Assert.StartsWith(UiThreadStacks.LinuxUnavailable, text);
         Assert.Contains(" threads in all", text);   // the kernel's account of the threads stands in for the stack
     }
