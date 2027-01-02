@@ -202,24 +202,53 @@ internal sealed class ProbeApp : Application
             WebViewZoom.Set(handle, 1, CancellationToken.None);
 
             Step("game-frame");
-            await Eval("""
-                window.s5Frame = document.createElement('iframe');
-                s5Frame.hidden = true;
-                s5Frame.srcdoc = '<body>s5-child</body>';
-                document.body.appendChild(s5Frame); 'ready'
-                """);
+            // Navigate an actual child to the same loopback fixture. The navigation
+            // gate admits only /home. No page or injected script creates more frames.
             Results["gameExcludedChild"] = false;
-            for (int i = 0; i < 20; i++)
+            Results["gameChildCreated"] = Results["gameChildReady"] = false;
+            Results["gameChildReporter"] = Results["gameChildScriptAbsent"] = false;
+            var created = await Eval("""
+                (function() {
+                    if (window !== window.top || document.querySelector('iframe')) return 'blocked';
+                    const frame = window.s5Frame = document.createElement('iframe');
+                    frame.hidden = true;
+                    frame.src = location.href;
+                    document.body.appendChild(frame);
+                    return frame.isConnected && frame.contentWindow && frame.contentWindow !== window
+                        ? 'created' : 'missing';
+                })()
+                """) == "created";
+            Results["gameChildCreated"] = created;
+            for (int i = 0; created && i < 20; i++)
             {
-                var ready = await Eval("String(s5Frame.contentDocument?.body?.textContent === 's5-child')");
-                if (ready == "true")
+                var ready = await Eval("""
+                    (function(frame) {
+                        const doc = frame.contentDocument, child = frame.contentWindow;
+                        return doc && child && child !== window && child.parent === window &&
+                            doc.URL === location.href && doc.title === 'S5 Home' &&
+                            doc.readyState !== 'loading' && doc.querySelector('video') ? 'ready' : 'pending';
+                    })(window.s5Frame)
+                    """) == "ready";
+                if (ready)
                 {
-                    Results["gameExcludedChild"] = await Eval("String(!('__s5GameStart' in s5Frame.contentWindow))") == "true";
+                    Results["gameChildReady"] = true;
+                    // Require positive evidence that an all-frame WKUserScript ran here.
+                    var reporter = await Eval("String(window.s5Frame.contentWindow.__ccpMediaBound === true)") == "true";
+                    var absent = await Eval("""
+                        (function(child) {
+                            return String(!('__s5GameStart' in child) && !('__s5EarlyBridge' in child));
+                        })(window.s5Frame.contentWindow)
+                        """) == "true";
+                    Results["gameChildReporter"] = reporter;
+                    Results["gameChildScriptAbsent"] = absent;
+                    Results["gameExcludedChild"] = reporter && absent && Results["gameMainFrame"] is true;
                     break;
                 }
                 await Task.Delay(50);
             }
-            await Eval("s5Frame.remove(); 'removed'");
+            Console.WriteLine($"S5 child created={created} ready={Results["gameChildReady"]} " +
+                $"reporter={Results["gameChildReporter"]} gameScriptAbsent={Results["gameChildScriptAbsent"]}");
+            await Eval("window.s5Frame?.remove(); 'removed'");
 
             Step("bridge");
             Results["topFrameAck"] = false;
