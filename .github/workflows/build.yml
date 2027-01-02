@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-row-diagnosis:
+  macos-budget-settings:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,32 +684,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3a42e31d70d89b876ae74e388d14345effe32e77
+          ref: 5054dcb1f106bbac9d6f8a2887b6ce7b2b77a168
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "3a42e31d70d89b876ae74e388d14345effe32e77" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "5054dcb1f106bbac9d6f8a2887b6ce7b2b77a168" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Record the bitmap-only mismatch in independent profile 0
+      - name: Check the existing performance setting and the first frame decision
         if: ${{ !cancelled() }}
         run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/row-0.txt"
+          export CCP_TRAFFIC="$RUNNER_TEMP/traffic"
+          mkdir "$CCP_TRAFFIC"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacRowSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPerfViewSurvey|FullyQualifiedName~MacLighterEffectsTests|FullyQualifiedName~SoftwareRenderTierTests|FullyQualifiedName~PerformanceSettingsWiringTests|FullyQualifiedName~PerformanceSettingsMotionTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record the bitmap-only mismatch in independent profile 1
+      - name: Record the Mac performance row and private offline review images
         if: ${{ !cancelled() }}
         run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/row-1.txt"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacRowSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Require repeatable evidence and original references
-        if: ${{ !cancelled() }}
-        run: |
-          git diff --exit-code HEAD -- 'Tests/CCP.Avalonia.Snapshot.Tests/Snapshots/*.verified.*' 'Tests/CCP.Avalonia.Snapshot.Tests/VerifiedRowSnapshotTests.cs'
-          for i in 0 1; do grep '^MACROW ' "$RUNNER_TEMP/row-$i.txt"; done
-          cmp "$RUNNER_TEMP/row-0.txt" "$RUNNER_TEMP/row-1.txt"
+          cd "$RUNNER_TEMP/traffic"
+          python3 - <<'PY'
+          import base64, re, subprocess
+          from pathlib import Path
+          for locale in ("performance",):
+              for bill in ("hover",):
+                  base=locale
+                  report="x".join(str(int.from_bytes(Path(base+".png").read_bytes()[i:i+4],"big")) for i in [16,20])
+                  assert re.fullmatch(r"[ .0-9/x]+",report)
+                  print("TICKET",base,report)
+                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
+                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
+                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
+                  assert len(data)<400000
+                  for i in range(0,len(data),2048):
+                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-performance-setting
+          path: ${{ runner.temp }}/traffic/*.png
+          retention-days: 7
+          if-no-files-found: error
