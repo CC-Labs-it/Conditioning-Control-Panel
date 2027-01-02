@@ -47,7 +47,12 @@ internal static class RenderFailureReport
             sb.AppendLine("Render diagnostics:");
             Safe(sb, () => "- GPU: " + Adapters());
             Safe(sb, Session);
-            Safe(sb, () => "- Private memory: " + (System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB");
+            if (OperatingSystem.IsMacOS())
+            {
+                Safe(sb, () => "- Runtime: " + MacPerf.RuntimeLine());
+                Safe(sb, () => "- Memory: " + MacPerf.MemoryLine());
+            }
+            else Safe(sb, () => "- Private memory: " + (System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB");
             Safe(sb, Monitors);
             Safe(sb, Windows);
             Safe(sb, UiStack);
