@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-catalogue-profile:
+  macos-comparison-layout:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,78 +684,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 20c696b43aab509436f3b11a33eafcf4fb7f099c
+          ref: 9605a68d73dea0f5fd5818f87bcb4484ffef228e
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "20c696b43aab509436f3b11a33eafcf4fb7f099c" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "9605a68d73dea0f5fd5818f87bcb4484ffef228e" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Observe startup profile ownership on the original code
-        run: |
-          set -euo pipefail
-          name=CCP.Avalonia.CatalogueStartup.Tests
-          project="Tests/$name/$name.csproj"
-          dotnet build "$project" -c Release -clp:ErrorsOnly
-          exe="Tests/$name/bin/Release/net10.0/$name"
-          root=$(mktemp -d /tmp/ccpcat.XXXXXX)
-          export TMPDIR="$root/"
-          shopt -s nullglob
-          report_count() {
-            local hits=( "${TMPDIR}"ccp-catalogue-startup-* )
-            echo "$1 owned=${#hits[@]}"
-            if [[ -n ${expected:-} ]]; then [[ ${#hits[@]} -eq $expected ]]; fi
-          }
-          report_count clean
-          dotnet test "$project" -c Release --no-build --list-tests > "$root/list.txt"
-          grep -q RealDesktopFailureKeepsHardcodedFallbackInsteadOfPartialCandidate "$root/list.txt"
-          report_count discovery
-          dotnet test "$project" -c Release --no-build
-          report_count execution
-          printf '%s\n' '-assemblyInfo' > "$root/args"
-          for n in 1 2; do
-            "$exe" @@ "$root/args" </dev/null | python3 -c 'import json,sys; assert json.load(sys.stdin)["test-framework"].startswith("xUnit.net v3")'
-            report_count "assemblyInfo-$n"
-          done
-      - uses: actions/checkout@v4
+      - name: Measure offline ticket layouts with the real Mac fonts
         if: ${{ !cancelled() }}
-        with:
-          ref: 4e10f3291fa310a6e91d78202228247d329daedf
-          lfs: false
-          persist-credentials: false
-          path: candidate
-      - name: Require clean exits and run the original preset assertion on the candidate
-        if: ${{ !cancelled() }}
-        working-directory: candidate
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "4e10f3291fa310a6e91d78202228247d329daedf"
-          expected=0
-          name=CCP.Avalonia.CatalogueStartup.Tests
-          project="Tests/$name/$name.csproj"
-          dotnet build "$project" -c Release -clp:ErrorsOnly
-          exe="Tests/$name/bin/Release/net10.0/$name"
-          root=$(mktemp -d /tmp/ccpcat.XXXXXX)
-          export TMPDIR="$root/"
-          shopt -s nullglob
-          report_count() {
-            local hits=( "${TMPDIR}"ccp-catalogue-startup-* )
-            echo "$1 owned=${#hits[@]}"
-            if [[ -n ${expected:-} ]]; then [[ ${#hits[@]} -eq $expected ]]; fi
-          }
-          report_count clean
-          dotnet test "$project" -c Release --no-build --list-tests > "$root/list.txt"
-          grep -q RealDesktopFailureKeepsHardcodedFallbackInsteadOfPartialCandidate "$root/list.txt"
-          report_count discovery
-          dotnet test "$project" -c Release --no-build
-          report_count execution
-          printf '%s\n' '-assemblyInfo' > "$root/args"
-          for n in 1 2; do
-            "$exe" @@ "$root/args" </dev/null | python3 -c 'import json,sys; assert json.load(sys.stdin)["test-framework"].startswith("xUnit.net v3")'
-            report_count "assemblyInfo-$n"
-          done
-          export CCP_USERDATA_DIR="$root/ui"
+          export CCP_TICKETS="$RUNNER_TEMP/tickets"
+          mkdir "$CCP_TICKETS"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~CatalogueTabViewTests.A_preset_is_added_like_a_dropped_one_shown_and_forgotten_once_deleted' --logger 'trx;LogFileName=case.trx' --results-directory "$root/results"
-          grep -Eq '<Counters total="1" executed="1" passed="1"' "$root/results/case.trx"
-          report_count after-ui
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacTicketSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Record comparison sizes and private offline review images
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/tickets"
+          python3 - <<'PY'
+          import base64, re, subprocess
+          from pathlib import Path
+          for locale in ("en","ja","zh-CN"):
+              for bill in ("month","year"):
+                  base=locale+"-"+bill
+                  report=Path(base+".txt").read_text()
+                  assert re.fullmatch(r"[ .0-9/x]+",report)
+                  print("TICKET",base,report)
+                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
+                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
+                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
+                  assert len(data)<400000
+                  for i in range(0,len(data),2048):
+                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-comparison-layout
+          path: ${{ runner.temp }}/tickets/*.png
+          retention-days: 7
+          if-no-files-found: error
