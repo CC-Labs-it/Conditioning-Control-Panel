@@ -141,6 +141,15 @@ class ControllerTests(unittest.TestCase):
             (app / "Contents/_CodeSignature/CodeResources").touch()
             restored = probe.archive(self.work, app, expected)
             self.assertTrue((restored / probe.LINK / "Languages/en.json").is_file())
+            for name in ("CCP.Avalonia.dll", "Avalonia.dll", "CCP.Avalonia.deps.json", "CCP.Avalonia.runtimeconfig.json"):
+                link = restored / probe.EXE.parent / name
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.resolve(strict=True), restored.resolve() / probe.RESOURCES / name)
+            self.assertFalse((restored / probe.EXE.parent / "libAvaloniaNative.dylib").is_symlink())
+            link.unlink()
+            link.symlink_to(self.work / "CCP.Avalonia.runtimeconfig.json")
+            with self.assertRaisesRegex(probe.ProbeError, "runtime-link"):
+                probe.check_links(restored, expected)
         with zipfile.ZipFile(self.work / "bundle.zip") as z:
             self.assertEqual(z.read("LICENSE"), Path("LICENSE").read_bytes())
             for path, source in {**sources, Path("LICENSE"): Path("LICENSE")}.items():
@@ -153,8 +162,9 @@ class ControllerTests(unittest.TestCase):
             with zipfile.ZipFile(args[-2]) as z:
                 for item in z.infolist():
                     if item.external_attr >> 16 == 0o120777:
-                        self.assertEqual(z.read(item), probe.TARGET.encode())
-                        (Path(args[-1]) / item.filename).symlink_to(probe.TARGET)
+                        link = Path(args[-1]) / item.filename
+                        self.assertEqual(z.read(item), ("../Resources/" + link.name).encode())
+                        link.symlink_to(z.read(item).decode())
                     else:
                         z.extract(item, args[-1])
         return subprocess.CompletedProcess(args, 0, stdout=b"arm64")
