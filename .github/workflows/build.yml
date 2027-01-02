@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-finder-links:
+  macos-desktop-finder-ocr:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,19 +684,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c31c7c837783b16af1beccbc3e5285b42192daa4
+          ref: c3c55501160ef645eff366f105466bf16a72132c
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "c31c7c837783b16af1beccbc3e5285b42192daa4" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "c3c55501160ef645eff366f105466bf16a72132c" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise local path and URL filtering plus existing surface handoffs
+      - name: Check desktop exit, Mac menu ownership, activation filtering and revoked grants
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~HandoffQueueTests|FullyQualifiedName~LauncherDropTests|FullyQualifiedName~LauncherHandoffTests|FullyQualifiedName~SingleInstanceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~HandoffQueueTests|FullyQualifiedName~LauncherDropTests|FullyQualifiedName~LauncherHandoffTests|FullyQualifiedName~SingleInstanceTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MainShellChromeC5Tests|FullyQualifiedName~WindowChromeLifecycleTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~ScreenOcrServiceTests|FullyQualifiedName~LinuxScreenOcrTests|FullyQualifiedName~ScreenFrameSourceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
       - name: Require only the two temporary preview associations
         if: ${{ !cancelled() }}
