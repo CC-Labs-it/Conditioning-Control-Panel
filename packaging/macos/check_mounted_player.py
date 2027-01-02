@@ -1,9 +1,7 @@
 """Run the product's player check on this job's own read-only, ad hoc disk."""
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import subprocess
 import sys
@@ -11,21 +9,20 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package_disk as disk
+from check_mounted_components import digest, physical, trusted
 from probe_bundle import OFFLINE, EXE, FLAGS, ProbeError, environment, require, run
 
 
 def check(root):
     folder = root / "ccp-disk"
     image = folder / disk.DMG
-    receipt = json.loads((root / "disk-result.json").read_text())
+    receipt = json.loads(physical(root / "disk-result.json", root).read_text())
+    target = root / "mini-player.png"
+    require(not os.path.lexists(target), "existing-output")
     require(receipt.get("result") == "pass" and receipt.get("signing") == "ad-hoc" and
             receipt.get("notarization") == "skipped" and receipt.get("launch_exit") == "0", "package")
     require(image.is_file() and not image.is_symlink() and image.resolve() == image, "local-image")
-    digest = hashlib.sha256()
-    with image.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    require(digest.hexdigest() == receipt["dmg_sha256"], "disk-digest")
+    require(digest(image) == receipt["dmg_sha256"], "disk-digest")
     sha = run("git", "rev-parse", "HEAD").stdout.decode().strip()
     require(re.fullmatch(r"[a-f0-9]{40}", sha) and sha == receipt["commit"], "revision")
     with tempfile.TemporaryDirectory(dir=root) as temp:
@@ -59,21 +56,18 @@ def check(root):
                 for line in output.decode(errors="ignore").splitlines():
                     if re.fullmatch(r"  \[(?:ok|FAIL)\] close ends LibVLC's threads \(threads [0-9]+ before, [0-9]+ open, [0-9]+ after\)", line):
                         print("PLAYER", line)
-                if shot.is_file() and not shot.is_symlink() and shot.stat().st_size < 2000000:
-                    content = shot.read_bytes()
-                    require(content.startswith(b"\x89PNG\r\n\x1a\n"), "capture")
-                    with (root / "mini-player.png").open("xb") as target:
-                        target.write(content)
                 require(proc.returncode == 0 and results == ["ok"] * 7 and b"PASS" in output.splitlines(), "playback")
-                require((root / "mini-player.png").is_file(), "missing-capture")
+                require(physical(shot, work).stat().st_size < 2000000, "capture-size")
+                content = shot.read_bytes()
+                require(content.startswith(b"\x89PNG\r\n\x1a\n") and content[12:16] == b"IHDR"
+                        and content.endswith(b"IEND\xaeB\x60\x82"), "capture")
+                with target.open("xb") as output_file:
+                    output_file.write(content)
 
 
 if __name__ == "__main__":
     try:
-        require(os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and os.getenv("GITHUB_ACTIONS") == "true"
-                and os.getenv("GITHUB_REPOSITORY") == "CC-Labs-it/Conditioning-Control-Panel"
-                and sys.platform == "darwin" and platform.machine() == "arm64", "host")
-        check(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True))
+        check(trusted())
     except ProbeError as error:
         sys.exit("PLAYER failed " + str(error))
     except Exception as error:
