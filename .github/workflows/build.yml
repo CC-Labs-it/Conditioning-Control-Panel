@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-panel-icons:
+  macos-letter-coverage:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,46 +684,63 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f23f66acd5d1c7756e1c887da44c6841d0920d4d
+          ref: 1ab32f44e01e3a205c680e716a1bb2f304afd409
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "f23f66acd5d1c7756e1c887da44c6841d0920d4d" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "1ab32f44e01e3a205c680e716a1bb2f304afd409" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check the Mac button marks and unchanged icon budgets
+      - name: Measure isolated text and path coverage from the same font bytes
         if: ${{ !cancelled() }}
         run: |
-          export CCP_TRAFFIC="$RUNNER_TEMP/traffic"
-          mkdir "$CCP_TRAFFIC"
+          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPanelSurvey|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~IconGlyphRenderTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLetterSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record button samples and private offline review images
+      - name: Record layout and glyph metrics without labels or screen content
         if: ${{ !cancelled() }}
         run: |
-          cd "$RUNNER_TEMP/traffic"
-          python3 - <<'PY'
-          import base64, re, subprocess
-          from pathlib import Path
-          for locale in ("traffic",):
-              for bill in ("hover",):
-                  base=locale
-                  report="448x624"
-                  assert re.fullmatch(r"[ .0-9/x]+",report)
-                  print("TICKET",base,report)
-                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
-                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
-                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
-                  assert len(data)<400000
-                  for i in range(0,len(data),2048):
-                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
+          test -f "$RUNNER_TEMP/fixture-layout.txt"
+          grep '^LETTER ' "$RUNNER_TEMP/fixture-layout.txt"
+
+  linux-letter-coverage:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: macos-traffic-lights
-          path: ${{ runner.temp }}/traffic/*.png
-          retention-days: 7
-          if-no-files-found: error
+          ref: 1ab32f44e01e3a205c680e716a1bb2f304afd409
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "1ab32f44e01e3a205c680e716a1bb2f304afd409" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Measure isolated text and path coverage from the same font bytes
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLetterSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Record layout and glyph metrics without labels or screen content
+        if: ${{ !cancelled() }}
+        run: |
+          test -f "$RUNNER_TEMP/fixture-layout.txt"
+          grep '^LETTER ' "$RUNNER_TEMP/fixture-layout.txt"
