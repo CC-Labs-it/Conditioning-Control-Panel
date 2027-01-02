@@ -14,6 +14,21 @@ TOOLS = ("CCP.MacSmoke/", "docs/macos-port/", "tools/macos/", "packaging/macos/"
 # Every selected feature is tested on all three platforms. These are exact path sets.
 # Keep the fixture names explicit so a missing or renamed class cannot disappear silently.
 FEATURES = {
+    "display": ({
+        "CCP.Avalonia/Platform/MacStartupDisplay.cs",
+        "CCP.Avalonia/Platform/StartupPlacement.cs",
+        "Tests/CCP.Avalonia.Tests/MacStartupDisplayTests.cs",
+    }, {
+        UI: "MacStartupDisplayTests StartupPlacementTests ShellWorkAreaFitTests".split(),
+    }),
+    "performance": ({
+        "CCP.Avalonia/Platform/SoftwareRender.cs",
+        "CCP.Avalonia/Views/Controls/AppSettings/PerformanceSettingsSection.axaml",
+        "CCP.Avalonia/Views/Controls/AppSettings/PerformanceSettingsSection.axaml.cs",
+        "Tests/CCP.Avalonia.Tests/MacLighterEffectsTests.cs",
+    }, {
+        UI: "MacLighterEffectsTests SoftwareRenderTierTests PerformanceSettingsWiringTests PerformanceSettingsMotionTests".split(),
+    }),
     "devices": ({
         "Tests/CCP.Core.Tests/MacDeviceProviderTests.cs",
     }, {
@@ -247,7 +262,7 @@ FEATURES = {
         "Tests/CCP.Avalonia.Tests/MacPanelChromeTests.cs",
         "CCP.Avalonia/Views/Windows/MainShellWindow.Tray.cs",
     }, {
-        UI: "MacPanelChromeTests MainShellChromeC5Tests MainShellTitleBarLocTests WindowChromeLifecycleTests ShellTrayTests".split(),
+        UI: "MacPanelChromeTests IconGuardTests IconGlyphRenderTests MainShellChromeC5Tests MainShellTitleBarLocTests WindowChromeLifecycleTests ShellTrayTests".split(),
     }),
     "login": ({
         "CCP.Avalonia/Platform/SessionAutostart.cs",
