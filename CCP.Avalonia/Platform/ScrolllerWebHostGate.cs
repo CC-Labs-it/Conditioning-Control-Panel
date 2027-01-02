@@ -73,6 +73,9 @@ internal static class ScrolllerWebHostGate
                         core => AttachWebView2(core) & (!blockAds || AttachAdWebView2(core, shouldBlockAds!)),
                         retry => DispatcherTimer.RunOnce(retry, CoreRetry));
                     return;
+                case IAppleWKWebViewPlatformHandle apple when OperatingSystem.IsMacOS():
+                    MacWebFilter.Attach(apple, blockAds, ready);
+                    return;
                 case IGtkWebViewPlatformHandle g:
                     var deadline = LinuxDeadline(ready, blockAds, expire => DispatcherTimer.RunOnce(expire, LinuxGateWait));
                     AttachLinuxFilter(g.WebKitWebView, blockAds, ok => Dispatcher.UIThread.Post(() => deadline.Report(ok)), (view, ads, done) => ScrolllerWebKitFilter.Attach(view, ads, done));
@@ -111,6 +114,7 @@ internal static class ScrolllerWebHostGate
             {
                 IWindowsWebView2PlatformHandle w when OperatingSystem.IsWindows() => ReadWebView2Url(w.CoreWebView2),
                 IGtkWebViewPlatformHandle g when OperatingSystem.IsLinux() => ScrolllerWebKitFilter.CurrentDocumentUrl(g.WebKitWebView),
+                IAppleWKWebViewPlatformHandle apple when OperatingSystem.IsMacOS() => MacWebFilter.CurrentDocumentUrl(apple),
                 _ => null
             };
         }

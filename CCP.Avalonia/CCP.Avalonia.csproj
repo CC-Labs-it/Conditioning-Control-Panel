@@ -673,4 +673,19 @@
              RemoveProperties="PublishProfile;TargetFramework"
              Properties="Configuration=$(Configuration);RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true;PublishReadyToRun=false;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))\" />
   </Target>
+  <!-- Compile native WKContentRuleList support only for Apple silicon. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) And ('$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == '')">
+    <MacWebFilterFile>$(BaseIntermediateOutputPath)mac-web-filter/$(Configuration)/$(TargetFramework)/$(RuntimeIdentifier)/libCCPWebFilter.dylib</MacWebFilterFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacWebFilterFile)' != ''">
+    <Content Include="$(MacWebFilterFile)" Link="libCCPWebFilter.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="BuildMacWebFilter" BeforeTargets="PrepareForBuild"
+          Condition="'$(MacWebFilterFile)' != '' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="Platform/MacWebFilter.m;$(MSBuildProjectFullPath)" Outputs="$(MacWebFilterFile)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacWebFilterFile)'))" />
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -dynamiclib -framework Foundation -framework WebKit -Wl,-install_name,@rpath/libCCPWebFilter.dylib &quot;Platform/MacWebFilter.m&quot; -o &quot;$(MacWebFilterFile)&quot;" />
+  </Target>
+
 </Project>
