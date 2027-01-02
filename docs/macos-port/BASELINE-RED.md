@@ -7,7 +7,19 @@ Two independent runs pin every checkout to `9fcb7eaee4dbb7b09c4932e7ce329c3fa708
 | [First run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857) | [Application suite failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827610), later tests running | [In progress](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827509) | Pending |
 | [Second run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315) | [Application suite failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020885), later tests running | [In progress](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021047) | Pending |
 
-The two-run classification is pending the complete job logs. An incomplete job is not a pass. No failure below is an exception to a required check.
+The original app suite failed on both Windows runners. Its final job logs and the remaining groups are still pending. No incomplete job counts as a pass and no classification bypasses a required check.
+
+### Confirmed intermittent cases
+
+Both runs completed the affected shards. The first run's corresponding shards passed. The second run named these failures.
+
+| Test | First run | Second run |
+| --- | --- | --- |
+| `ExploreGuideTests.TheStreetConnectsHomeStudioAndTheMap` | [Linux 2 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827606) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021042) |
+| `ExclusivesVaultClickTests.PointerClickPressesAndOpensAfterTheWpfDelay` | [Linux 2 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827606) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021042) |
+| `WebAssetServerTests.RaceAtlas_ExtractsVideoPosterWithOpenCvSharp` | [Windows 8 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827850) | [Expected OK, received GatewayTimeout](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020891) |
+
+The poster request's timeout is measured. Its cause is not confirmed. The expected response remains unchanged.
 
 ## Prior evidence, separate from the two pinned runs
 
