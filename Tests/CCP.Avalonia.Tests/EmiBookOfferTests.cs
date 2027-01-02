@@ -174,26 +174,35 @@ public class EmiBookOfferTests
         {
             EmiBookOffer.HasContent = () => true; EmiBookOffer.IsOpen = () => false; EmiBookOffer.Opens = () => 0;
             EmiBookOffer.DelayMs = 80; EmiBookOffer.Fire = (id, context) => { if (id == "bookOffer") { deliveredWhileOut = desk.IsOut && desk.Window?.IsVisible == true; events.Add((id, context)); } };
-            EmiBookOffer.Schedule("tourFinished");
             if (OperatingSystem.IsMacOS())
             {
-                // Both deadlines belong to the UI dispatcher. Keep it free to
-                // deliver an early offer and check that none preceded the rearm.
-                var rearmed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-                timer.Tick += (_, _) =>
+                // Inactive headless runs can deliver both timers in one late batch.
+                // Keep servicing the real dispatcher and require a second, independent
+                // timer to fire in the original window. A late rearm must fail.
+                bool ticked = false;
+                var witness = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                witness.Tick += (_, _) => { witness.Stop(); ticked = true; };
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                EmiBookOffer.Schedule("tourFinished");
+                witness.Start();
+                try
                 {
-                    timer.Stop();
-                    var early = events.Count;
+                    while ((!ticked || elapsed.ElapsedMilliseconds < 40) && elapsed.ElapsedMilliseconds < 80)
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        System.Threading.Thread.Sleep(1);
+                    }
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(ticked);
+                    Assert.Empty(events);
                     EmiBookOffer.Schedule("tourSkipped");
-                    rearmed.TrySetResult(early);
-                };
-                timer.Start();
-                try { Assert.Equal(0, await rearmed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)); }
-                finally { timer.Stop(); }
+                    Assert.InRange(elapsed.ElapsedMilliseconds, 40L, 79L);
+                }
+                finally { witness.Stop(); }
             }
             else
             {
+                EmiBookOffer.Schedule("tourFinished");
                 await Task.Delay(40);
                 EmiBookOffer.Schedule("tourSkipped");
             }
