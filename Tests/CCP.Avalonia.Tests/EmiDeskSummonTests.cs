@@ -343,9 +343,22 @@ public sealed class EmiDeskSummonTests
             Assert.Equal("o_o", win.Face);
             var body = (Control)typeof(EmiDeskWindow).GetField("_bodyRoot",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(win)!;
+            int presses = 0, releases = 0;
+            if (OperatingSystem.IsMacOS())
+            {
+                win.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(body.IsEffectivelyVisible && body.Bounds.Width > 0 && body.Bounds.Height > 0);
+                body.AddHandler(Control.PointerPressedEvent, (_, _) => presses++,
+                    RoutingStrategies.Bubble, handledEventsToo: true);
+                body.AddHandler(Control.PointerReleasedEvent, (_, _) => releases++,
+                    RoutingStrategies.Bubble, handledEventsToo: true);
+            }
             var point = body.TranslatePoint(new Point(body.Bounds.Width / 2, body.Bounds.Height / 2), win)!.Value;
             win.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
+            if (OperatingSystem.IsMacOS()) Assert.Equal((1, 1), (presses, releases));
             Assert.Equal("o_o", win.Face);
             Assert.True(win.ChainLive);
             Assert.Same(controlledShock, win.ChainPlayer.Current);
