@@ -76,7 +76,7 @@ public sealed class MacTicketSurvey
                     var dims = Number(card.Bounds.Width) + "x" + Number(card.Bounds.Height);
                     File.WriteAllText(Path.Combine(root, name + ".txt"), dims + " " + string.Join(" ", blocks));
                     var size = new PixelSize((int)Math.Ceiling(card.Bounds.Width), (int)Math.Ceiling(card.Bounds.Height));
-                    using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(size);
+                    using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size);
                     bmp.Render(card);
                     using var stream = new FileStream(Path.Combine(root, name + ".png"), FileMode.CreateNew);
                     bmp.Save(stream);
