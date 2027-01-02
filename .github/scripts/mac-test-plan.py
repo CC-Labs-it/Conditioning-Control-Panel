@@ -14,6 +14,29 @@ TOOLS = ("CCP.MacSmoke/", "docs/macos-port/", "tools/macos/", "packaging/macos/"
 # Every selected feature is tested on all three platforms. These are exact path sets.
 # Keep the fixture names explicit so a missing or renamed class cannot disappear silently.
 FEATURES = {
+    "output": ({
+        "CCP.Avalonia/Platform/LibVlcAudio.cs",
+        "CCP.Avalonia/Platform/MacOutputDevices.cs",
+        "CCP.Avalonia/Views/Controls/AppSettings/AudioSettingsBinder.cs",
+        "Tests/CCP.Avalonia.Tests/MacOutputDevicesTests.cs",
+    }, {
+        UI: "MacOutputDevicesTests AudioSettingsTests MacVlcNativeTests WindowsAudioSessionTests AudioOutputBreakerTests WinterSoundsTests RadioServiceTests BackRoomVoiceTests".split(),
+    }),
+    "awareness": ({
+        "CCP.Avalonia/App.Awareness.cs",
+        "CCP.Avalonia/Platform/MacAwarenessInputProbe.cs",
+        "Tests/CCP.Avalonia.Tests/MacAwarenessInputProbeTests.cs",
+    }, {
+        UI: "MacAwarenessInputProbeTests AwarenessInputProbeTests AwarenessObserverHeadTests AwarenessObserverHostTests WaylandAwarenessIdleStartupTests MacPermissionStatusTests MacDesktopActivityTests".split(),
+    }),
+    "dismiss": ({
+        "CCP.Avalonia/Platform/MacEmiDismiss.cs",
+        "CCP.Avalonia/Views/Windows/EmiDesk/EmiOptionsWindow.axaml.cs",
+        "CCP.Avalonia/Views/Windows/EmiDesk/EmiRingWindow.axaml.cs",
+        "Tests/CCP.Avalonia.Tests/MacEmiDismissTests.cs",
+    }, {
+        UI: "MacEmiDismissTests EmiOptionsDismissTests EmiRingDismissTests".split(),
+    }),
     "activity": ({
         "CCP.Avalonia/Platform/DesktopIdle.cs",
         "CCP.Avalonia/Platform/ScrolllerAwayHost.cs",
