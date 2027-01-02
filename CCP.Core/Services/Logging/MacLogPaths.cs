@@ -10,7 +10,7 @@ internal static class MacLogPaths
     private const string Boundary = @"(?<=^|[\s""'(\[=:,;])(?i:file://(?:localhost)?)?";
     private const string ExceptRoot = @"(?!root(?![^/\r\n""'\s,;)\]]))";
     private const string Segment = @"[^/\r\n""'\s,;)\]]+";
-    private const string AppleSegment = @"(?:[^/\s"",;:=]+(?:[,;]? +[^/\s"",;:=]+)*(?=/|[""]|$)|" + Segment + ")";
+    private const string AppleSegment = @"(?:[^/\s"",;:=]+(?:(?:[,;] *| +)[^/\s"",;:=]+)*(?=/|[""]|$)|" + Segment + ")";
 
     internal static readonly Regex Paths = new(Boundary + "(?:" +
         @"(?<prefix>/(?:private/)?var/folders/)[A-Za-z0-9_-]+/[A-Za-z0-9_-]+" +
