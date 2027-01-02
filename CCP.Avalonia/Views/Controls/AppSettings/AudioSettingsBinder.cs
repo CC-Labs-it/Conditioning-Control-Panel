@@ -127,9 +127,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
                 var devices = _devices ?? Array.Empty<LibVlcAudio.OutputDevice>();
                 if (!ReferenceEquals(_output.ItemsSource, devices)) _output.ItemsSource = devices;
-                // WPF: prefer the id, fall back to the name (ids change after a driver reinstall).
-                _output.SelectedItem =
-                    devices.FirstOrDefault(d => s.AudioOutputDeviceId.Length > 0 && d.Id == s.AudioOutputDeviceId)
+                // An AUHAL selection requires its exact live identifier and label.
+                // Keep the WPF fallback by name for other device lists.
+                var mac = OperatingSystem.IsMacOS() &&
+                    (MacOutputDevices.IsMacId(s.AudioOutputDeviceId) || devices.Any(d => MacOutputDevices.IsMacId(d.Id)));
+                _output.SelectedItem = mac
+                    ? MacOutputDevices.Selection(devices, s.AudioOutputDeviceId, s.AudioOutputDeviceName)
+                    : devices.FirstOrDefault(d => s.AudioOutputDeviceId.Length > 0 && d.Id == s.AudioOutputDeviceId)
                     ?? devices.FirstOrDefault(d => s.AudioOutputDeviceName.Length > 0
                                                    && string.Equals(d.Name, s.AudioOutputDeviceName, StringComparison.OrdinalIgnoreCase))
                     ?? devices.FirstOrDefault();
@@ -154,7 +158,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             s.AudioOutputDeviceId = dev.Id;
             s.AudioOutputDeviceName = dev.Name;
             CoreSettings.Save();
-            Log.Information("Audio output device set to '{Name}' (id={Id})", dev.Name, dev.Id.Length == 0 ? "(default)" : dev.Id);
+            if (!OperatingSystem.IsMacOS())
+                Log.Information("Audio output device set to '{Name}' (id={Id})", dev.Name, dev.Id.Length == 0 ? "(default)" : dev.Id);
             Changed?.Invoke();
         }
 
@@ -179,7 +184,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
             catch (Exception ex)
             {
-                Log.Debug(ex, "[Audio] output device enumeration failed");
+                if (!OperatingSystem.IsMacOS())
+                    Log.Debug(ex, "[Audio] output device enumeration failed");
                 return;
             }
             try
@@ -188,10 +194,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     if (gen != Volatile.Read(ref _refreshGeneration)) return;
                     _devices = list;
+                    if (OperatingSystem.IsMacOS()) AwaitLiveOutputs(gen, list);
                     Changed?.Invoke();
                 });
             }
             catch (OperationCanceledException) { }
+        }
+
+        private static void AwaitLiveOutputs(int gen, IReadOnlyList<LibVlcAudio.OutputDevice> list)
+        {
+            MacOutputDevices.Shared.OnNextList(null);
+            if (list.Count != 1 || list[0].Id.Length != 0) return;
+            MacOutputDevices.Shared.OnNextList(outputs => Dispatcher.UIThread.Post(() =>
+            {
+                if (gen != Volatile.Read(ref _refreshGeneration) || !ReferenceEquals(_devices, list)) return;
+                _devices = list.Concat(outputs).ToArray();
+                Changed?.Invoke();
+            }));
         }
 
         internal static async Task TestAudioAsync(Window? owner)
@@ -202,12 +221,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             {
                 // Off the UI thread, as WPF (#686): the probe walks folders and asks the sound server.
                 var result = await Task.Run(BuildDiagnostics);
-                Log.Information("[AudioDiag] Test requested:\n{Result}", result);
+                if (!OperatingSystem.IsMacOS())
+                    Log.Information("[AudioDiag] Test requested:\n{Result}", result);
                 await ShowDiagnostics(owner, result, Dialogs.MessageIcon.Information);
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "[AudioDiag] Test failed");
+                if (!OperatingSystem.IsMacOS())
+                    Log.Warning(ex, "[AudioDiag] Test failed");
                 await ShowDiagnostics(owner, $"Audio diagnostics failed: {ex.Message}", Dialogs.MessageIcon.Warning);
             }
             finally { _testingAudio = false; }

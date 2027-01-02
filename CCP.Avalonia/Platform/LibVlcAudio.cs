@@ -776,7 +776,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // Cubic like PlayOneShot; applied off libvlc's thread once the output exists.
                 set { _vol = (int)Math.Round(Math.Cbrt(Math.Clamp(value, 0, 1)) * 100); Apply(); }
             }
-            private void Apply() => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (_done == 0 && player.IsPlaying) { RouteVoice(player); player.Volume = _vol; } });
+            private void ApplyMacLevel(bool beforePlay) =>
+                MacOutputDevices.ApplyVoiceLevel(beforePlay, () => Volatile.Read(ref _vol),
+                    () => { if (beforePlay) RouteBeforePlay(player); else RouteVoice(player); },
+                    level => player.Volume = level);
+
+            private void Apply() => ThreadPool.QueueUserWorkItem(_ =>
+            {
+                lock (player) if (_done == 0 && player.IsPlaying)
+                {
+                    if (OperatingSystem.IsMacOS()) ApplyMacLevel(beforePlay: false);
+                    else { RouteVoice(player); player.Volume = _vol; }
+                }
+            });
             public bool Play()
             {
                 var started = 0;
@@ -809,7 +821,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 });
                 player.EndReached += (_, _) => Dispose();
                 player.EncounteredError += (_, _) => { Failed = true; Dispose(); };
-                RouteBeforePlay(player);
+                if (OperatingSystem.IsMacOS()) ApplyMacLevel(beforePlay: true);
+                else RouteBeforePlay(player);
                 if (player.Play()) return true;
                 Failed = true;
                 Dispose();
@@ -1402,6 +1415,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var list = new List<OutputDevice> { new("", Loc.Get("set2_mic_system_default")) };
             if (pactl is null && OperatingSystem.IsWindows())
                 return WindowsAudioDevices.Enumerate(list);
+            if (pactl is null && OperatingSystem.IsMacOS())
+            {
+                LibVLC? active;
+                lock (_engineGate) active = _shared; // Listing devices must never start a replacement engine.
+                return MacOutputDevices.Enumerate(list, active);
+            }
             if (pactl is null && !OperatingSystem.IsLinux()) return list;
             try
             {
@@ -1471,6 +1490,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// and lists its devices before Play, so there an early call spares a restart mid-sound (#1964).</summary>
         internal static void ApplyPreferredDevice(MediaPlayer player)
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                MacOutputDevices.Shared.Apply(player, beforePlay: false);
+                return;
+            }
             try
             {
                 var id = PreferredDevice(CoreSettings.Current.AudioOutputDeviceId, player.OutputDevice,
@@ -1485,6 +1509,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// videos). Free when no device is chosen; elsewhere the call on Playing still does it.</summary>
         internal static void RouteBeforePlay(MediaPlayer player)
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                MacOutputDevices.Shared.Apply(player, beforePlay: true);
+                return;
+            }
             if (OperatingSystem.IsWindows() && !string.IsNullOrEmpty(CoreSettings.Current.AudioOutputDeviceId)) RouteVoice(player);
         }
 
