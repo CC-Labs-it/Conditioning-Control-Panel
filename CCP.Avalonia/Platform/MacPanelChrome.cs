@@ -108,7 +108,9 @@ internal static class MacPanelChrome
             right.Children.Remove(button);
             button.Width = 22;
             button.MinWidth = 0;
-            button.Margin = new Thickness(0, 0, position == 2 ? 10 : 0, 0);
+            // Keep the full 22 DIP hit targets and equal space on both sides
+            // inside their parent, including when a title-bar effect is active.
+            button.Margin = new Thickness(position == 0 ? 10 : 0, 0, position == 2 ? 10 : 0, 0);
             button.Template = new FuncControlTemplate<Button>((owner, _) =>
             {
                 var mark = new IconGlyph
