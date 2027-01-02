@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-desktop-level:
+  macos-inactive-clock:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,13 +684,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a4d9a5f828b214474e6201de51c6641442eaad4a
+          ref: 9c9c02d8fbba82cebe8490b4c0653d2d3d97ac9c
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "a4d9a5f828b214474e6201de51c6641442eaad4a" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "9c9c02d8fbba82cebe8490b4c0653d2d3d97ac9c" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Verify the passive desktop test panel and normal cleanup
-        timeout-minutes: 3
-        run: bash tools/macos/desktop-surface/trial.sh --static-tile
+      - name: Restore normal SDK dependencies to the hosted package cache
+        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
+      - name: Compare two inactive frame samples in isolated processes
+        timeout-minutes: 10
+        run: bash tools/macos/cadence/measure.sh --off-on
