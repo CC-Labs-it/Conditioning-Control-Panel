@@ -101,11 +101,15 @@ public sealed class SectionTabStripShellTests
                 strip.Show(NavSections.Studio, "ramp");
                 Assert.Same(fade, strip.CrumbFadeCompletion);
                 var deadline = DateTime.UtcNow.AddSeconds(2);
+                var sample = System.Diagnostics.Stopwatch.StartNew();
+                int ticks = 0;
                 while (!fade.IsCompleted && DateTime.UtcNow < deadline)
                 {
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                     Dispatcher.UIThread.RunJobs();   // the render clock is real time; no sleep (P08)
+                    ticks++;
                 }
+                System.IO.File.AppendAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-clock.txt"), $"SAMPLE crumb {level} {sample.ElapsedMilliseconds} {ticks} {fade.Status} {strip.CrumbOpacity:0.000}\n");
                 Assert.True(fade.IsCompletedSuccessfully);
                 Assert.Equal(1, strip.CrumbOpacity);
                 strip.MotionOverride = MotionLevel.Off;

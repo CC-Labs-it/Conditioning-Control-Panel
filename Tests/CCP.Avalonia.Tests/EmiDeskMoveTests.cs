@@ -43,12 +43,15 @@ public sealed class EmiDeskMoveTests
             var crt = (ScaleTransform)typeof(EmiDeskWindow).GetField("_crtScale", Private)!.GetValue(desk)!;
             var shift = (TranslateTransform)typeof(EmiDeskWindow).GetField("_moveShift", Private)!.GetValue(desk)!;
             var chain = new EmiChain("move-test", "MOVE", new[] { new EmiFrame("0_0", 5000) }, Move: move);
+            var sample = System.Diagnostics.Stopwatch.StartNew();
+            var ticks = new System.Text.StringBuilder();
             desk.PlayChain(chain);
             bool moved = false;
             for (int i = 0; i < 30 && !moved; i++)
             {
                 await Task.Delay(20);
                 Dispatcher.UIThread.RunJobs();
+                ticks.Append($" {sample.ElapsedMilliseconds}/{crt.ScaleX:0.000}/{crt.ScaleY:0.000}");
                 moved = move switch
                 {
                     "bounce" => crt.ScaleX > 1.06 && crt.ScaleY < .955,
@@ -59,6 +62,7 @@ public sealed class EmiDeskMoveTests
                     _ => false
                 };
             }
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-clock.txt"), $"SAMPLE motion {move} {moved}{ticks}\n");
             Assert.True(moved, move + " did not move the body");
             var xBefore = shift.X;
             var yBefore = shift.Y;
@@ -98,6 +102,8 @@ public sealed class EmiDeskMoveTests
             }
             Assert.True(crt.ScaleX > 1.04 && crt.ScaleY < .97);
             double x = crt.ScaleX, y = crt.ScaleY;
+            var sample = System.Diagnostics.Stopwatch.StartNew();
+            var ticks = new System.Text.StringBuilder();
             desk.PlayChain(Chain(second));
             Assert.Equal(x, crt.ScaleX);
             Assert.Equal(y, crt.ScaleY);
@@ -106,9 +112,11 @@ public sealed class EmiDeskMoveTests
             {
                 await Task.Delay(20);
                 Dispatcher.UIThread.RunJobs();
+                ticks.Append($" {sample.ElapsedMilliseconds}/{crt.ScaleX:0.000}/{crt.ScaleY:0.000}");
                 reachedPeak = second == "bounce" ? crt.ScaleX > 1.06 && crt.ScaleY < .955
                     : crt.ScaleX > 1.08 && crt.ScaleY < .90;
             }
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-clock.txt"), $"SAMPLE replace {second} {reachedPeak}{ticks}\n");
             Assert.True(reachedPeak);
             await Task.Delay(420);
             Dispatcher.UIThread.RunJobs();

@@ -308,8 +308,11 @@ public sealed class EmiDeskSummonTests
         int completed = 0;
         try
         {
+            var sample = System.Diagnostics.Stopwatch.StartNew();
             win.RunSummon(() => completed++);
+            long shown = sample.ElapsedMilliseconds;
             await Pump(700);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-clock.txt"), $"SAMPLE summon {panic} {shown} {sample.ElapsedMilliseconds} {win.ChainLive} {win.InputLocked}\n");
             Assert.True(win.ChainLive);
             if (panic) win.StopChainForPanic(); else win.Say("x");
             Assert.Equal(1, completed);

@@ -167,14 +167,18 @@ public class FavoritesRailParityTests
             drawer.OnNavigated("play");
             window.Show();
             Dispatcher.UIThread.RunJobs();
+            var sample = System.Diagnostics.Stopwatch.StartNew();
+            var ticks = new System.Text.StringBuilder();
             drawer.SetOpen(true, true);
             for (int i = 0; i < 5; i++)
             {
                 System.Threading.Thread.Sleep(10);
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Dispatcher.UIThread.RunJobs();
+                ticks.Append($" {sample.ElapsedMilliseconds}/{drawer.Body.Width:0.000}");
             }
             double width = drawer.Body.Width;
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "ccp-clock.txt"), $"SAMPLE drawer {width:0.000}{ticks}\n");
             Assert.InRange(width, 0.01, 91.99);
             drawer.SetOpen(false, true);
             Assert.Equal(width, drawer.Body.Width, 5);
