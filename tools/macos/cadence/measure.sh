@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Explicitly invoked on a hosted branch build only. No ordinary probe discovery.
+# Explicit hosted invocation only. No ordinary probe discovery.
 set -euo pipefail
 umask 077
 if [[ $# != 1 || ( ${1:-} != --off-on && ${1:-} != --on-off ) ||
       ${CI:-} != true || ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
       ${RUNNER_OS:-} != macOS || ${RUNNER_ARCH:-} != ARM64 ||
-      ${GITHUB_REPOSITORY:-} != CC-Labs-it/Conditioning-Control-Panel ||
-      ${GITHUB_REF:-} != refs/heads/* ||
-      ( ${GITHUB_EVENT_NAME:-} != workflow_dispatch && ${GITHUB_EVENT_NAME:-} != push ) ]]; then
-    echo 'Requires an explicit --off-on or --on-off hosted Mac branch trial.' >&2
+      ${GITHUB_REPOSITORY:-} != CC-Labs-it/Conditioning-Control-Panel ]]; then
+    echo 'Requires an explicit --off-on or --on-off hosted Mac trial.' >&2
     exit 2
 fi
 [[ $(uname -m) == arm64 && ${RUNNER_TEMP:-} == /* ]]
@@ -16,6 +14,34 @@ os=$(/usr/bin/sw_vers -productVersion)
 [[ $os =~ ^[0-9]+(\.[0-9]+)*$ ]] && (( ${os%%.*} >= 15 )) || exit 2
 /usr/bin/xcode-select -p >/dev/null
 [[ -x /usr/bin/sandbox-exec ]]
+case "${GITHUB_EVENT_NAME:-}" in
+    workflow_dispatch|push) [[ ${GITHUB_REF:-} == refs/heads/* ]] || exit 2 ;;
+    pull_request)
+        [[ ${GITHUB_REF:-} == refs/pull/6899/merge && ${GITHUB_HEAD_REF:-} == mac/ci-preflight &&
+           ${GITHUB_BASE_REF:-} == port/macos && ${GITHUB_EVENT_PATH:-} == /* &&
+           -f "$GITHUB_EVENT_PATH" && ! -L "$GITHUB_EVENT_PATH" ]] || exit 2
+        # Branch names alone cannot establish that the draft belongs to this repository.
+        /usr/bin/python3 -I -B -S - <<'PY'
+import json, os, sys
+try:
+    with open(os.environ["GITHUB_EVENT_PATH"], "rb") as source:
+        event = json.load(source)
+    pr = event["pull_request"]
+    head, base = pr["head"], pr["base"]
+    repo = event["repository"]
+    ident = repo["id"]
+    trusted = (type(ident) is int and ident > 0 and pr["draft"] is True and pr["state"] == "open"
+               and event["number"] == pr["number"] == 6899 and head["ref"] == "mac/ci-preflight"
+               and base["ref"] == "port/macos" and all(
+                   r["id"] == ident and r["full_name"] == "CC-Labs-it/Conditioning-Control-Panel"
+                   and r["fork"] is False for r in (repo, head["repo"], base["repo"])))
+except Exception:
+    trusted = False
+sys.exit(0 if trusted else 2)
+PY
+        ;;
+    *) exit 2 ;;
+esac
 src=tools/macos/cadence
 export GIT_LFS_SKIP_SMUDGE=1 GIT_NO_LAZY_FETCH=1
 git ls-files --error-unmatch "$src"/{measure.sh,VisibleCadence.csproj,Program.cs,Activity.m} >/dev/null
@@ -27,7 +53,7 @@ trap 'rm -rf -- "$work"' EXIT
 export NUGET_PACKAGES="${NUGET_PACKAGES:-$HOME/.nuget/packages}" NUGET_CERT_REVOCATION_MODE=offline
 export DOTNET_CLI_HOME="$work/cli" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
-export DOTNET_EnableDiagnostics=0 CCP_FRAME_STATS=0 CCP_CADENCE_TRIAL=static-tile
+export DOTNET_CLI_UI_LANGUAGE=en DOTNET_EnableDiagnostics=0 CCP_FRAME_STATS=0 CCP_CADENCE_TRIAL=static-tile
 export HOME="$work/home"
 mkdir "$HOME" "$DOTNET_CLI_HOME"
 echo '<configuration><packageSources><clear /></packageSources></configuration>' > "$work/NuGet.Config"
@@ -37,17 +63,37 @@ bounded() {
     /usr/bin/perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or die "exec failed\n"' "$1" \
         /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' "${@:2}"
 }
+# Only fixed categories and recognised, numbered diagnostics may leave the scratch directory.
+report_errors() {
+    /usr/bin/python3 -I -B -S - "$1" <<'PY'
+import re, sys
+codes = set()
+with open(sys.argv[1], encoding="utf-8", errors="replace") as log:
+    for line in log:
+        codes.update(re.findall(r"\berror ((?:CS|NETSDK|MSB|NU|AVA|AVLN|CA|SYSLIB)[0-9]{3,5})\b", line))
+        if "undefined symbols" in line.lower() or line.startswith("ld: "):
+            codes.add("linker")
+        elif "fatal error:" in line:
+            codes.add("fatal_error")
+        elif "error:" in line:
+            codes.add("compiler_error")
+print("cadence errors=" + (",".join(sorted(codes)[:20]) or "unclassified"), file=sys.stderr)
+PY
+}
 if ! bounded 240 dotnet build "$src/VisibleCadence.csproj" -c Release --artifacts-path "$work/build" \
     --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false \
     -p:RestoreConfigFile="$work/NuGet.Config" >"$work/build.log" 2>&1; then
-    echo 'Cadence build failed. Check the offline package cache and toolchain.' >&2
+    report_errors "$work/build.log"
     exit 2
 fi
 bin="$work/build/bin/VisibleCadence/release"
 [[ -x "$bin/VisibleCadence" && -f "$bin/CCP.Avalonia.dll" ]]
-bounded 30 /usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 \
+if ! bounded 30 /usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 \
     -Wall -Wextra -fobjc-arc -dynamiclib -framework AppKit -framework Foundation \
-    "$src/Activity.m" -o "$bin/libCadenceActivity.dylib"
+    "$src/Activity.m" -o "$bin/libCadenceActivity.dylib" >"$work/native.log" 2>&1; then
+    report_errors "$work/native.log"
+    exit 2
+fi
 
 printf 'cadence sha=%s macOS=%s arch=arm64 order=%s\n' "$sha" "$os" "$1"
 modes=(off on)
@@ -63,8 +109,29 @@ for mode in "${modes[@]}"; do
         exit 2
     fi
     if [[ -s "$CCP_USERDATA_DIR/aggregate.json" ]]; then
-        cat "$CCP_USERDATA_DIR/aggregate.json"
-        printf '\n'
+        /usr/bin/python3 -I -B -S - "$mode" "$rc" <<'PY'
+import json, math, os, sys
+try:
+    path = os.path.join(os.environ["CCP_USERDATA_DIR"], "aggregate.json")
+    if os.path.islink(path):
+        sys.exit(2)
+    with open(path, "rb") as source:
+        row = json.load(source)
+    mode, rc = sys.argv[1:]
+    status = "sampled" if rc == "0" else "inconclusive"
+    if row["mode"] != mode or row["status"] != status:
+        sys.exit(2)
+    result = {"mode": mode, "status": status}
+    for key in ("targetMs", "elapsedMs", "wallDifferenceMs", "ticks", "inactive", "invalid",
+                "acquired", "released", "firstMs", "tailMs", "medianMs", "p95Ms", "maxMs", "gapsOver100Ms"):
+        value = row[key]
+        if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            sys.exit(2)
+        result[key] = value
+    print(json.dumps(result, separators=(",", ":")))
+except Exception:
+    sys.exit(2)
+PY
     elif [[ $rc == 3 ]]; then
         printf 'cadence mode=%s inconclusive=window_unavailable\n' "$mode"
     else

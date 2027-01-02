@@ -24,17 +24,49 @@ internal static class Program
         [DllImport("CadenceActivity")] internal static extern int activity_count();
     }
 
+    private const string Repository = "CC-Labs-it/Conditioning-Control-Panel";
+
+    private static bool TrustedEvent()
+    {
+        string? Env(string name) => Environment.GetEnvironmentVariable(name);
+        if (Env("GITHUB_EVENT_NAME") is "workflow_dispatch" or "push")
+            return Env("GITHUB_REF")?.StartsWith("refs/heads/", StringComparison.Ordinal) == true;
+        if (Env("GITHUB_EVENT_NAME") != "pull_request" || Env("GITHUB_REF") != "refs/pull/6899/merge" ||
+            Env("GITHUB_HEAD_REF") != "mac/ci-preflight" || Env("GITHUB_BASE_REF") != "port/macos" ||
+            Env("GITHUB_EVENT_PATH") is not { Length: > 0 } path || !Path.IsPathFullyQualified(path))
+            return false;
+
+        try
+        {
+            if (new FileInfo(path).LinkTarget != null) return false;
+            using var input = File.OpenRead(path);
+            using var data = JsonDocument.Parse(input);
+            var root = data.RootElement;
+            var pr = root.GetProperty("pull_request");
+            var head = pr.GetProperty("head");
+            var target = pr.GetProperty("base");
+            var repo = root.GetProperty("repository");
+            long id = repo.GetProperty("id").GetInt64();
+            bool Own(JsonElement r) => id > 0 && r.GetProperty("id").GetInt64() == id &&
+                r.GetProperty("full_name").GetString() == Repository && !r.GetProperty("fork").GetBoolean();
+            return root.GetProperty("number").GetInt32() == 6899 && pr.GetProperty("number").GetInt32() == 6899 &&
+                pr.GetProperty("draft").GetBoolean() && pr.GetProperty("state").GetString() == "open" &&
+                head.GetProperty("ref").GetString() == "mac/ci-preflight" &&
+                target.GetProperty("ref").GetString() == "port/macos" &&
+                Own(repo) && Own(head.GetProperty("repo")) && Own(target.GetProperty("repo"));
+        }
+        catch { return false; }
+    }
+
     private static bool Hosted()
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name);
         return OperatingSystem.IsMacOSVersionAtLeast(15) &&
             RuntimeInformation.ProcessArchitecture == Architecture.Arm64 &&
             Env("CI") == "true" && Env("GITHUB_ACTIONS") == "true" &&
-            Env("GITHUB_REPOSITORY") == "CC-Labs-it/Conditioning-Control-Panel" &&
+            Env("GITHUB_REPOSITORY") == Repository &&
             Env("RUNNER_OS") == "macOS" && Env("RUNNER_ENVIRONMENT") == "github-hosted" &&
-            Env("CCP_CADENCE_TRIAL") == "static-tile" &&
-            Env("GITHUB_REF")?.StartsWith("refs/heads/", StringComparison.Ordinal) == true &&
-            Env("GITHUB_EVENT_NAME") is "workflow_dispatch" or "push";
+            Env("RUNNER_ARCH") == "ARM64" && Env("CCP_CADENCE_TRIAL") == "static-tile" && TrustedEvent();
     }
 
     [STAThread]

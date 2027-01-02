@@ -3,7 +3,11 @@
 This optional diagnostic needs a GitHub-hosted arm64 Mac on macOS 15 or later, a
 WindowServer session, .NET 10, the Apple command line tools and the Avalonia
 project's packages already cached. It accepts a branch push or manual workflow
-dispatch in this repository. Ordinary probe discovery does not run it.
+dispatch in this repository. The only pull request route is the #6899 diagnostic
+merge ref while it is a draft from `mac/ci-preflight` into `port/macos`. The
+script and host independently verify the event file and reject forks.
+Ordinary probe discovery does not run it. Compiler failures report only known
+diagnostic codes or fixed categories.
 
 From a clean checkout in an isolated hosted job, run
 `bash tools/macos/cadence/measure.sh --off-on`. On an equivalent clean runner
