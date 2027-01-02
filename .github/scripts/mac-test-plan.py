@@ -1,6 +1,7 @@
 """Select affected tests for a single internal Mac feature. Unknown or mixed work runs in full."""
 from pathlib import Path
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -129,7 +130,7 @@ FEATURES = {
         "Tests/CCP.Avalonia.Tests/UpdateCheckFallbackTests.cs",
         "Tests/CCP.Core.Tests/MacReleaseTests.cs",
     }, {
-        CORE: "MacReleaseTests ContentLocatorNormalizeTests ReleaseFeedTests UpdateAttemptOutcomeTests".split(),
+        CORE: "MacReleaseTests MacPackLayoutTests ContentLocatorNormalizeTests ReleaseFeedTests UpdateAttemptOutcomeTests".split(),
         UI: "AppUpdaterTests UpdateCheckFallbackTests".split(),
     }),
     "pixels": ({
@@ -284,8 +285,17 @@ def plan(paths):
     for path in paths:
         if path.startswith("Tests/") and not Path(path).is_file():
             return "full", {}
-    if name == "permissions" and "Tests/CCP.Avalonia.Tests/MacPermissionsPanelTests.cs" in paths:
-        cases[UI].append("MacPermissionsPanelTests")
+    if name == "permissions":
+        if Path("Tests/CCP.Avalonia.Tests/MacPermissionsPanelTests.cs").is_file():
+            cases[UI].append("MacPermissionsPanelTests")
+        elif any(path.endswith("/MacPermissionsPanel.cs") for path in paths):
+            return "full", {}
+    for path in paths:
+        if path.startswith("Tests/"):
+            # A single source can declare more than one test class.
+            defined = re.findall(r"\bclass\s+(\w+Tests)\b", Path(path).read_text(encoding="utf-8"))
+            if not set(defined) <= set(cases.get(path.split("/")[1], [])):
+                return "full", {}
     if name == "login":
         cases["CCP.Avalonia.GeneralSettings.Tests"] = []
     if name == "updater":
@@ -314,10 +324,18 @@ def run_tests(cases):
         if counts is None or int(counts.get("total", 0)) <= 0 or int(counts.get("failed", 1)):
             failed.append(project)
             continue
-        seen = {t.get("className", "").split(",")[0].split(".")[-1] for t in tree.iterfind(".//{*}TestMethod")}
-        missing = sorted(set(classes) - seen)
-        print(project, counts.get("total"), "tests, missing filters", missing)
-        if missing:
+        methods = {t.get("id"): t.find("{*}TestMethod") for t in tree.iterfind(".//{*}UnitTest")}
+        names = {key: t.get("className", "").split(",")[0].split(".")[-1]
+                 for key, t in methods.items() if t is not None}
+        results = list(tree.iterfind(".//{*}UnitTestResult"))
+        reported = {names.get(t.get("testId")) for t in results}
+        passed = {names.get(t.get("testId")) for t in results if t.get("outcome") == "Passed"}
+        missing = sorted(set(classes) - reported)
+        skipped = sorted(set(classes) & reported - passed)
+        print(project, counts.get("total"), "tests, passed", counts.get("passed"),
+              "skipped", counts.get("notExecuted"), "entirely skipped fixtures", skipped,
+              "missing filters", missing)
+        if missing or (sys.platform == 'darwin' and not passed):
             failed.append(project)
     if failed:
         raise SystemExit("Failed test projects " + ", ".join(failed))
