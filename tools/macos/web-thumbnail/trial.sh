@@ -140,3 +140,5 @@ run_phase page
 run_phase video
 # Repeat the identical movie from an in-memory object URL in a fresh process.
 run_phase blob
+# Repeat with only the attachment changed. Never order or activate the panel.
+run_phase host

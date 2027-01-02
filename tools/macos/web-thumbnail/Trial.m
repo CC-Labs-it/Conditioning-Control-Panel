@@ -33,7 +33,7 @@ static BOOL hosted(void)
         env("RUNNER_ENVIRONMENT", "github-hosted") && env("RUNNER_OS", "macOS") &&
         env("RUNNER_ARCH", "ARM64") && env("CCP_THUMBNAIL_TRIAL", "own-page") &&
         (env("CCP_THUMBNAIL_PHASE", "page") || env("CCP_THUMBNAIL_PHASE", "video") ||
-            env("CCP_THUMBNAIL_PHASE", "blob")) &&
+            env("CCP_THUMBNAIL_PHASE", "blob") || env("CCP_THUMBNAIL_PHASE", "host")) &&
         env("GITHUB_REPOSITORY", "CC-Labs-it/Conditioning-Control-Panel") &&
         (env("CCP_THUMBNAIL_SOURCE", "branch") || env("CCP_THUMBNAIL_SOURCE", "draft-6899"));
 }
@@ -108,6 +108,8 @@ static Evidence check(NSImage *snapshot, unsigned step)
 
 @interface Trial : NSObject <WKNavigationDelegate>
 @property(nonatomic, strong) WKWebView *view;
+@property(nonatomic, strong) NSPanel *host;
+- (BOOL)hiddenHost;
 @property(nonatomic, strong) WKNavigation *navigation;
 @property(nonatomic, copy) NSString *clip;
 @property(nonatomic) BOOL allowed, loaded, stopped, ready;
@@ -118,11 +120,17 @@ static Evidence check(NSImage *snapshot, unsigned step)
 @end
 
 @implementation Trial
+- (BOOL)hiddenHost
+{
+    if (!env("CCP_THUMBNAIL_PHASE", "host")) return !_host && !_view.window;
+    return _host && _view.window == _host && _host.contentView == _view && !_host.visible &&
+        !_host.keyWindow && !_host.mainWindow && _host.ignoresMouseEvents;
+}
 - (BOOL)owns:(WKWebView *)web step:(unsigned)step
 {
     return passive() && !_stopped && _allowed && _loaded && _navigation &&
         step == _steps && step < 2 && web == _view && web.navigationDelegate == self &&
-        !web.window && !web.isLoading &&
+        [self hiddenHost] && !web.isLoading &&
         [web.URL.absoluteString isEqualToString:@"about:blank"];
 }
 
@@ -130,7 +138,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
         decisionHandler:(void (^)(WKNavigationActionPolicy))decide
 {
     checkpoint("policy");
-    BOOL ok = passive() && web == _view && !web.window && !_allowed && !_stopped &&
+    BOOL ok = passive() && web == _view && [self hiddenHost] && !_allowed && !_stopped &&
         action.targetFrame.isMainFrame && action.navigationType == WKNavigationTypeOther &&
         [action.request.URL.absoluteString isEqualToString:@"about:blank"];
     if (ok) _allowed = YES;
@@ -164,7 +172,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
     checkpoint(step ? "script_two" : "script_one");
     _stage = "script";
     [web callAsyncJavaScript:update arguments:@{@"step":@(step), @"clip":_clip,
-            @"objectURL":@(env("CCP_THUMBNAIL_PHASE", "blob"))}
+            @"objectURL":@(env("CCP_THUMBNAIL_PHASE", "blob") || env("CCP_THUMBNAIL_PHASE", "host"))}
         inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
         completionHandler:^(id value, NSError *error) {
             if (![self owns:web step:step] || error) { self.stopped = YES; return; }
@@ -246,24 +254,39 @@ static int run(BOOL video)
     checkpoint("view");
     trial.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 256, 96) configuration:config];
     if (!passive() || !trial.view || trial.view.window) return 2;
+    if (env("CCP_THUMBNAIL_PHASE", "host")) {
+        // Attach the view without ordering, activating or making any window visible.
+        NSPanel *panel = [[NSPanel alloc] initWithContentRect:trial.view.bounds
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+            backing:NSBackingStoreBuffered defer:YES];
+        panel.releasedWhenClosed = NO;
+        panel.ignoresMouseEvents = YES;
+        panel.excludedFromWindowsMenu = YES;
+        panel.contentView = trial.view;
+        trial.host = panel;
+    }
+    if (![trial hiddenHost]) return 2;
     trial.view.navigationDelegate = trial;
     trial.stage = "load";
     checkpoint("load");
     NSString *document = video ? [page stringByAppendingString:videoElement] : page;
     trial.navigation = [trial.view loadHTMLString:document baseURL:nil];
     double deadline = NSProcessInfo.processInfo.systemUptime + 12;
-    while (trial.navigation && !trial.stopped && passive() && !trial.view.window &&
+    while (trial.navigation && !trial.stopped && passive() && [trial hiddenHost] &&
            NSProcessInfo.processInfo.systemUptime < deadline) {
         @autoreleasepool {
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.04]];
         }
     }
-    BOOL held = passive() && !trial.view.window;
+    BOOL held = passive() && [trial hiddenHost];
     BOOL complete = held && trial.steps == 2 && !strcmp(trial.stage, "done");
     checkpoint("cleanup");
     trial.stopped = YES;
     trial.view.navigationDelegate = nil;
     [trial.view stopLoading];
+    trial.host.contentView = nil;
+    [trial.host close];
+    trial.host = nil;
     trial.view = nil;
     if (!held || !passive()) return 2;
     Evidence e = trial.evidence;
