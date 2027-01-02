@@ -237,6 +237,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             {
                 if (SessionAutostart.UsesLoginItems && MacLoginItem.Status == MacLoginItem.State.RequiresApproval)
                 {
+                    if (!isEnabled)
+                        await AskAsync(owner, "title_startup_error", "msg_failed_to_update_startup", confirm: false);
                     ChkWinStart.IsChecked = null;
                     s.RunOnStartup = false;
                     CoreSettings.Save();
