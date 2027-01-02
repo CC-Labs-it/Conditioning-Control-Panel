@@ -61,12 +61,30 @@ static int hiddenTest(void)
     REQUIRE(second && first != second && ccp_wallpaper_visible(second) == 0);
     ccp_wallpaper_close(first);
     REQUIRE(ccp_wallpaper_visible(second) == 0);
-    [panels[@((uintptr_t)second)] ccpInvalidate];
+    CCPWallpaperPanel *pending = panels[@((uintptr_t)second)];
+    REQUIRE(pending.spaceObserver && pending.pixels >= (int64_t)w * h);
+    [pending ccpSpaceChanged];
+    REQUIRE(pending.invalid && !pending.spaceObserver && !pending.isVisible);
     REQUIRE(!panels.count && ccp_wallpaper_visible(second) == -1);
     ccp_wallpaper_close(second);
     int power = ccp_wallpaper_external_power();
     REQUIRE(power == 0 || power == 1);
-    puts("wallpaper hidden=2 displayed=0 handles=0 stale=rejected");
+    CCPWallpaperPicture *picture = [[CCPWallpaperPicture alloc] initWithFrame:NSMakeRect(0, 0, 2, 2)];
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:2 pixelsHigh:2 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:8 bitsPerPixel:32];
+    uint8_t input[16] = {0, 0, 255, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255};
+    picture.image = copyFrame(input, 2, 2, 8, 16);
+    REQUIRE(!picture.hasDrawn);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    [picture drawRect:picture.bounds];
+    [NSGraphicsContext restoreGraphicsState];
+    REQUIRE(picture.hasDrawn && [bitmap colorAtX:0 y:0].redComponent > 0.9);
+    REQUIRE([bitmap colorAtX:1 y:0].greenComponent > 0.9);
+    picture.image = copyFrame(input, 2, 2, 8, 16);
+    REQUIRE(!picture.hasDrawn);
+    puts("wallpaper hidden=2 displayed=0 handles=0 stale=rejected drawn=offscreen");
     return 0;
 }
 

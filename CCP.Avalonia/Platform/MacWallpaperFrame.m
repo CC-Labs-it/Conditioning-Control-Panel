@@ -4,6 +4,7 @@
 #import <IOKit/ps/IOPSKeys.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -107,16 +108,22 @@ static id copyFrame(const void *bgra, int width, int height, int stride, int len
 @end
 
 @implementation CCPWallpaperPicture
+- (void)setImage:(id)image
+{
+    _hasDrawn = NO;
+    _image = image;
+}
 - (void)drawRect:(NSRect)dirty
 {
     (void)dirty;
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-    if (!context || !self.image) return;
+    id frame = self.image;
+    if (!context || !frame) return;
     CGContextSaveGState(context);
     CGContextSetBlendMode(context, kCGBlendModeCopy);
-    CGContextDrawImage(context, NSRectToCGRect(self.bounds), (__bridge CGImageRef)self.image);
+    CGContextDrawImage(context, NSRectToCGRect(self.bounds), (__bridge CGImageRef)frame);
     CGContextRestoreGState(context);
-    _hasDrawn = YES;
+    _hasDrawn = self.image == frame;
 }
 @end
 
@@ -126,11 +133,14 @@ static id copyFrame(const void *bgra, int width, int height, int stride, int len
 @property(nonatomic) CGDirectDisplayID displayID;
 @property(nonatomic) CGFloat scale;
 @property(nonatomic) uintptr_t cookie;
+@property(nonatomic) int64_t pixels;
+@property(nonatomic, strong) id spaceObserver;
 @property(nonatomic) BOOL ordered;
 @property(nonatomic) BOOL invalid;
 @property(nonatomic, strong) CCPWallpaperPicture *picture;
 - (BOOL)ccpValid;
 - (void)ccpInvalidate;
+- (void)ccpSpaceChanged;
 @end
 
 // Integer cookies avoid dereferencing caller handles, retaining stale native
@@ -155,8 +165,19 @@ static uintptr_t sequence;
     NSScreen *target = matchScreen(_input);
     if (!target || displayID(target) != _displayID || target.backingScaleFactor != _scale ||
         !NSEqualRects(target.frame, _destination)) return NO;
-    if (!self.isVisible) return !_ordered;
-    return _picture.image && self.isOnActiveSpace && displayID(self.screen) == _displayID;
+    if (!self.isVisible) return !_ordered || !self.isOnActiveSpace;
+    return _picture.image && self.backingScaleFactor == _scale && displayID(self.screen) == _displayID;
+}
+
+// The picture belongs to the desktop on which it was first ordered. AppKit
+// hides it when leaving that Space. Never order or move it onto a new one.
+- (void)ccpSpaceChanged
+{
+    @try {
+        if (!_ordered || ![self ccpValid]) [self ccpInvalidate];
+        else if (self.isOnActiveSpace) _picture.needsDisplay = YES;
+    }
+    @catch (NSException *exception) { (void)exception; [self ccpInvalidate]; }
 }
 
 // These are notifications from our own application and this panel. Immediately
@@ -173,6 +194,10 @@ static uintptr_t sequence;
 {
     if (_invalid) return;
     _invalid = YES;
+    if (_spaceObserver) {
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_spaceObserver];
+        _spaceObserver = nil;
+    }
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center removeObserver:self name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
     [center removeObserver:self name:nil object:self];
@@ -196,11 +221,16 @@ void *ccp_wallpaper_open(int x, int y, int width, int height)
             NSScreen *screen = matchScreen(input);
             NSWindowLevel level;
             if (!screen || !desktopLevel(&level)) return NULL;
-            int64_t pixels = (int64_t)width * height;
+            NSRect backing = [screen convertRectToBacking:screen.frame];
+            if (!(backing.size.width > 0 && backing.size.height > 0 &&
+                  backing.size.width <= 8192 && backing.size.height <= 8192)) return NULL;
+            int64_t budget = MAX((int64_t)width * height,
+                (int64_t)ceil(backing.size.width) * (int64_t)ceil(backing.size.height));
+            int64_t pixels = budget;
             for (CCPWallpaperPanel *other in panels.allValues) {
                 if (other.invalid) continue;
                 if (other.displayID == displayID(screen)) return NULL;
-                pixels += (int64_t)other.input.size.width * (int64_t)other.input.size.height;
+                pixels += other.pixels;
             }
             if (pixels > pixelBudget) return NULL;
 
@@ -224,6 +254,7 @@ void *ccp_wallpaper_open(int x, int y, int width, int height)
             panel.destination = screen.frame;
             panel.displayID = displayID(screen);
             panel.scale = screen.backingScaleFactor;
+            panel.pixels = budget;
             panel.picture = [[CCPWallpaperPicture alloc] initWithFrame:
                 NSMakeRect(0, 0, screen.frame.size.width, screen.frame.size.height)];
             panel.contentView = panel.picture;
@@ -238,6 +269,13 @@ void *ccp_wallpaper_open(int x, int y, int width, int height)
                                      NSWindowDidMoveNotification, NSWindowDidResizeNotification])
                 [center addObserver:panel selector:@selector(ccpScreenChanged:) name:name object:panel];
 
+            __weak CCPWallpaperPanel *weakPanel = panel;
+            panel.spaceObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+                addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification object:nil
+                queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                    (void)note;
+                    [weakPanel ccpSpaceChanged];
+                }];
             if (!panels) panels = [NSMutableDictionary dictionary];
             uintptr_t cookie = ++sequence;
             panel.cookie = cookie;
@@ -283,7 +321,8 @@ int ccp_wallpaper_visible(void *token)
         if (!panel || panel.invalid) return -1;
         @try {
             if ([panel ccpValid])
-                return panel.ordered && panel.picture.hasDrawn &&
+                return panel.ordered && panel.isOnActiveSpace && panel.isVisible &&
+                    panel.picture.hasDrawn &&
                     (panel.occlusionState & NSWindowOcclusionStateVisible) ? 1 : 0;
         }
         @catch (NSException *exception) { (void)exception; }
