@@ -1,6 +1,6 @@
 # Test changes for the Mac integration branch
 
-The starting point is `9fcb7eaee4`. No case is removed or skipped. The changes below are limited to test setup, test data and the render harness. Timing explanations that have not been independently reproduced are marked as such.
+The starting point is `9fcb7eaee4`. No pre-existing case is removed or newly skipped. The inherited repairs below address fixtures, test data and the render harness. Later sections cover the Mac-specific fixtures and their production dependencies. Timing explanations that have not been independently reproduced are marked as such.
 
 ## Navigation
 
@@ -202,3 +202,8 @@ The original `VerifiedRowSnapshotTests.VerifiedRowRenderIsLocked` comparisons re
 - `EmiDeskMoveTests.ChainMovesTheBodyAndPresentationKeepsOffsets` sampled bounce at 44 and 185 ms and thud at 42 and 168 ms. Both missed the 40 percent keyframe. The latter sampled X/Y at 1.074/0.911 and 1.032/0.961. `ReplacingPulseStartsAtTheCurrentScale` also [missed the thud](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53240914340/job/164875730214) but sampled 1.100/0.880 at 110 ms in the trace. Drive a per-window elapsed clock at 10 and 40 percent. Keep the real dispatcher, cancellation, curve, existing poll limits, continuity, scale checks and 420 ms completion check. Also require the exact second peak.
 - `EmiDeskSummonTests.InterruptedWakeFinishesOnceAndLaterLinesEatPats` still had input locked and no wake chain at 725 ms. The other parameter had the live chain at 715 ms. The test needs two nested callbacks due at 380 and 620 ms before its 700 ms observation. Use the existing per-window scheduler to run those callbacks in deadline order. Keep the elapsed pumps, original interrupt and all later checks, and assert the live interruption point has released input without completing. Lay out and render the visible body before the headless click and require exactly one press and release there, including handled events.
 - `SectionTabStripShellTests.ChangedCrumbFadesAndAnUnchangedCrumbKeepsItsAnimation` completed all three modes in this trace. The earlier failed completion remains unexplained. No change.
+
+### Additional OS-specific cases
+
+- `WindowDropTests.FinderConfirmsOnlyTheStagedPackageAndRechecksThePanel` is a new Mac-only test in the existing class. It verifies that the panel can decline a handoff after manifest inspection and again after the confirmation appears. It replaces a synthetic input while the prompt is open and requires the original staged document to install. The original drag-and-drop tests still run unchanged. [Three-platform handoff checks](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53262100166) passed, including 91 UI and three Core cases on the Mac.
+- The new `MacMediaSymlinkTests` and `MacPackagedOcrTests` are specific to the Mac cache and model delivery paths. The original Windows and Linux test cases remain in place. The [mounted model check](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53261438345/job/164941163551) used two generated cards and two blanks, with the installed models in the read-only app. It did not use the system capture permission.
