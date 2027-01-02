@@ -33,11 +33,15 @@ internal sealed class MacOutputDevices
         return found;
     }
 
-    private static bool CanQuery() =>
+    internal static string NativeId(string id) => id[Prefix.Length..];
+
+    private static bool CanQuery() => !Dispatcher.UIThread.CheckAccess() && Eligible;
+
+    internal static bool Eligible =>
         OperatingSystem.IsMacOSVersionAtLeast(15) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 &&
         !SandboxNet.Active && Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null &&
         Environment.GetEnvironmentVariable("CI") is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null &&
-        !Dispatcher.UIThread.CheckAccess() && UsesAuHal(LibVlcAudio.SharedOptions);
+        UsesAuHal(LibVlcAudio.SharedOptions);
 
     // Query the existing engine's output module from the Settings refresh worker.
     // The device picker must never allocate or start a player.
@@ -124,6 +128,6 @@ internal sealed class MacOutputDevices
         if (request != null && ReferenceEquals(Interlocked.CompareExchange(ref _awaitingList, null, request), request))
             request(devices);
         if (wanted && Selection(devices, id, name) is { } selected)
-            select(selected.Id[Prefix.Length..]);
+            select(NativeId(selected.Id));
     }
 }

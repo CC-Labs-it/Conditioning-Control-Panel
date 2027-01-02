@@ -594,15 +594,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }), largest: LargestShown(_surfaces.FirstOrDefault(), Floating));
             var live = _player;
-            _player.Playing += (_, _) =>
+            var macRoute = OperatingSystem.IsMacOS() ? MacVideoRoute.Prepare() : null;
+            void ReapplyOnPlaying()
             {
                 silence?.Playing();
                 volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
+            }
+            _player.Playing += (_, _) =>
+            {
+                if (macRoute == null) ReapplyOnPlaying();
+                else macRoute.OnPlaying(live, () => !_closing && _player == live, ReapplyOnPlaying);
             };
             // Teardown runs on the UI thread, so checking _player there never touches a disposed player.
             _player.Playing += (_, _) => Dispatcher.UIThread.Post(() => { if (OnPlayerPlaying(_player == live))
             {
-                LibVlcAudio.ApplyPreferredDevice(live);
+                if (!OperatingSystem.IsMacOS()) LibVlcAudio.ApplyPreferredDevice(live);
                 ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("video", path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);   // WPF VideoService.cs:1697
                 live.SetRate(ConditioningControlPanel.Services.Video.MandatoryVideoPlaybackRules.PlaybackRate(
                     s.GentleVisuals, s.GentleSpeed));
