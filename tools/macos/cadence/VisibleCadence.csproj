@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants Condition="'$(HostedCadence)' == 'true'">$(DefineConstants);CADENCE_HOSTED_HELPER</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <!-- Load the product's real frame source, without starting its Application. -->

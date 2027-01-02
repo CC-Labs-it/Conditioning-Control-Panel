@@ -13,14 +13,17 @@ From a clean checkout in an isolated hosted job, run
 `bash tools/macos/cadence/measure.sh --off-on`. On an equivalent clean runner
 repeat with `--on-off` to check order effects. Keep the revision and runner image
 fixed. The offline build has a four-minute limit. Each mode gets a fresh process,
-a separate temporary profile, two seconds of warmup and a 90-second sample with
-a 110-second process limit.
+a separate temporary profile, two seconds of warmup plus helper startup and
+a 90-second sample with a 110-second process limit.
 
 The test uses the application's actual Avalonia FrameClock at 30 Hz on a static,
 non-activating 96 by 48 tile. It invalidates the unchanged tile on each tick.
-During warmup the host asks its own application to deactivate once. This
-does not identify or select an app to bring forward. The measured ticks still
-have to show that this process was inactive. The on process requests one
+During warmup this trial build starts one copy of itself in the same sandbox.
+It verifies the event, uses an empty profile and shows a static 16 by 16 square
+that ignores mouse events. The host yields activation, then the helper activates
+itself and confirms over a pipe. The host closes the pipe and waits for exit.
+The helper expires after 102 seconds. Neither process queries other apps.
+Ticks still have to show inactivity. The on process requests one
 NSActivityUserInitiatedAllowingIdleSystemSleep activity during measurement and
 ends it before closing. Neither mode requests display or system sleep prevention.
 

@@ -94,7 +94,7 @@ print("cadence errors=" + (",".join(sorted(codes)[:20]) or "unclassified"), file
 PY
 }
 if ! bounded 240 dotnet build "$src/VisibleCadence.csproj" -c Release --artifacts-path "$work/build" \
-    --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false \
+    --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -p:HostedCadence=true \
     -p:NuGetPackageRoot="$package_root" -p:RestoreConfigFile="$work/NuGet.Config" >"$work/build.log" 2>&1; then
     report_errors "$work/build.log"
     exit 2
@@ -102,7 +102,7 @@ fi
 bin="$work/build/bin/VisibleCadence/release"
 [[ -x "$bin/VisibleCadence" && -f "$bin/CCP.Avalonia.dll" ]]
 if ! bounded 30 /usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 \
-    -Wall -Wextra -fobjc-arc -dynamiclib -framework AppKit -framework Foundation \
+    -Wall -Wextra -fobjc-arc -fblocks -DCADENCE_HOSTED_HELPER -dynamiclib -framework AppKit -framework Foundation \
     "$src/Activity.m" -o "$bin/libCadenceActivity.dylib" >"$work/native.log" 2>&1; then
     report_errors "$work/native.log"
     exit 2

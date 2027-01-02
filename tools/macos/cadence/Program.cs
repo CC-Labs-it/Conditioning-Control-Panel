@@ -70,13 +70,26 @@ internal static class Program
             Env("RUNNER_ARCH") == "ARM64" && Env("CCP_CADENCE_TRIAL") == "static-tile" && TrustedEvent();
     }
 
+#if !CADENCE_HOSTED_HELPER
+    public static int Main(string[] args) => 2;
+#else
+    [DllImport("CadenceActivity")] private static extern int foreground_square();
+
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length != 1 || args[0] is not ("off" or "on") || !Hosted() ||
+        if (args.Length != 1 || args[0] is not ("off" or "on" or "foreground") || !Hosted() ||
             Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is not { Length: > 0 } profile ||
             !Path.IsPathFullyQualified(profile) || Directory.EnumerateFileSystemEntries(profile).Any())
             return 2;
+
+        if (args[0] == "foreground")
+        {
+            if (!Console.IsInputRedirected || !Console.IsOutputRedirected ||
+                Path.GetFileName(profile) != "foreground" ||
+                Path.GetFileName(Path.GetDirectoryName(profile)) is not ("off" or "on")) return 2;
+            return foreground_square();
+        }
 
         var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         AppBuilder.Configure<Application>().UsePlatformDetect()
@@ -95,6 +108,52 @@ internal static class Program
         return exit;
     }
 
+    private sealed class Foreground : IAsyncDisposable
+    {
+        private Process? child;
+        internal bool Running => child is { HasExited: false };
+        internal async Task<bool> StartAsync(string profile, Window tile)
+        {
+            if (child != null || Environment.ProcessPath is not { } self || Path.GetFileName(self) != "VisibleCadence")
+                throw new InvalidOperationException();
+            var info = new ProcessStartInfo(self)
+            {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+                StandardInputEncoding = new System.Text.UTF8Encoding(false)
+            };
+            info.ArgumentList.Add("foreground");
+            info.Environment.Clear();
+            foreach (var name in ("CI GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_EVENT_NAME GITHUB_EVENT_PATH " +
+                "GITHUB_REF GITHUB_HEAD_REF GITHUB_BASE_REF RUNNER_OS RUNNER_ENVIRONMENT RUNNER_ARCH RUNNER_TRACKING_ID " +
+                "CCP_CADENCE_TRIAL HOME TMPDIR DOTNET_ROOT DOTNET_ROOT_ARM64 DOTNET_EnableDiagnostics").Split(' '))
+                if (Environment.GetEnvironmentVariable(name) is { } value) info.Environment[name] = value;
+            info.Environment["CCP_USERDATA_DIR"] = Directory.CreateDirectory(Path.Combine(profile, "foreground")).FullName;
+            child = Process.Start(info) ?? throw new InvalidOperationException();
+            child.StandardInput.Write('s');
+            child.StandardInput.Flush();
+            if (await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) != "shown")
+                throw new InvalidOperationException();
+            Dispatcher.UIThread.VerifyAccess();
+            if (Native.yield_launch_activation(Handle(tile)) != 1) return false;
+            child.StandardInput.Write('a');
+            child.StandardInput.Flush();
+            var reply = await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            if (!Running || reply is not ("ready" or "unfit")) throw new InvalidOperationException();
+            return reply == "ready";
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (child == null) return;
+            using (child)
+            {
+                child.StandardInput.Close();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                if (child.ExitCode != 0) throw new InvalidOperationException();
+            }
+        }
+    }
+
     private static nint Handle(Window window)
     {
         var handle = window.TryGetPlatformHandle();
@@ -103,6 +162,7 @@ internal static class Program
 
     private static async Task<int> Measure(string mode, string profile)
     {
+        await using var foreground = new Foreground();
         var tile = new Border { Background = Brushes.SlateGray, IsHitTestVisible = false };
         var window = new Window
         {
@@ -143,7 +203,7 @@ internal static class Program
             clock.Tick += Tick;
             clock.Start();
             await Task.Delay(500);
-            if (Native.yield_launch_activation(Handle(window)) != 1) return 3;
+            if (!await foreground.StartAsync(profile, window)) return 3;
             await Task.Delay(1500); // Complete the warmup after yielding launch activation.
             Dispatcher.UIThread.VerifyAccess();
             if (Native.visibility(Handle(window)) < 0) return 3;
@@ -166,6 +226,7 @@ internal static class Program
             window.Close();
         }
         if (acquired != released || Native.activity_count() != 0 || clock.IsEnabled) return 2;
+        if (!foreground.Running) return 2;
 
         double ms = elapsed.Elapsed.TotalMilliseconds;
         gaps.Sort();
@@ -184,4 +245,5 @@ internal static class Program
         });
         return observed ? 0 : 3;
     }
+#endif
 }
