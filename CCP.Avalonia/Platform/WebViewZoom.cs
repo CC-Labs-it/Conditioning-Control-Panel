@@ -77,6 +77,8 @@ internal static class WebViewZoom
             {
                 SetWindows(win.CoreWebView2Controller, zoom);
             }
+            else if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple)
+                AppleZoom(apple, zoom, 0);
             else if (OperatingSystem.IsLinux() && LinuxView(handle) is var (view, wpe) && view != IntPtr.Zero)
                 Queue(view, wpe, zoom, cancellation);
         }
@@ -91,11 +93,37 @@ internal static class WebViewZoom
             if (cancellation.IsCancellationRequested) return;
             if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win && win.CoreWebView2Controller != IntPtr.Zero)
                 completed(StepWindows(win.CoreWebView2Controller, direction));
+            else if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple)
+            {
+                if (AppleZoom(apple, null, direction) is { } applied) completed(applied);
+            }
             else if (OperatingSystem.IsLinux() && LinuxView(handle) is var (view, wpe) && view != IntPtr.Zero)
                 Queue(view, wpe, 0, cancellation, direction, completed);
         }
         catch (Exception ex) { Log.Warning("WebView zoom step failed: {Error}", ex.Message); }
     }
+
+    private static double? AppleZoom(IAppleWKWebViewPlatformHandle handle, double? value, int direction)
+    {
+        global::Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
+        var view = handle.GetWKWebViewRetained();
+        if (view == IntPtr.Zero) return null;
+        try
+        {
+            var getter = Selector("pageZoom");
+            var zoom = value ?? Next(GetZoom(view, getter), direction);
+            if (!double.IsFinite(zoom) || zoom <= 0) return null;
+            SetZoom(view, Selector("setPageZoom:"), zoom);
+            return GetZoom(view, getter);
+        }
+        finally { Release(view, Selector("release")); }
+    }
+
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    [DllImport(ObjC, EntryPoint = "sel_registerName")] private static extern IntPtr Selector(string name);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern double GetZoom(IntPtr obj, IntPtr selector);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern void SetZoom(IntPtr obj, IntPtr selector, double zoom);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] private static extern void Release(IntPtr obj, IntPtr selector);
 
     private static double Next(double current, int direction)
     {

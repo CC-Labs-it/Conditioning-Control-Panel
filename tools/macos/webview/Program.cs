@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
@@ -121,12 +123,34 @@ internal sealed class ProbeApp : Application
         };
         view.AdapterCreated += (_, _) => adapter.TrySetResult(true);
         view.NewWindowRequested += (_, e) => e.Handled = true;
+        Results["navigationStarted"] = false;
+        // Keep a second loopback port bound but never listening. WebKit must
+        // report connection refusal without reaching another server or site.
+        using var reserved = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        reserved.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var refused = new UriBuilder(url) { Port = ((IPEndPoint)reserved.LocalEndPoint!).Port }.Uri;
+        bool checkingFailure = false;
+        int named = 0;
+        var failed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         view.NavigationStarted += (_, e) =>
         {
+            if (checkingFailure && e.Request == refused && SandboxNet.Allows(e.Request))
+            {
+                Results["refusalStarted"] = true;
+                return;
+            }
             if (e.Request != url || !SandboxNet.Allows(e.Request)) e.Cancel = true;
+            else Results["navigationStarted"] = true;
         };
         view.NavigationCompleted += (_, e) =>
         {
+            if (checkingFailure)
+            {
+                var same = (e.Request ?? view.Source) == refused;
+                Results["completionMatched"] = same;
+                Results["adapterFailed"] = !e.IsSuccess;
+                if (same && !e.IsSuccess) failed.TrySetResult(named == 1);
+            }
             if ((e.Request ?? view.Source) == url) loaded.TrySetResult(e.IsSuccess);
         };
         view.WebMessageReceived += (_, e) =>
@@ -144,6 +168,7 @@ internal sealed class ProbeApp : Application
         var window = new Window { Title = "S5 Home", Width = 440, Height = 290, Content = view };
         Step("window-show");
         window.Show();
+        MacWebProcessWatch? processWatch = null;
         try
         {
             Step("adapter-wait");
@@ -152,8 +177,16 @@ internal sealed class ProbeApp : Application
             var handle = view.TryGetPlatformHandle();
             Results["wkWebView"] = handle is IAppleWKWebViewPlatformHandle;
             Results["startupReady"] = WebViewZoom.IsReady(handle);
+            Step("process-watch");
+            Results["processTerminated"] = false;
+            if (handle is IAppleWKWebViewPlatformHandle appleHandle)
+                processWatch = MacWebProcessWatch.Attach(appleHandle, () => Results["processTerminated"] = true);
+            Results["processWatch"] = processWatch?.Attached == true;
             Step("document-start");
             Results["installed"] = await WebViewCarrier.InstallAsync(handle, Home.BrowserMediaReporterScript, true);
+            Results["gameScriptInstalled"] = await WebViewCarrier.InstallMacGameAsync(handle,
+                "window.__s5GameStart = document.readyState === 'loading'; " +
+                "window.__s5EarlyBridge = typeof window.invokeCSharpAction === 'function';");
             Step("navigation");
             var startupDeadline = Task.Delay(TimeSpan.FromSeconds(15));
             view.Source = url;
@@ -167,6 +200,9 @@ internal sealed class ProbeApp : Application
             var script = await Eval("document.title") == "S5 Home";
             Results["script"] = script;
             if (!script) return;
+            Results["watchAfterNavigation"] = processWatch?.Attached == true;
+            Results["gameMainFrame"] = await Eval("String(window.__s5GameStart)") == "true";
+            Results["gameEarlyBridge"] = await Eval("String(window.__s5EarlyBridge)") == "true";
             Step("storage");
             var storageReady = await Eval("""
                 window.s5Store = function(write) {
@@ -180,6 +216,61 @@ internal sealed class ProbeApp : Application
             Results["before"] = await Eval("s5Store(false)") ?? "no-result";
             if (!write) return;
             Results["after"] = await Eval("s5Store(true)") ?? "no-result";
+
+            Step("zoom");
+            WebViewZoom.Set(handle, 0.9, CancellationToken.None);
+            Results["zoomReadback"] = false;
+            WebViewZoom.Step(handle, 1, CancellationToken.None, value => Results["zoomReadback"] = Math.Abs(value - 1) < 0.001);
+            WebViewZoom.Set(handle, 1, CancellationToken.None);
+
+            Step("game-frame");
+            // Navigate an actual child to the same loopback fixture. The navigation
+            // gate admits only /home. No page or injected script creates more frames.
+            Results["gameExcludedChild"] = false;
+            Results["gameChildCreated"] = Results["gameChildReady"] = false;
+            Results["gameChildReporter"] = Results["gameChildScriptAbsent"] = false;
+            var created = await Eval("""
+                (function() {
+                    if (window !== window.top || document.querySelector('iframe')) return 'blocked';
+                    const frame = window.s5Frame = document.createElement('iframe');
+                    frame.hidden = true;
+                    frame.src = location.href;
+                    document.body.appendChild(frame);
+                    return frame.isConnected && frame.contentWindow && frame.contentWindow !== window
+                        ? 'created' : 'missing';
+                })()
+                """) == "created";
+            Results["gameChildCreated"] = created;
+            for (int i = 0; created && i < 20; i++)
+            {
+                var ready = await Eval("""
+                    (function(frame) {
+                        const doc = frame.contentDocument, child = frame.contentWindow;
+                        return doc && child && child !== window && child.parent === window &&
+                            doc.URL === location.href && doc.title === 'S5 Home' &&
+                            doc.readyState !== 'loading' && doc.querySelector('video') ? 'ready' : 'pending';
+                    })(window.s5Frame)
+                    """) == "ready";
+                if (ready)
+                {
+                    Results["gameChildReady"] = true;
+                    // Require positive evidence that an all-frame WKUserScript ran here.
+                    var reporter = await Eval("String(window.s5Frame.contentWindow.__ccpMediaBound === true)") == "true";
+                    var absent = await Eval("""
+                        (function(child) {
+                            return String(!('__s5GameStart' in child) && !('__s5EarlyBridge' in child));
+                        })(window.s5Frame.contentWindow)
+                        """) == "true";
+                    Results["gameChildReporter"] = reporter;
+                    Results["gameChildScriptAbsent"] = absent;
+                    Results["gameExcludedChild"] = reporter && absent && Results["gameMainFrame"] is true;
+                    break;
+                }
+                await Task.Delay(50);
+            }
+            Console.WriteLine($"S5 child created={created} ready={Results["gameChildReady"]} " +
+                $"reporter={Results["gameChildReporter"]} gameScriptAbsent={Results["gameChildScriptAbsent"]}");
+            await Eval("window.s5Frame?.remove(); 'removed'");
 
             Step("bridge");
             Results["topFrameAck"] = false;
@@ -234,7 +325,24 @@ internal sealed class ProbeApp : Application
             var capture = await MacWindow.Capture(view, id => Results["windowId"] = id);
             Results["captureStatus"] = capture;
             Results["capture"] = capture == "contrast-ok";
+            Step("navigation-error");
+            if (processWatch == null) throw new InvalidOperationException();
+            processWatch.NavigationFailed = name =>
+            {
+                if (name == "CannotConnect") named++;
+                Results["refusedOnce"] = named == 1;
+            };
+            checkingFailure = true;
+            view.Source = refused;
+            var namedAtCompletion = await failed.Task.WaitAsync(Limit);
+            Results["failureForwarded"] = true;
+            Results["failureNamedOnce"] = namedAtCompletion && named == 1;
+            Results["watchAfterFailure"] = processWatch.Attached;
         }
-        finally { window.Close(); }
+        finally
+        {
+            processWatch?.Dispose();
+            window.Close();
+        }
     }
 }

@@ -30,7 +30,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(self.server.page)))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; media-src data:")
+        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; media-src data:; frame-src 'self'")
         self.end_headers()
         self.wfile.write(self.server.page)
 
@@ -103,6 +103,12 @@ def run(work, output, report):
                 raise RuntimeError(f'{phase} exited {code}')
             if leg.get('navigation') and not server.served:
                 raise RuntimeError('No fixture request')
+            if phase == 'write' and leg.get('script'):
+                fields = ('refusalStarted', 'refusedOnce', 'completionMatched', 'adapterFailed',
+                          'failureForwarded', 'failureNamedOnce', 'watchAfterFailure')
+                print('Mac navigation failure control', {k: leg.get(k) is True for k in fields}, flush=True)
+                if not all(leg.get(k) is True for k in fields) or leg.get('processTerminated') is not False:
+                    raise RuntimeError('Native failure signal')
             leg['folderUsed'] = any(folder.iterdir())
             if leg.get('capture'):
                 png = work / 'window.png'

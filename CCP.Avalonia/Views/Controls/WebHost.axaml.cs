@@ -87,11 +87,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal string? LastNavigationError { get; private set; }
         internal event Action<string>? NavigationErrorNamed;
         private IDisposable? _errorWatch;
+        private string? _pendingMacError;
+        internal void StageMacError(string name) => _pendingMacError = name;
         internal void OnNativeNavigationError(string name) { LastNavigationError = name; NavigationErrorNamed?.Invoke(name); }
         private void AttachErrorWatch(IPlatformHandle? handle)
         {
             if (NavigationErrorNamed == null || _errorWatch != null || handle == null) return;
-            try { _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError); }
+            try
+            {
+                if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple && _web is { } native)
+                {
+                    // One WKNavigationDelegate per view. Reuse the process watch
+                    // and let ClearNativeWatches release it exactly once.
+                    _failureWatch ??= Platform.MacWebProcessWatch.Attach(apple,
+                        () => { if (ReferenceEquals(_web, native)) OnBrowserProcessFailed(); });
+                    if (_failureWatch is Platform.MacWebProcessWatch mac)
+                        mac.NavigationFailed = name => { if (ReferenceEquals(_web, native)) StageMacError(name); };
+                    return;
+                }
+                _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError);
+            }
             catch (Exception ex) { Log.Debug(ex, "Navigation error signal subscription failed"); }
         }
         internal IDisposable? PreserveForMove() => _web?.BeginReparenting();
@@ -172,6 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void PrepareProgrammaticNavigation()
         {
+            _pendingMacError = null;
             if (ActiveNavigation is { } replaced)
             {
                 RememberReplacedNavigation(replaced);
@@ -183,6 +199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearActiveNavigation()
         {
+            _pendingMacError = null;
             ActiveNavigation = null;
             _awaitingReplacementStart = false;
             _replacedNavigations.Clear();
@@ -208,12 +225,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// </summary>
         internal void OnNavigationCompleted(Uri? url, bool success = true)
         {
+            // The WK delegate names the error before forwarding this completion.
+            // Consume it even for a replaced load so it cannot mark a later page.
+            var macError = _pendingMacError;
+            _pendingMacError = null;
             if (!success && (ActiveNavigation != null || _awaitingReplacementStart)
                 && url != null && _replacedNavigations.Remove(url))
                 return; // the replacement is still loading; do not publish the old failure
             ClearActiveNavigation();
             if (url is null || _panicBlank) return;
             CurrentUrl = url;
+            if (!success && macError != null) OnNativeNavigationError(macError);
             if (TopFrameGated)
             {
                 TopFrameToken = Guid.NewGuid().ToString("N");
@@ -692,6 +714,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
+            _pendingMacError = null;
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -877,6 +900,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
         {
+            _pendingMacError = null;
             NavigationStarting?.Invoke();
             LastNavigationError = null;
             var target = e.Request;
@@ -1056,6 +1080,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal Func<Task>? BeforeDocumentStart { get; set; }
         internal TimeSpan BeforeDocumentStartLimit { get; set; } = TimeSpan.FromSeconds(6);
         internal bool HostedPageMotion { get; set; }
+        internal bool MacLocalGame { get; set; }
+
+        private Task<bool> InstallPageScript(string script) =>
+            OperatingSystem.IsMacOS() && MacLocalGame
+                ? Platform.WebViewCarrier.InstallMacGameAsync(_web?.TryGetPlatformHandle(), script)
+                : Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script);
         // WebKitGTK has no --force-prefers-reduced-motion (WPF ChaosWebViewHost.cs:1440): every
         // prefers-reduced-motion feature in matchMedia and in style sheets (rules, @import, link/style
         // media) is rewritten to an always-true (grid:0) or always-false (grid) feature.
@@ -1101,11 +1131,11 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 await BoundedNativeStep(_allFramesInstall, "all-frame document-start script");
                 if (Stale()) return;
             }
-            if (HostedPageMotion && OperatingSystem.IsLinux())
+            if (HostedPageMotion && (OperatingSystem.IsLinux() || (OperatingSystem.IsMacOS() && MacLocalGame)))
             {
                 var reduce = ConditioningControlPanel.CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off;
                 var motionScript = MotionScript.Replace("__REDUCE__", reduce ? "true" : "false");
-                _motionInstall ??= MotionScriptInstaller?.Invoke(motionScript) ?? Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), motionScript);
+                _motionInstall ??= MotionScriptInstaller?.Invoke(motionScript) ?? InstallPageScript(motionScript);
                 await BoundedNativeStep(_motionInstall, "motion install");
                 if (Stale()) return;
             }
@@ -1162,7 +1192,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             try
             {
                 return await (NativeCarrierInvoker?.Invoke(CarrierShim)
-                    ?? Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), CarrierShim));
+                    ?? InstallPageScript(CarrierShim));
             }
             catch (Exception ex) { Log.Debug("WebHost: carrier install failed: {E}", ex.Message); return false; }
         }
