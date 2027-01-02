@@ -58,6 +58,11 @@ export HOME="$work/home"
 mkdir "$HOME" "$DOTNET_CLI_HOME"
 echo '<configuration><packageSources><clear /></packageSources></configuration>' > "$work/NuGet.Config"
 
+# The two platform projection references in the app project append their
+# package names directly to NuGetPackageRoot, including during offline builds.
+package_root="${NUGET_PACKAGES%/}/"
+[[ "$package_root" == /* && -f "${package_root}microsoft.windows.sdk.net.ref/10.0.19041.57/lib/net8.0/Microsoft.Windows.SDK.NET.dll" ]]
+
 # No managed restore sources, diagnostics in scratch only, no network for either build or run.
 bounded() {
     /usr/bin/perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or die "exec failed\n"' "$1" \
@@ -90,7 +95,7 @@ PY
 }
 if ! bounded 240 dotnet build "$src/VisibleCadence.csproj" -c Release --artifacts-path "$work/build" \
     --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false \
-    -p:RestoreConfigFile="$work/NuGet.Config" >"$work/build.log" 2>&1; then
+    -p:NuGetPackageRoot="$package_root" -p:RestoreConfigFile="$work/NuGet.Config" >"$work/build.log" 2>&1; then
     report_errors "$work/build.log"
     exit 2
 fi
