@@ -776,7 +776,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // Cubic like PlayOneShot; applied off libvlc's thread once the output exists.
                 set { _vol = (int)Math.Round(Math.Cbrt(Math.Clamp(value, 0, 1)) * 100); Apply(); }
             }
-            private void Apply() => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (_done == 0 && player.IsPlaying) { RouteVoice(player); player.Volume = _vol; } });
+            private void ApplyMacLevel(bool beforePlay) =>
+                MacOutputDevices.ApplyVoiceLevel(beforePlay, () => Volatile.Read(ref _vol),
+                    () => { if (beforePlay) RouteBeforePlay(player); else RouteVoice(player); },
+                    level => player.Volume = level);
+
+            private void Apply() => ThreadPool.QueueUserWorkItem(_ =>
+            {
+                lock (player) if (_done == 0 && player.IsPlaying)
+                {
+                    if (OperatingSystem.IsMacOS()) ApplyMacLevel(beforePlay: false);
+                    else { RouteVoice(player); player.Volume = _vol; }
+                }
+            });
             public bool Play()
             {
                 var started = 0;
@@ -809,7 +821,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 });
                 player.EndReached += (_, _) => Dispose();
                 player.EncounteredError += (_, _) => { Failed = true; Dispose(); };
-                RouteBeforePlay(player);
+                if (OperatingSystem.IsMacOS()) ApplyMacLevel(beforePlay: true);
+                else RouteBeforePlay(player);
                 if (player.Play()) return true;
                 Failed = true;
                 Dispose();
