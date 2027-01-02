@@ -80,11 +80,8 @@ namespace ConditioningControlPanel.Services
 
                 var rel = Normalize(relPath);
                 var installed = Combine(InstallRoot, rel);
-                if (installed != null && File.Exists(installed))
-                {
-                    if (!OperatingSystem.IsMacOS() || MacPackLayout.HasPayload(installed)) return installed;
-                    return Combine(ContentRoot, rel) ?? relPath;
-                }
+                if (OperatingSystem.IsMacOS()) return MacPackLayout.Resolve(installed, Combine(ContentRoot, rel), relPath);
+                if (installed != null && File.Exists(installed)) return installed;
 
                 var downloaded = Combine(ContentRoot, rel);
                 if (downloaded != null && File.Exists(downloaded)) return downloaded;

@@ -69,6 +69,29 @@ public sealed class ReleaseContentServiceTests : IDisposable
         Assert.Empty(_handler.Violations);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("nested")]
+    public async Task AStampedLoosePackWithOnlyPointersNeedsNewPayloadOnMac(string target)
+    {
+        Serve(ServeZip, manifest: Manifest(targetRoot: target));
+        Assert.True(await _svc.RequestPackAsync(PackId));
+        Assert.True(_svc.IsInstalled(PackId));
+        var rel = Path.Combine(target, PayloadRel);
+        var path = Path.Combine(ContentDir, rel);
+        Assert.True(File.Exists(path));
+        File.WriteAllText(path, "version https://git-lfs.github.com/spec/v1\noid sha256:fixture\nsize 100\n");
+        Assert.NotNull(_svc.GetStamp(PackId));
+        Assert.Equal(!OperatingSystem.IsMacOS(), _svc.IsInstalled(PackId));
+        Assert.Equal(!OperatingSystem.IsMacOS(), File.Exists(ContentLocator.Resolve(rel)));
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.True(await _svc.RequestPackAsync(PackId));
+            Assert.True(_svc.IsInstalled(PackId));
+            Assert.Equal(64 * 1024, new FileInfo(ContentLocator.Resolve(rel)).Length);
+        }
+    }
+
     private static byte[] BuildZip()
     {
         var payload = new byte[64 * 1024];
