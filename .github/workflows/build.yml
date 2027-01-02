@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-login-render:
+  macos-inactive-clock:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,47 +684,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 91afc4d80fd050e69a672546bc2ce286e04da1b0
+          ref: 9e1f60f1a82a3b9566e685009a455399147a0313
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "91afc4d80fd050e69a672546bc2ce286e04da1b0" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "9e1f60f1a82a3b9566e685009a455399147a0313" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Render actual login controls using inactive sample states
-        if: ${{ !cancelled() }}
+      - name: Restore normal SDK dependencies to the hosted package cache
+        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
+      - name: Locate compiler failures in the inactive timer host
         run: |
-          export CCP_LOGIN_RENDER="$RUNNER_TEMP/login.png"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLoginPreviewTests|FullyQualifiedName~MacLoginItemTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check rearming without blocking the UI dispatcher
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiBookOfferTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Inspect the three simulated login states in the Mac renderer
-        if: ${{ !cancelled() }}
-        run: |
-          cd "$RUNNER_TEMP"
-          test -s login.png && test ! -L login.png
-          sips -Z 1050 -s format jpeg -s formatOptions 86 login.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
-          import base64, sys
+          project=tools/macos/cadence/VisibleCadence.csproj
+          status=0
+          dotnet build "$project" -c Release --artifacts-path "$RUNNER_TEMP/compile" --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -clp:ErrorsOnly > "$RUNNER_TEMP/build-diag.log" 2>&1 || status=$?
+          python3 - "$RUNNER_TEMP/build-diag.log" <<'PY'
+          import sys, re
           from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "login.png", start, preview[start:start+2048])
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          errors = [l for l in lines if re.search(r": error (CS|MSB|NU)[0-9]+:",l)]
+          print("compiler errors",len(errors))
+          for line in errors[:15]:
+              name = re.search(r"([a-zA-Z0-9_.-]+\.cs)\((\d+),(\d+)\)",line)
+              code = re.search(r": error ([A-Z]+[0-9]+):",line)
+              identifiers = re.findall(r"'([a-zA-Z_][a-zA-Z0-9_.]{0,80})'",line)
+              print(name.groups() if name else "",code[1] if code else "",identifiers)
           PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-login-switches
-          path: ${{ runner.temp }}/login.png
-          if-no-files-found: error
-          retention-days: 7
+          exit "$status"
