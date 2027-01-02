@@ -1,4 +1,4 @@
-"""One local origin and app identity for the lifetime of the three probe processes."""
+"""One local origin and app identity. Use --counter-only for a separate, image-free run."""
 import base64
 import json
 import os
@@ -42,7 +42,7 @@ def page(movie):
             + base64.b64encode(movie) + b'"></video>')
 
 
-def run(work, output, report):
+def run(work, output, report, counter_only=False):
     data = work / 'data'
     folder = data / 'browser_data_avalonia_home'
     folder.mkdir(parents=True)
@@ -61,26 +61,31 @@ def run(work, output, report):
     bundle = 'org.ccp.s5.x' + uuid.uuid4().hex
     (contents / 'Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier=bundle,
         CFBundleExecutable='Probe', CFBundleName='S5', CFBundlePackageType='APPL')))
-    report['stage'] = 'video-fixture'
-    movie = work / 'fixture.mp4'
-    subprocess.run(['xcode-select', '-p'], check=True, stdout=subprocess.DEVNULL, timeout=5)
-    subprocess.run(['xcrun', 'swift', here / 'fixture.swift', movie], check=True, timeout=45)
-    if movie.stat().st_size < 128 or b'avc1' not in movie.read_bytes():
-        raise ValueError('H.264 fixture')
+    if counter_only:
+        document = b'<!doctype html><title>counter</title><body></body>'
+    else:
+        report['stage'] = 'video-fixture'
+        movie = work / 'fixture.mp4'
+        subprocess.run(['xcode-select', '-p'], check=True, stdout=subprocess.DEVNULL, timeout=5)
+        subprocess.run(['xcrun', 'swift', here / 'fixture.swift', movie], check=True, timeout=45)
+        if movie.stat().st_size < 128 or b'avc1' not in movie.read_bytes():
+            raise ValueError('H.264 fixture')
+        document = page(movie.read_bytes())
     home = work / 'home'
     (home / 'Library').mkdir(parents=True)
     env = {k: os.environ[k] for k in ('PATH', 'DOTNET_ROOT', 'DOTNET_ROOT_ARM64') if k in os.environ}
     env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), TMPDIR=str(work), CCP_USERDATA_DIR=str(data))
     report['stage'] = 'loopback'
     with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
-        server.page = page(movie.read_bytes())
+        server.page = document
         threading.Thread(target=server.serve_forever, daemon=True).start()
         check = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
         check.request('GET', '/home')
         if check.getresponse().read() != server.page:
             raise RuntimeError('Fixture mismatch')
         check.close()
-        for phase in ('write', 'restart', 'emptyFolder'):
+        phases = ('counter',) if counter_only else ('write', 'restart', 'emptyFolder')
+        for phase in phases:
             report['stage'] = phase
             if phase == 'emptyFolder':
                 folder.rename(data / 'saved')
@@ -101,6 +106,10 @@ def run(work, output, report):
             if code or not result.exists():
                 report['exitCode'] = code
                 raise RuntimeError(f'{phase} exited {code}')
+            if counter_only:
+                if not server.served or leg.get('counterPassed') is not True:
+                    raise RuntimeError('Counter verification failed')
+                continue
             if leg.get('navigation') and not server.served:
                 raise RuntimeError('No fixture request')
             leg['folderUsed'] = any(folder.iterdir())
@@ -114,6 +123,9 @@ def run(work, output, report):
             if not leg.get('script'):
                 break
         server.shutdown()
+    if counter_only:
+        report['stage'] = 'measured'
+        return
     seed = report['write']
     if seed.get('before') == 'absent' and seed.get('after') == 'seed':
         restart = report.get('restart', {}).get('before')
@@ -126,7 +138,10 @@ def run(work, output, report):
 
 
 def main():
-    output = Path(sys.argv[1]) / 'webview'
+    if sys.argv[2:] not in ([], ['--counter-only']):
+        raise ValueError('Unknown probe mode')
+    counter_only = sys.argv[2:] == ['--counter-only']
+    output = Path(sys.argv[1]) / ('webview-counter' if counter_only else 'webview')
     output.mkdir(parents=True, exist_ok=True)
     report = dict(stage='preflight', os=platform.system(), architecture=platform.machine())
     try:
@@ -140,7 +155,7 @@ def main():
         if int(platform.mac_ver()[0].split('.')[0]) < 15:
             raise RuntimeError('Requires macOS 15+')
         with tempfile.TemporaryDirectory(prefix='s5-') as tmp:
-            run(Path(tmp).resolve(), output, report)
+            run(Path(tmp).resolve(), output, report, counter_only)
     except Exception as error:
         report['harnessError'] = type(error).__name__
         if isinstance(error, subprocess.CalledProcessError):

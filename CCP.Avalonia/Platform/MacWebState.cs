@@ -14,6 +14,11 @@ internal sealed class MacWebVisibility
 {
     private IntPtr _hiddenByUs;
 
+    // The sheet belongs to the host. A native adapter can be replaced while it is down.
+    internal bool GameCut { get; set; }
+    internal bool NeedsUpdate => GameCut || _hiddenByUs != IntPtr.Zero;
+    internal void Detach() => _hiddenByUs = IntPtr.Zero;
+
     internal bool Apply(IAppleWKWebViewPlatformHandle handle, bool shown)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -32,6 +37,7 @@ internal sealed class MacWebVisibility
     {
         if (view == IntPtr.Zero) return false;
         if (_hiddenByUs != view) _hiddenByUs = IntPtr.Zero;
+        if (GameCut) shown = false;
         if (!shown && !hidden())
         {
             setHidden(true);
