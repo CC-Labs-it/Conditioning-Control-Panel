@@ -247,10 +247,80 @@ def wait_for_splash(child, row, deadline):
     raise ProbeError("foreground-splash-timeout")
 
 
-def launch(app, env, row):
+def classify_denials(trace, shutdown):
+    """Classify a bounded number of bytes locally. Only phase and category counts leave the sandbox."""
+    counts = {}
+    ready = False
+    with trace.open("rb") as stream:
+        limit = 2 * 1024 * 1024
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        counts["truncated"] = 1
+        data = data[:limit]
+    start = re.compile(rb"(?m)^(?=\d\d:\d\d:\d\d\.\d{3} \[)")
+    for lo, hi, stopping in ((0, shutdown, False), (shutdown, len(data), True)):
+        for event in start.split(data[lo:hi].lower()):
+            if b"[information] app ready in " in event:
+                ready = True
+            if not any(x in event for x in (b"permission denied", b"operation not permitted", b"eacces")):
+                continue
+            if b"single-instance listener" in event and (b"socketexception" in event or b"eacces" in event):
+                cause = "ipc"
+            elif b"dllnotfoundexception" in event or b"dyld" in event:
+                cause = "loader"
+            elif b"socketexception" in event or b"system.net." in event:
+                cause = "network"
+            elif b"unauthorizedaccessexception" in event or b"system.io." in event:
+                cause = "file"
+            else:
+                cause = "unknown"
+            phase = "shutdown" if stopping else ("ready" if ready else "startup")
+            tag = phase + "-" + cause
+            counts[tag] = counts.get(tag, 0) + 1
+    return counts
+
+
+def wait_ready(child, trace, deadline):
+    with trace.open("rb") as stream:
+        marker = b"[Information] App ready in "
+        tail = b""
+        while time.monotonic() < deadline:
+            require(child.poll() is None, "panel-exit")
+            block = stream.read(16384)
+            if marker in tail + block:
+                return
+            if block:
+                tail = (tail + block)[-len(marker):]
+            else:
+                time.sleep(0.1)
+    raise ProbeError("panel-timeout")
+
+
+def capture_panel(child, helper, image, env, row):
+    require(child.poll() is None and not image.exists() and not image.is_symlink(), "panel-preflight")
+    result = run(*OFFLINE, helper, str(child.pid), image, env=env, cwd=env["HOME"], check=False)
+    row["capture_exit"] = result.returncode
+    require(result.returncode != 10, "capture-unavailable")
+    require(result.returncode == 0 and child.poll() is None, "capture-window")
+    fields = re.fullmatch(rb"([0-9]{1,10}) ([0-9]{1,10}) ([0-9]{1,6}) ([0-9]{1,6})\n?", result.stdout)
+    require(fields, "capture-format")
+    owner, window, width, height = map(int, fields.groups())
+    require(owner == child.pid and 0 < window <= 0xffffffff and width >= 640 and height >= 360, "capture-owner")
+    require(image.is_file() and not image.is_symlink() and 24 <= image.stat().st_size <= 16 * 1024 * 1024,
+            "capture-file")
+    png = image.read_bytes()
+    require(png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and
+            int.from_bytes(png[16:20], "big") == width and int.from_bytes(png[20:24], "big") == height,
+            "capture-size")
+    require(child.poll() is None, "capture-exit")
+    row.update(panel_pid=owner, window_id=window, width=width, height=height,
+               png_sha256=hashlib.sha256(png).hexdigest())
+
+
+def launch(app, env, row, panel=None):
     settings = Path(env["CCP_USERDATA_DIR"]) / "settings.json"
     with settings.open("x") as stream:
-        json.dump(FLAGS, stream)
+        json.dump(dict(FLAGS, MotionLevel="Off") if panel else FLAGS, stream)
     row.update(startup="failed", quit="unattempted")
     started = time.monotonic()
     # sandbox-exec replaces itself with the apphost. Keep that PID through shutdown.
@@ -264,7 +334,17 @@ def launch(app, env, row):
         wait_for_splash(child, row, started + 30)
         require(child.poll() is None and row.get("window_owner") == child.pid, "missing-window")
         row.update(startup="foreground-splash", window_ms=round((time.monotonic() - started) * 1000))
+        if panel:
+            require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted",
+                    "panel-runner")
+            wait_ready(child, trace, started + 90)
+            capture_panel(child, *panel, env, row)
+            row.update(startup="main-window", ready_ms=round((time.monotonic() - started) * 1000))
     finally:
+        try:
+            shutdown = trace.stat().st_size
+        except OSError:
+            shutdown = 0
         if child.poll() is None:
             row["quit"] = "SIGTERM"
             child.send_signal(signal.SIGTERM)  # Program.OnSigterm requests Avalonia shutdown.
@@ -274,11 +354,12 @@ def launch(app, env, row):
                 row["quit"] = "SIGKILL"
                 child.kill()
         row["exit"] = child.wait(timeout=5)
+        row["denials"] = classify_denials(trace, shutdown)
         with trace.open("rb") as stream:
             message = stream.read(65536).lower()
         for tag in ("libavalonianative", "libskiasharp", "libhostfxr", "hostpolicy", "hostfxr", "libvlc",
                     "dllnotfoundexception", "filenotfoundexception", "directorynotfoundexception",
-                    "permission denied", "operation not permitted", "runtimeconfig", "exception", "dyld"):
+                    "runtimeconfig", "exception", "dyld"):
             if tag.encode() in message:
                 row["diagnosis"] = tag.replace(" ", "-")
                 break
