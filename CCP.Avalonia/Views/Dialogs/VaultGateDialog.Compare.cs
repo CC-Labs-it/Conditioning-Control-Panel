@@ -26,6 +26,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs;
 // WPF VaultGateDialog.Compare.cs:65-140, 245-392: desk, ticket stock and tear-off stubs.
 public sealed partial class VaultGateDialog
 {
+    // Mac Japanese and Simplified Chinese use taller fallback lines. Keep every
+    // price, action and font size, and take the extra room from the gutters.
+    private static bool CompactCompare => OperatingSystem.IsMacOS() &&
+        LocalizationManager.Instance.CurrentLanguage is "ja" or "zh-CN";
+
     private bool _comparing, _resizePending, _leaving;
     private double _resizeOldHeight, _resizeTargetWidth;
     private readonly List<(int Tier, StackPanel Price, Border Saving)> _comparePrices = new();
@@ -78,7 +83,8 @@ public sealed partial class VaultGateDialog
         MinWidth = compare ? 980 : 0;
         Width = target;
         _card.Background = compare ? B("#141020") : CardBg;
-        _card.Padding = compare ? new Thickness(30, 20, 30, 14) : new Thickness(22, 20, 22, 18);
+        _card.Padding = !compare ? new Thickness(22, 20, 22, 18)
+            : CompactCompare ? new Thickness(22, 12, 22, 9) : new Thickness(30, 20, 30, 14);
         _card.BorderThickness = new Thickness(compare ? 0 : 1.5);
         // WPF Compare.cs:134-136: the desk drops a dark shadow (depth 6 at 315 degrees) instead of the pink glow.
         _card.BoxShadow = compare ? BoxShadows.Parse("4 4 18 0 #B3060210") : OfferGlow;
@@ -102,8 +108,8 @@ public sealed partial class VaultGateDialog
         var basic = Ticket(1);
         var prime = Ticket(2);
         Grid.SetColumn(prime, 2);
-        _body.Children.Add(new Grid { Margin = new Thickness(0, 14, 0, 0), ColumnDefinitions = new ColumnDefinitions("*,26,*"), Children = { basic, prime } });
-        _yearNote = Para(Loc.Get("vaultgate_yearly_note"), Gold, 12, new Thickness(0, 12, 0, 0));
+        _body.Children.Add(new Grid { Margin = new Thickness(0, CompactCompare ? 8 : 14, 0, 0), ColumnDefinitions = new ColumnDefinitions("*,26,*"), Children = { basic, prime } });
+        _yearNote = Para(Loc.Get("vaultgate_yearly_note"), Gold, 12, new Thickness(0, CompactCompare ? 6 : 12, 0, 0));
         _body.Children.Add(_yearNote);
         var back = Link(Loc.Get("vaultgate_back"));
         back.Margin = new Thickness(0, 0, 28, 0);
@@ -112,7 +118,7 @@ public sealed partial class VaultGateDialog
         fine.Margin = new Thickness(0);
         fine.TextAlignment = TextAlignment.Left;
         Grid.SetColumn(fine, 1);
-        _body.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 8, 0, 0), Children = { back, fine } });
+        _body.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, CompactCompare ? 5 : 8, 0, 0), Children = { back, fine } });
         PaintCompare(false);
         DealTickets();
     }
@@ -251,7 +257,8 @@ public sealed partial class VaultGateDialog
         var accent = B(lab ? "#E5C76B" : "#C8235F");
         var muted = B(lab ? "#A99A84" : "#7D6878");
         var name = Loc.Get(lab ? "vaultgate_tier_lab_name" : "vaultgate_tier_vault_name");
-        var main = new StackPanel { Margin = new Thickness(26, 16, 26, 4) };
+        var compact = CompactCompare;
+        var main = new StackPanel { Margin = compact ? new Thickness(20, 11, 20, 4) : new Thickness(26, 16, 26, 4) };
         var top = new Grid { Name = "TicketHeading", ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var who = new StackPanel();
         who.Children.Add(new TextBlock { Text = Loc.Get("vaultgate_ticket_admit").ToUpper(System.Globalization.CultureInfo.CurrentUICulture), Foreground = muted, FontSize = 10.5, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
@@ -290,10 +297,10 @@ public sealed partial class VaultGateDialog
         top.Children.Add(priceRow);
         main.Children.Add(top);
         main.Children.Add(salePanel);
-        main.Children.Add(new Border { Height = 1, Background = accent, Opacity = 0.4, Margin = new Thickness(0, 10, 0, 9) });
+        main.Children.Add(new Border { Height = 1, Background = accent, Opacity = 0.4, Margin = compact ? new Thickness(0, 6, 0, 5) : new Thickness(0, 10, 0, 9) });
         void Perk(string number, string words, IBrush ink)
         {
-            var line = new Grid { ColumnDefinitions = new ColumnDefinitions(lab ? "48,*" : "30,*"), Margin = new Thickness(0, 0, 0, lab ? 6 : 3) };
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions(lab ? "48,*" : "30,*"), Margin = new Thickness(0, 0, 0, (lab ? 6 : 3) - (compact ? 2 : 0)) };
             line.Children.Add(new TextBlock { Text = number, Foreground = accent, FontWeight = FontWeight.Bold, FontSize = 11.5 });
             var value = new TextBlock { Text = words, Foreground = ink, FontSize = lab ? 14 : 13, TextWrapping = TextWrapping.Wrap };
             Grid.SetColumn(value, 1);
@@ -304,7 +311,7 @@ public sealed partial class VaultGateDialog
         else main.Children.Add(Para(Loc.Get("vaultgate_basic_head"), muted, 12, new Thickness(0, 0, 0, 5)));
         var perks = lab ? PrimePerks : BasicPerks;
         for (var i = 0; i < perks.Length; i++) Perk((i + (lab ? BasicPerks.Length + 1 : 1)).ToString("00"), Loc.Get(perks[i]), text);
-        var stub = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(26, 10, 26, 15) };
+        var stub = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = compact ? new Thickness(20, 8, 20, 10) : new Thickness(26, 10, 26, 15) };
         var lip = B(lab ? "#8F6E20" : "#8A1142");
         var face = new Border { Name = "TicketFace", Background = accent, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(14, 11),
             Child = new TextBlock { Text = Loc.GetF("vaultgate_choose", name), Foreground = B(lab ? "#1B1422" : "#FFF6EC"), FontSize = 17, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center } };
