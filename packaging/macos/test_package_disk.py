@@ -82,6 +82,34 @@ class DiskImageTests(unittest.TestCase):
         with self.assertRaisesRegex(disk.probe.ProbeError, "framework-dependent"):
             disk.inventory(self.build)
 
+    def test_git_metadata_from_resource_globs_omitted(self):
+        for rel in disk.SOURCE_METADATA:
+            source = self.build / rel
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.touch()
+        resource = Path("Resources/web/fuzz/fixture.json")
+        (self.build / resource).write_bytes(b"{}")
+        disk.stage(self.build, self.app, {})
+        self.assertEqual((self.app / disk.RESOURCES / resource).read_bytes(), b"{}")
+        self.assertFalse(any((self.app / disk.RESOURCES / p).exists() for p in disk.SOURCE_METADATA))
+
+    def test_unlisted_hidden_resource_paths_rejected(self):
+        for name in ("Models/.gitignore", "web/fuzz/.hidden", "web/.internal/.gitkeep"):
+            rel = Path("Resources") / name
+            source = self.build / rel
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.touch()
+            self.assertIn(rel, disk.inventory(self.build))
+            with self.assertRaisesRegex(disk.probe.ProbeError, "payload-path"):
+                disk.destination(rel)
+
+    def test_metadata_symlink_refused_before_filtering(self):
+        link = self.build / "Resources/web/fuzz/.gitignore"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(self.work)
+        with self.assertRaisesRegex(disk.probe.ProbeError, "publish-link"):
+            disk.inventory(self.build)
+
     def test_extra_symlink_refused(self):
         (self.build / "Resources/link").symlink_to(self.work)
         with self.assertRaisesRegex(disk.probe.ProbeError, "publish-link"):

@@ -21,6 +21,12 @@ from probe_bundle import EXE, IDENTIFIER, LICENSE, NAME, PLIST, RESOURCES, SOURC
 APP = NAME + ".app"
 DMG = NAME + "-osx-arm64.dmg"
 DATA = ("Resources", "assets", "LockedMod", "Spirals", "models")
+# Content globs also publish these repository files. Keep every other dot path
+# subject to the same rejection in destination(), even under Models and web.
+SOURCE_METADATA = {Path("Resources") / name for name in (
+    "Models/sherpa-kws/.gitignore", "Models/silero-vad/.gitignore", "Models/vosk/.gitignore",
+    "web/fuzz/.gitignore", "web/fuzz/.gitattributes", "web/fuzz/assets/documentary/.gitattributes",
+    "sounds/braindrain/.gitkeep")}
 VLC = Path("libvlc/osx-arm64/lib")
 JIT = {"com.apple.security.cs.allow-jit": True}
 
@@ -65,9 +71,9 @@ def inventory(build):
     if (build / "createdump").is_file():
         files.add(Path("createdump"))
     for source in paths:
-        if source.is_dir() or source.name == ".gitkeep":
-            continue
         rel = source.relative_to(build)
+        if source.is_dir() or rel in SOURCE_METADATA:
+            continue
         if rel.name in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT") and len(rel.parts) == 1:
             files.add(rel)
         if rel.parts[0] in DATA or (len(rel.parts) == 2 and rel.name.endswith(".resources.dll")
