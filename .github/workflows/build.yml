@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-inactive-clock:
+  macos-desktop-frames:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,15 +684,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dfea005d434953ab3e557b14a4a6df67d4769c6c
+          ref: d26ac5357b1aef2717af4c1e1a97e9dd2ea8e3af
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dfea005d434953ab3e557b14a4a6df67d4769c6c" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "d26ac5357b1aef2717af4c1e1a97e9dd2ea8e3af" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Restore normal SDK dependencies to the hosted package cache
-        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
-      - name: Compare two inactive frame samples in isolated processes
-        timeout-minutes: 10
-        run: bash tools/macos/cadence/measure.sh --on-off
+      - name: Verify desktop layout, ownership, shutdown and the shared compositor using synthetic buffers only
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~DynamicWallpaperTests|FullyQualifiedName~WallpaperHostTests|FullyQualifiedName~WallpaperEngineTests|FullyQualifiedName~WallpaperProofTests|FullyQualifiedName~WallpaperFeatureControlTests|FullyQualifiedName~WallpaperCreditTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
