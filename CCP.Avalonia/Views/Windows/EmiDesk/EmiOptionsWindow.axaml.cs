@@ -115,7 +115,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             _owner = owner;
             // Headless/render test windows never install hooks on the real desktop.
-            StartDismissListener = callback => TryGetPlatformHandle()?.HandleDescriptor == "HWND"
+            StartDismissListener = callback => OperatingSystem.IsMacOS() ? MacEmiDismiss.Listen(callback)
+                : TryGetPlatformHandle()?.HandleDescriptor == "HWND"
                 ? Win32OptionsDismiss.Start(callback)
                 : TryGetPlatformHandle()?.HandleDescriptor == "XID" ? X11OptionsDismiss.Start(callback) : null;
             AvaloniaXamlLoader.Load(this);
