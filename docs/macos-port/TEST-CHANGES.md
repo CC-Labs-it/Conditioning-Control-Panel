@@ -35,6 +35,79 @@ All original behavior assertions remain. These changes establish the scenario th
 
 The [focused rerun](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231788344/job/164846340540) at `2051837c05` rendered 367 of 367 on Linux. That count is separate from visual inspection.
 
+## Windows scheduled saves
+
+[The diagnostic trace](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231161853/job/164844332851) records ten catastrophic null-argument errors even though all named cases passed or were skipped. The observed throw goes through Monitor.Enter in SettingsService.RunScheduledSave. Its first lock is the scheduled-save gate. The fixtures below constructed the service without field initializers, populated the two older locks and left this gate null. A timer can outlive its test, so the trace alone does not identify a particular initiating method.
+
+Use the existing test-only constructor with a fresh temporary settings path. It disables migration, initializes all three locks and uses the normal debounce. Keep each in-memory settings model and disarm the private timer during teardown before restoring shared state. Assertions and product persistence stay unchanged. These are fixture-wide changes covering the following tests.
+
+### PersonaWireFidelityTests
+
+- `StrictDommeWire_CarriesTheDommePersona_AndTheHistoryOverride`
+- `SwitchingToStrictDomme_TakesPreSwitchAssistantVoiceOffTheWire`
+- `PersonaFence_KeepsUserTurnsAndBarkEchoes_DropsOnlyStaleAssistantVoice`
+- `PersonaFence_WithNoFenceSet_LeavesTheWindowUntouched`
+- `ContextFitShed_DropsOldestHistoryFirst_NeverTheSystemOrNewestMessage`
+- `ContextFitShed_LeavesAFittingRequestByteIdentical`
+- `StrictDommeWire_TotalRequestFitsThe4kModelWithMarginToSpare`
+- `MediaLinkExamples_CarryNoHouseVoiceTilde`
+
+### PersonalityPromptMuxTests
+
+- `NoAvatarSetReplacesThePersonalityWithAFixedVoice`
+- `PickingAPreset_TakesAnActiveCommunityPromptOffTheWire`
+- `PickingAPreset_ClearsBothHalvesOfTheOverride`
+- `PickingAPreset_RebuildsThePrefixInsteadOfServingTheCachedCustomOne`
+- `PickingAPreset_StampsThePersonaVoiceFence`
+- `PickingAPresetThatDoesNotExist_LeavesTheCustomPromptAlone`
+- `AHandEditedPrompt_ReachesTheWireWithoutACommunityId`
+- `AnOrphanedCommunityId_DoesNotPutAnythingOnTheWireOnItsOwn`
+- `DisablingTheCustomPrompt_LeavesTheSettingsFullyConsistent`
+- `DisablingTheCustomPrompt_KeepsTheEditedTextForWhenItIsTurnedBackOn`
+- `ClearingAnAlreadyClearOverride_ReportsNoChange`
+- `Fingerprint_ChangesWhenTheMuxOutcomeChanges`
+- `Fingerprint_ChangesForAHandEditedPromptWithNoCommunityId`
+
+### PromptCharBudgetTests
+
+- `EveryBuiltInPreset_BuildsAPrefixUnderTheSoftCeiling`
+- `BambiWithSlutModeAndAQuizResult_StaysUnderTheProxyHardRejectCap`
+- `BambiWithTheSwitchOnAnyPreset_StaysUnderTheProxyHardRejectCap`
+- `BambiMediaBlock_StaysUnderItsOwnBudget`
+- `TheTitleSample_IsWiderThanTheAntiRepeatWindow`
+- `TheStockBambiPrompt_NamesMediaOnRequest_NotAsAStandingOrder`
+- `GenericModBranch_IsUnchanged`
+
+## Isolation of the remaining baseline cases
+
+No assertion, timeout, media, test input or product path changes in these three classes. The exact scheduler order during the failures is not confirmed.
+
+### LockCardVoiceTests
+
+The dead-mic case timed out in [run 1](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827817) and [run 2](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020904) at line 58. The card and speech engine are shared while the test yields. Other fixtures can close all cards during the three listens. Use the existing non-parallel collection for this class.
+
+Tests in this fixture include `SpeakingThePhraseCompletesTheCard`, `AWrongPhraseKeepsTheCardOpen`, `SixUnavailableAttemptsFallBackToTyping`, `ADeadMicrophoneFallsBackToTyping`, `APhraseTheModelNeverHearsFallsBackToTyping`, `FiveMissesInARowFallBack`, `FourMissesThenAMatchDoNotFallBack`, `SilenceAndLouderNeitherCountNorResetAMissRun`, `ADeadMicFallsBackAfterTheThirdSilentListen`, `AQuietRealMicNeverFallsBack`, `AnythingHeardResetsTheCount`, `ClosingMidListenClosesTheMic`, `WithoutConsentTheMicNeverOpens`, `NoModelHintNamesTheLinuxFolder`, `VoiceHintsUseSentences`, `VoiceHintsTranslateEveryStateAndFormatModelPaths`.
+
+### VoiceCommandsTests
+
+The [panic case](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827992) failed in cleanup at line 519 while waiting for the engine to stop. The shell can post a startup refresh that reads the still-enabled input modes. Disarm both modes in the fixture after the body and explicit stop, keep the full five-second check and restore everything in a finally block.
+
+Tests in this fixture include `TheDroneModHasSpokenMantras`, `QueuedPushToTalkCannotStartAfterVoiceStop`, `DeviceReopenCancelsWakeWaitAndRespectsRevokedConsent`, `TheWakePhraseInTheWavOpensTheCommandListen`, `WithoutEntitlementOrConsentTheMicNeverOpens`, `StopRevokeAndLapseEachCloseTheMic`, `RevokingMidCommandClosesTheMicForGood`, `HelpSpeaksTheAuthoredLineAndTheTabNamesOnlyRunnableCommands`, `PanicAbortsTheCaptureButTheLoopStaysArmed`, `InlineCommandFixtureDoesNotProduceBackgroundStops`, `TheSpokenSafeWordReachesAsFarAsThePanicKeyUnderLockdown`, `TakeoverSpokenMantraHeardInTheWavCreditsXp`, `PanicBeforeTheMantraListenKeepsTheMicShut`, `AVoicedPromptHoldsTheMicUntilHerClipEnds`, `AWakeTurnWithNoCommandFallsBackToAMantraOnlyWhenOn`, `RevokeOrPanicDuringTheMantraListenClosesTheMic`.
+
+### WebAssetServerTests
+
+The [atlas request](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020891) hit the real decode deadline and returned 504. WebAssetServer queues the work inside its fixed three-second budget while unrelated tests can force collections. Run this class alone, including the cold decoder and timeout tests. HTTP 200 and the original pixel checks are still required.
+
+Tests in this fixture include `M4v_is_served_as_video_for_the_browser_gate`, `ServesOneByteRange_AsWebView2DoesForSeekingMedia`, `ServesWithToken_AndCookieCarriesLaterLoads`, `RefusesWithoutToken_WrongToken_AndForeignHost`, `NeverResolvesOutsideRoot`, `RefusesSymlinksThatLeaveTheRoot`, `AssetsServeMediaThroughALinkedFolderOutsideTheRoot_ButNotSecrets`, `AssetsServeALinkIntoAHiddenFolderOrTheDefaultLibrary_ButNothingHiddenPastIt`, `ThePickedTcFolderServesLinkedMedia_ButNotOtherFilesOrTheProfile`, `AssetLinkWithDotDotAfterAFolderLink_DoesNotEscapeTheRoot`, `WhisperHosts_ServeOnlyAudioWithToken_AndRefuseTraversalAndLinks`, `ArtPrefix_ServesShippedImagesWithCookie_AndConfinesPaths`, `SharedServer_ServesTheShippedIntakePage`, `ArcademySpiralScripts_RewriteOnServe_ForGetAndHead_AndServeSavedLoomGif`, `DressingRoomFilesComeOnlyFromHerFolder`, `RaceAtlas_DecodesStillPngWithCabinetBackgroundAndCorsHeaders`, `RaceAtlas_DecodesDeltaAnimatedGifHonoringKeepAndRestorePrevious`, `RaceAtlas_ExtractsVideoPosterWithOpenCvSharp`, `RaceAtlas_EnforcesPxWhitelistSecurityAndScrolllerEndpoint`, `RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes`, `RaceAtlas_AppliesExifLeftTopAndRightBottomInsideTileBounds`, `MediaAtlas_AliasServesAssetsFoldersTcFolderScrolllerAndWindowsWebView2Origins`, `MediaAtlas_NormalizesShortGifDelaysAndPreservesSlowFractionalFps`.
+
+### GlowRenderProofTests.PadlockGlowIsTheGlyphsBakedShadow
+
+[Linux shard 5](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020963) saw zero changed pixels at height 900 despite all four baked shadow bounds passing. The outgoing view is removed on a composition update in MainShellWindow.TabTransitions. Draining dispatcher jobs alone does not publish that update. Use the existing HeadlessFrame.Publish after the tab transition and scroll, sample the lit strip while it is visible and assert its coordinates did not move between frames. The original pixel count, contrast and bake bounds stay in force. Whether a stale frame explains that particular failure is not confirmed.
+
+### Unchanged game deadline
+
+`GameWindowTests.Classic_PanicSettlesOrTimesOut(responds: False)` measured 3,297 ms against a maximum of 2,999 ms. The timer includes both the close and the dispatcher returning. The record cannot distinguish late cleanup from a real overrun. Keep the existing game test and production code intact.
+
 ## Mac pipe fixtures
 
 [The first Mac run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53200198949/job/164745362742) rejected six socket paths longer than the platform limit. On macOS only, test peers now connect to the compact per-user and per-profile names. The other platforms keep the old literal independently of the app. No payload, timing, ownership or release assertion changes.
@@ -45,3 +118,50 @@ This applies to `SingleInstanceTests` and the following cases.
 - `AcknowledgedSenderKeepsItsGateUntilThePipeCloses`, `SenderKeepsTheQueueUntilThePrimaryDropsItsConnection`, `ConcurrentLaunchesAllReachABusyPrimaryAndNoneKillsIt` and both `LegacyClientCanCloseAfterAckAndNextLaunchStillReachesPrimary` cases require the actual listener name.
 - `AcknowledgementIsKeptUntilClientConfirmsReceipt` uses an independent GUID. Its test-only socket also exceeded 104 bytes. The entire GUID remains part of the name input.
 - `ThePipeOfTheCopyWithoutTheMutexFits` still checks the one-character difference and platform budget. `MacPipeNameTests.DarwinPipeNamesFitWithLongProfilesAndKeepRolesSeparate` adds a byte-count check with the Darwin prefix and independent identities.
+
+## Mac fixture evidence
+
+These entries describe the corresponding Mac changes as they are integrated. The changes do not replace the snapshot references, lower similarity thresholds, remove assertions or add platform skips. Sources include [the initial Mac run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53200198949), [the follow-up](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53235266710/job/164857626716) and [the focused Mac fixtures](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53236906545/job/164862924272). The last run also exposed a separate concurrent web profile fault.
+
+### Bitmap byte order
+
+The card check expected RGB `7a86ff` and read `ff867a` from the Mac render. Red and blue are in opposite positions. The affected tests read a native pixel buffer as BGRA. Copying pixels preserves the source format. On Mac only, convert declared RGBA8888 to BGRA8888 before reading those channels. BGRA stays byte-identical and any other format fails. Alpha, coordinates, masks, drawn pixels, expected colors and tolerances stay the same. The same reader also serves the following checks, including tests which already passed.
+
+| Test class | Methods using the changed copy or its helper |
+| --- | --- |
+| `BubbleSkinPaintersTests` | `TheFieldDrawsAChampagneBubbleOnItsGoldTintedSprite` |
+| `BillboardCtaTests` | `CtaShineLeavesOpaqueLabelPixelsUnchanged`, `CtaShineStaysInsideTheFacesRoundedCorners` |
+| `BubbleBaublesSkinTests` | `TheFieldDrawsTheOrnamentInPlaceOfTheSpriteAtTheBubblesFade` |
+| `BubbleNatashaTests` | `A_red_bubble_draws_in_the_field` |
+| `BubbleOverlayTests` | `Pop_draws_particles_above_the_sprite_with_screen_scaling`, `Frozen_chaos_bubble_draws_an_aura_that_clears_on_thaw`, `Ripe_froth_draws_a_gold_rim` |
+| `AmbientFxSkiaCompositingTests` | `LayerSharesSkiaPlusCompositingWithGlowBreath`, `SharedPlusLayerIsolatesBackgroundGlowCoreAndSheenAngle` |
+| `DareLookTests` | `OpenBlankUnderlineIsDashed`, `SlipScallopsAreHolesShowingTheDesk` |
+| `FlashBubbleChaosFrothTests` | `A_froth_carrier_draws_the_pictures_it_took_in` |
+| `QuestClipboardArtTests` | `GlintHasWpfOffsetDutyCycleSlantAndGradient`, `StampIsDrawnOnlyDuringItsBeatsAndUsesRotation`, `StampWearsWpfsPadInkAndCastsItsShadowOnTheSlip`, `MotionOffKeepsThePlayedFrameAndResumeStartsThere`, `SceneActuallyDrawsItsGlintAndStampAtTheirPhases`, `RaisedAndPressedPlatesReverseLightingAndOnlyRaisedCastsTwoShadows`, `HaloRendersWaitingGoldAtWpfPulseEndpoints` |
+| `PossessionReorderDoorsTests` | `CoveredContainerDoorsMoveAndRemainClickable` |
+| `PremiumSparkTests` | `TheBasicCardPaintsGold` |
+| `VaultMotesTests` | `VaultLayerGuardSkipsDrawWhenFlagCleared`, `VaultMotesAddHaloCoreAndGlintInIsolatedSkiaLayer` |
+| `WindowConfirmationParityTests` | `RenderedCardAndRealButtonClicksMatchWpf` |
+
+### Native libraries and operating system diagnostics
+
+- `OnnxRuntimeSplitTests.OcrAndSherpaEachRunASessionOnTheirOwnOnnxRuntimeInOneProcess` ran both sessions but the Windows module-name filter returned an empty set on the Mac. Inspect the loaded Mach-O images through dyld. [The hosted runtime measurement](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53246483600/job/164893615360) found exactly one `libonnxruntime.1.24.4.dylib` and one `libonnxruntime.dylib`. Require that exact list and the actual 1.32 runtime version. Keep both inference calls, the checked VAD fixture and the Windows and Linux checks. Packaged OCR has its own synthetic input test.
+- `UiThreadStackCaptureTests.LinuxNamesWhyThereIsNoStack` reached the non-Windows branch on Mac. There is no Linux thread count in procfs there. Require the Mac explanation and thread total, and reject a Linux label on Mac. [Diagnostic fixture run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53236495414/job/164861620008).
+
+### Clocks and worker availability
+
+- `EmiDeskSummonTests` assumed every delayed turn took 20 ms, even when the headless renderer consumed substantial time inside it. The initial Mac run missed the wake state in four cases. Use a monotonic clock on Mac, also counting time spent rendering, while keeping the original target intervals, state transitions and assertions. The shared pump is used by `MutePromptReentryIsGuarded`, `SettingsSwitchOffDismissesHer`, `DismissBeforeSmokeEndsCannotRestartWake`, `PanicCompletesDismissalExactlyOnce`, `LeftClickDuringWakeCompletesSummonAndPats`, `SayDuringDismissalCannotCancelTheOutro`, `InterruptedWakeFinishesOnceAndLaterLinesEatPats`, `PresentationAbandonsDismissalAndLeavesHerUsable`, `PanicEntryCancelsHerChain`, `SummonCountsAndRestoresHerSavedPlace`, `DockMiniFaceMirrorsHerWhileOut`.
+- `EmiBookOfferTests.RearmBrakesAndStop` received both scheduled offers in two Mac runs. The first timer could run before the second call when the test released the dispatcher for 40 ms. Use a 40 ms Mac dispatcher timer alongside the real 80 ms offer. Leave the dispatcher free and assert that no event preceded rearming. The following wait, brakes, reason and single-offer expectation remain in place.
+- `WebAssetServerTests.RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes` returned a 504 for two of three deliberately blocked requests in the follow-up. The fixture blocks three decoders and needs concurrent server handlers and a page request. On Mac raise the thread pool minimum to 12 when needed and restore it in finally. Retain the 250 ms budget, page assertion, decode semaphore and mandatory timeout for the stuck decoder. The precise contribution of worker startup to the original run is not confirmed.
+
+### Platform release feeds
+
+[Updater and content tests](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53237340546/job/164864319553) check fixture feeds without downloading an update.
+
+- `AppUpdaterTests.LinuxPillShowsVersionOpensPageAndNeverDownloads` previously offered only Linux and Windows. Add a Mac package with a misleading page URL. On Mac require the canonical Mac release page. Linux must still open the same Linux page, Windows keeps the existing skip and neither notification path may fetch an installer.
+- `UpdateCheckFallbackTests.TheFallbackPageIsWpfsOnWindowsAndNeverTheWindowsBuildOnLinux` follows the renamed offered-package field. The condition, expected URLs and fallback calls are otherwise unchanged.
+
+
+### Fake wake calibration callback
+
+`SherpaWakeCaptureTests.CalibrationPicksStrictestThresholdThatCatchesSaysAndClosesMic` failed with a null reference in its buffer loop on [Windows shard 7](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53191736389/job/164868536492) after the two baseline runs. The fake clears its callback on disposal. The fifth utterance completes after 10 silence buffers of 50 ms cross the 480 ms boundary. The fixture still delivers 12 and dereferenced the cleared field again. Capture the typed callback once and deliver every original buffer, including both late ones. Keep the 5 of 5 message, 0.20 threshold and one disposal, and also require that the fake released its callback. No change to production capture.
