@@ -52,7 +52,7 @@ internal sealed class ProbeApp : Application
     public static int Main(string[] args)
     {
         if (!OperatingSystem.IsMacOSVersionAtLeast(15) || RuntimeInformation.ProcessArchitecture != Architecture.Arm64
-            || args.Length != 3 || args[1] is not ("write" or "restart" or "emptyFolder")) return 2;
+            || args.Length != 3 || args[1] is not ("write" or "restart" or "emptyFolder" or "counter")) return 2;
         Results["pid"] = Environment.ProcessId;
         file = Path.GetFullPath(args[1] + ".json");
         try
@@ -91,7 +91,9 @@ internal sealed class ProbeApp : Application
                 Step("dispatcher-access");
                 if (!Dispatcher.UIThread.CheckAccess() || MacWindow.pthread_main_np() == 0) throw new InvalidOperationException();
                 var args = desktop.Args!;
-                await Measure(new Uri($"http://127.0.0.1:{ushort.Parse(args[0])}/home"), args[1] == "write");
+                var url = new Uri($"http://127.0.0.1:{ushort.Parse(args[0])}/home");
+                if (args[1] == "counter") await MeasureCounter(url);
+                else await Measure(url, args[1] == "write");
                 exit = 0;
             }
             catch (NotSupportedException) { Results["unsupported"] = stage; exit = 0; }
@@ -99,6 +101,89 @@ internal sealed class ProbeApp : Application
             catch (Exception e) { Failure(e); }
             finally { Step(stage); desktop.Shutdown(); }
         });
+    }
+
+    // A synthetic page and a replacement adapter use the same isolated origin.
+    // Read only WKWebView.isHidden and a fixed in-page marker. No screen images.
+    private static async Task MeasureCounter(Uri url)
+    {
+        static void Check(string name, bool pass)
+        {
+            Results[name] = pass;
+            if (!pass) throw new InvalidOperationException();
+        }
+
+        static bool Hidden(IAppleWKWebViewPlatformHandle page)
+        {
+            var view = page.GetWKWebViewRetained();
+            if (view == IntPtr.Zero) throw new InvalidOperationException();
+            try { return MacWebNative.Hidden(view, MacWebNative.Sel("isHidden")) != 0; }
+            finally { MacWebNative.Send(view, MacWebNative.Sel("release")); }
+        }
+
+        var visibility = new MacWebVisibility();
+        var window = new Window { Width = 440, Height = 290 };
+        try
+        {
+            foreach (var phase in new[] { "first", "replacement" })
+            {
+                Step("counter-" + phase);
+                var view = new NativeWebView();
+                var created = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                bool isolated = false;
+                view.EnvironmentRequested += (_, e) => isolated = e is AppleWKWebViewEnvironmentRequestedEventArgs apple &&
+                    WebViewProfile.ApplyApple(apple, Path.Combine(CorePaths.UserData, WebViewProfile.HomeFolderName));
+                view.AdapterCreated += (_, _) => created.TrySetResult(true);
+                view.NewWindowRequested += (_, e) => e.Handled = true;
+                view.NavigationStarted += (_, e) =>
+                {
+                    if (e.Request != url || !SandboxNet.Allows(e.Request)) e.Cancel = true;
+                };
+                view.NavigationCompleted += (_, e) =>
+                {
+                    if ((e.Request ?? view.Source) == url) loaded.TrySetResult(e.IsSuccess);
+                };
+                window.Content = view;
+                if (!window.IsVisible) window.Show();
+                await created.Task.WaitAsync(Limit);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Check(phase + "Profile", isolated);
+                if (view.TryGetPlatformHandle() is not IAppleWKWebViewPlatformHandle page)
+                    throw new InvalidOperationException();
+
+                if (phase == "replacement")
+                {
+                    Check("reapplied", visibility.GameCut && visibility.Apply(page, true) && Hidden(page));
+                    visibility.GameCut = false;
+                    Check("stillHidden", visibility.Apply(page, false) && Hidden(page));
+                    Check("restored", visibility.Apply(page, true) && !Hidden(page));
+                }
+
+                view.Source = url;
+                Check(phase + "Navigation", await loaded.Task.WaitAsync(Limit));
+                async Task<string?> Invoke(string code) => await view.InvokeScript(code);
+                async Task<bool> Marker(string code) =>
+                    (await Invoke(code).WaitAsync(Limit))?.Trim('"') == "counter";
+                Check(phase + "Script", await Marker("window.ccpProbe = document.title"));
+                visibility.GameCut = true;
+                Check(phase + "Cut", visibility.Apply(page, true) && Hidden(page));
+                Check(phase + "Alive", await Marker("window.ccpProbe"));
+                if (phase == "first")
+                {
+                    window.Content = null;
+                    visibility.Detach();
+                }
+                else
+                {
+                    visibility.GameCut = false;
+                    Check("thawed", visibility.Apply(page, true) && !Hidden(page));
+                    Check("sameDocument", await Marker("window.ccpProbe"));
+                }
+            }
+            Results["counterPassed"] = true;
+        }
+        finally { window.Close(); }
     }
 
     private static async Task Measure(Uri url, bool write)
