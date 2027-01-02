@@ -684,10 +684,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 182f9049a8a68973ed3efff49cfa713c739c9fb3
+          ref: 2464ebc952086c618067a000b7cf8d0aadecee3e
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "182f9049a8a68973ed3efff49cfa713c739c9fb3" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "2464ebc952086c618067a000b7cf8d0aadecee3e" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
