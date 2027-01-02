@@ -21,6 +21,18 @@ public sealed class MacOpenDocumentsTests
     public void PreviewSchemeOnlyNamesTheTwoExistingSurfaces(string raw, string? expected) =>
         Assert.Equal(expected, MacOpenDocuments.Surface(new Uri(raw)));
 
+    [Theory]
+    [InlineData(true, true, true, true, false, false, true)]
+    [InlineData(false, true, true, true, false, false, false)]
+    [InlineData(true, false, true, true, false, false, false)]
+    [InlineData(true, true, false, true, false, false, false)]
+    [InlineData(true, true, true, false, false, false, false)]
+    [InlineData(true, true, true, true, true, false, false)]
+    [InlineData(true, true, true, true, false, true, false)]
+    public void NavigationRequiresAnIdleReadyPanel(bool ready, bool enabled, bool welcomed,
+        bool accepted, bool locked, bool busy, bool allowed) =>
+        Assert.Equal(allowed, MacOpenDocuments.Eligible(ready, enabled, welcomed, accepted, locked, busy));
+
     [Fact]
     public void ALocalDocumentMustBeOneExistingModWithNoArguments()
     {

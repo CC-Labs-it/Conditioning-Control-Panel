@@ -18,20 +18,19 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // authorize a session, import a path, choose a game or carry account information.
 internal sealed class MacOpenDocuments : IDisposable
 {
-    private readonly HandoffQueue _handoffs;
     private IActivatableLifetime? _lifetime;
     private Uri? _pending;
     private bool _ready;
     private bool _disposed;
 
-    private MacOpenDocuments(HandoffQueue handoffs) => _handoffs = handoffs;
+    private MacOpenDocuments() { }
 
-    internal static MacOpenDocuments? Create(HandoffQueue handoffs) =>
+    internal static MacOpenDocuments? Create() =>
         OperatingSystem.IsMacOSVersionAtLeast(15) && !SandboxNet.Active &&
         Environment.GetEnvironmentVariable("CI") is null &&
         Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null &&
         Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null
-            ? new(handoffs) : null;
+            ? new() : null;
 
     internal void Attach()
     {
@@ -69,29 +68,30 @@ internal sealed class MacOpenDocuments : IDisposable
     private void Activate(object? sender, ActivatedEventArgs args)
     {
         if (_disposed || SandboxNet.Active) return;
-        if (args is ProtocolActivatedEventArgs protocol && Surface(protocol.Uri) is { } kind)
-        {
-            _ = Forward(kind);
-            return;
-        }
-        if (args is FileActivatedEventArgs files && files.Files.Count == 1 &&
-            files.Files[0] is IStorageFile file)
-        {
-            var uri = file.Path;
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (_disposed) return;
-                if (_ready) Open(uri);
-                else _pending ??= uri;
-            });
-        }
+        if (args is ProtocolActivatedEventArgs protocol && Surface(protocol.Uri) != null)
+            Schedule(protocol.Uri, false);
+        else if (args is FileActivatedEventArgs files && files.Files.Count == 1 &&
+                 files.Files[0] is IStorageFile file && file.Path is { IsAbsoluteUri: true } uri && uri.IsFile)
+            Schedule(uri, true);
     }
 
-    private async Task Forward(string kind)
+    private void Schedule(Uri uri, bool document) => Dispatcher.UIThread.Post(() =>
     {
-        try { await _handoffs.Enqueue(kind); }
-        catch (Exception ex) { Serilog.Log.Debug("Mac activation unavailable ({Type})", ex.GetType().Name); }
-    }
+        if (_disposed) return;
+        // A protocol event cannot enter the document path or the other way round.
+        if (document ? !uri.IsFile : Surface(uri) == null) return;
+        if (_ready) Open(uri);
+        else _pending ??= uri;
+    });
+
+    internal static bool Eligible(bool ready, bool enabled, bool welcomed, bool ageAccepted,
+        bool locked, bool busy) => ready && enabled && welcomed && ageAccepted && !locked && !busy;
+
+    private bool CanOpen(MainShellWindow panel) => !_disposed && !SandboxNet.Active &&
+        ReferenceEquals(MainShellWindow.Current, panel) &&
+        Eligible(_ready, panel.IsEnabled && panel.OwnedWindows.Count == 0,
+            CoreSettings.Current.Welcomed, CoreSettings.Current.HasAcceptedAgeVerification,
+            MainShellWindow.LockdownActive, CoreEngine.IsRunning || CoreSession.IsSessionRunning);
 
     internal void Ready() => Dispatcher.UIThread.Post(() =>
     {
@@ -104,25 +104,30 @@ internal sealed class MacOpenDocuments : IDisposable
 
     private void Open(Uri uri)
     {
+        // Recheck on the UI thread after startup, before even asking the launcher
+        // to navigate. An external activation must not generate a close attempt.
+        if (MainShellWindow.Current is not { } current || !CanOpen(current)) return;
+        if (Surface(uri) is { } kind)
+        {
+            LauncherWindow.RouteHandoff(current, kind);
+            return;
+        }
         // Never install from the activation event. The normal drop flow reads the
         // manifest and requires the same name-and-author confirmation as a user drop.
-        if (!CanImport() || ModPath(uri) is not { } path) return;
+        if (ModPath(uri) is not { } path) return;
         if (LauncherWindow.Instance is { IsVisible: true } launcher)
             launcher.OpenPanel(panel => _ = Confirm(panel));
-        else if (MainShellWindow.Current is { } panel)
+        else
         {
-            if (!panel.IsVisible) panel.ShowFromTray();
-            _ = Confirm(panel);
+            if (!current.IsVisible) current.ShowFromTray();
+            _ = Confirm(current);
         }
-
-        bool CanImport() => !_disposed && !SandboxNet.Active && !MainShellWindow.LockdownActive &&
-            CoreSettings.Current.HasAcceptedAgeVerification;
 
         async Task Confirm(MainShellWindow target)
         {
             try
             {
-                if (CanImport() && target.IsVisible && target.IsEnabled && ModPath(uri) == path)
+                if (CanOpen(target) && target.IsVisible && ModPath(uri) == path)
                     await target.ImportDroppedFilesAsync([path]);
             }
             catch (Exception ex) { Serilog.Log.Debug("Mac mod handoff failed ({Type})", ex.GetType().Name); }

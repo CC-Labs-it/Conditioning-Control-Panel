@@ -564,7 +564,7 @@ namespace ConditioningControlPanel.Avalonia
             }
 
             // WPF App.xaml.cs:4069: end protection after initialization, not an intermediate splash frame.
-            using var documents = OperatingSystem.IsMacOS() ? Platform.MacOpenDocuments.Create(handoffs) : null;
+            using var documents = OperatingSystem.IsMacOS() ? Platform.MacOpenDocuments.Create() : null;
             App.DesktopStartupCompleted = () =>
             {
                 instance.EndStartupPhase();
