@@ -77,3 +77,33 @@ Use the existing test-only constructor with a fresh temporary settings path. It 
 - `TheTitleSample_IsWiderThanTheAntiRepeatWindow`
 - `TheStockBambiPrompt_NamesMediaOnRequest_NotAsAStandingOrder`
 - `GenericModBranch_IsUnchanged`
+
+## Isolation of the remaining baseline cases
+
+No assertion, timeout, media, test input or product path changes in these three classes. The exact scheduler order during the failures is not confirmed.
+
+### LockCardVoiceTests
+
+The dead-mic case timed out in [run 1](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827817) and [run 2](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020904) at line 58. The card and speech engine are shared while the test yields. Other fixtures can close all cards during the three listens. Use the existing non-parallel collection for this class.
+
+Tests in this fixture include `SpeakingThePhraseCompletesTheCard`, `AWrongPhraseKeepsTheCardOpen`, `SixUnavailableAttemptsFallBackToTyping`, `ADeadMicrophoneFallsBackToTyping`, `APhraseTheModelNeverHearsFallsBackToTyping`, `FiveMissesInARowFallBack`, `FourMissesThenAMatchDoNotFallBack`, `SilenceAndLouderNeitherCountNorResetAMissRun`, `ADeadMicFallsBackAfterTheThirdSilentListen`, `AQuietRealMicNeverFallsBack`, `AnythingHeardResetsTheCount`, `ClosingMidListenClosesTheMic`, `WithoutConsentTheMicNeverOpens`, `NoModelHintNamesTheLinuxFolder`, `VoiceHintsUseSentences`, `VoiceHintsTranslateEveryStateAndFormatModelPaths`.
+
+### VoiceCommandsTests
+
+The [panic case](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827992) failed in cleanup at line 519 while waiting for the engine to stop. The shell can post a startup refresh that reads the still-enabled input modes. Disarm both modes in the fixture after the body and explicit stop, keep the full five-second check and restore everything in a finally block.
+
+Tests in this fixture include `TheDroneModHasSpokenMantras`, `QueuedPushToTalkCannotStartAfterVoiceStop`, `DeviceReopenCancelsWakeWaitAndRespectsRevokedConsent`, `TheWakePhraseInTheWavOpensTheCommandListen`, `WithoutEntitlementOrConsentTheMicNeverOpens`, `StopRevokeAndLapseEachCloseTheMic`, `RevokingMidCommandClosesTheMicForGood`, `HelpSpeaksTheAuthoredLineAndTheTabNamesOnlyRunnableCommands`, `PanicAbortsTheCaptureButTheLoopStaysArmed`, `InlineCommandFixtureDoesNotProduceBackgroundStops`, `TheSpokenSafeWordReachesAsFarAsThePanicKeyUnderLockdown`, `TakeoverSpokenMantraHeardInTheWavCreditsXp`, `PanicBeforeTheMantraListenKeepsTheMicShut`, `AVoicedPromptHoldsTheMicUntilHerClipEnds`, `AWakeTurnWithNoCommandFallsBackToAMantraOnlyWhenOn`, `RevokeOrPanicDuringTheMantraListenClosesTheMic`.
+
+### WebAssetServerTests
+
+The [atlas request](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020891) hit the real decode deadline and returned 504. WebAssetServer queues the work inside its fixed three-second budget while unrelated tests can force collections. Run this class alone, including the cold decoder and timeout tests. HTTP 200 and the original pixel checks are still required.
+
+Tests in this fixture include `M4v_is_served_as_video_for_the_browser_gate`, `ServesOneByteRange_AsWebView2DoesForSeekingMedia`, `ServesWithToken_AndCookieCarriesLaterLoads`, `RefusesWithoutToken_WrongToken_AndForeignHost`, `NeverResolvesOutsideRoot`, `RefusesSymlinksThatLeaveTheRoot`, `AssetsServeMediaThroughALinkedFolderOutsideTheRoot_ButNotSecrets`, `AssetsServeALinkIntoAHiddenFolderOrTheDefaultLibrary_ButNothingHiddenPastIt`, `ThePickedTcFolderServesLinkedMedia_ButNotOtherFilesOrTheProfile`, `AssetLinkWithDotDotAfterAFolderLink_DoesNotEscapeTheRoot`, `WhisperHosts_ServeOnlyAudioWithToken_AndRefuseTraversalAndLinks`, `ArtPrefix_ServesShippedImagesWithCookie_AndConfinesPaths`, `SharedServer_ServesTheShippedIntakePage`, `ArcademySpiralScripts_RewriteOnServe_ForGetAndHead_AndServeSavedLoomGif`, `DressingRoomFilesComeOnlyFromHerFolder`, `RaceAtlas_DecodesStillPngWithCabinetBackgroundAndCorsHeaders`, `RaceAtlas_DecodesDeltaAnimatedGifHonoringKeepAndRestorePrevious`, `RaceAtlas_ExtractsVideoPosterWithOpenCvSharp`, `RaceAtlas_EnforcesPxWhitelistSecurityAndScrolllerEndpoint`, `RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes`, `RaceAtlas_AppliesExifLeftTopAndRightBottomInsideTileBounds`, `MediaAtlas_AliasServesAssetsFoldersTcFolderScrolllerAndWindowsWebView2Origins`, `MediaAtlas_NormalizesShortGifDelaysAndPreservesSlowFractionalFps`.
+
+### GlowRenderProofTests.PadlockGlowIsTheGlyphsBakedShadow
+
+[Linux shard 5](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020963) saw zero changed pixels at height 900 despite all four baked shadow bounds passing. The outgoing view is removed on a composition update in MainShellWindow.TabTransitions. Draining dispatcher jobs alone does not publish that update. Use the existing HeadlessFrame.Publish after the tab transition and scroll, sample the lit strip while it is visible and assert its coordinates did not move between frames. The original pixel count, contrast and bake bounds stay in force. Whether a stale frame explains that particular failure is not confirmed.
+
+### Unchanged game deadline
+
+`GameWindowTests.Classic_PanicSettlesOrTimesOut(responds: False)` measured 3,297 ms against a maximum of 2,999 ms. The timer includes both the close and the dispatcher returning. The record cannot distinguish late cleanup from a real overrun. Keep the existing game test and production code intact.

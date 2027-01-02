@@ -2,24 +2,44 @@
 
 Two independent runs pin every checkout to `9fcb7eaee4dbb7b09c4932e7ce329c3fa708a1ad`. Each runner checks HEAD before starting. Later test groups still run after earlier failures and every failed step stays red. The temporary workflow is excluded from integration.
 
-| Original revision | Windows | Linux | UI |
+| Run | Windows application suite | Linux snapshot and render | Linux shard 4 |
 | --- | --- | --- | --- |
-| [First run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857) | [Application suite failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827610), later tests running | [In progress](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827509) | Pending |
-| [Second run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315) | [Application suite failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020885), later tests running | [In progress](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021047) | Pending |
+| [First](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857) | [4 cases, 10 background errors](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827610) | [1 snapshot, 348 of 367 rendered](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827509) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827817) |
+| [Second](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315) | [4 cases, 10 background errors](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020885) | [1 snapshot, 348 of 367 rendered](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021047) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020904) |
 
-The original app suite failed on both Windows runners. Its final job logs and the remaining groups are still pending. No incomplete job counts as a pass and no classification bypasses a required check.
+## Repeated on both runs
 
-### Confirmed intermittent cases
+- `ConditioningControlPanel.Tests.NavStripPolishTests.PlayPillsFollowThePageOrder`
+- `ConditioningControlPanel.Tests.SectionTabStripTests.EveryPageLightsTheRightPill(tab: "gradedintake", pill: "playsessions")`
+- `ConditioningControlPanel.Tests.SectionTabStripTests.EveryPageLightsTheRightPill(tab: "lockdown", pill: "playsessions")`
+- `ConditioningControlPanel.Tests.SectionTabStripTests.TheActivePillAndTheBreadcrumbFollowTheTab`
+- `CCP.Avalonia.Snapshot.Tests.VerifiedRowSnapshotTests.VerifiedRowRenderIsLocked(rowId: "release-content-mod-manager-rows")`
+- `CCP.Avalonia.Tests.LockCardVoiceTests.ADeadMicrophoneFallsBackToTyping`
 
-Both runs completed the affected shards. The first run's corresponding shards passed. The second run named these failures.
+Each Windows run also logged ten unnamed xUnit catastrophic failures with the same ArgumentNullException. The [temporary trace](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231161853/job/164844332851) reached the scheduled save on a settings fixture created without its constructor. These were additional to the four navigation cases.
+
+Both render runs failed on the same 19 views. FeatureButton looked up an empty scene key and the other 18 had no parameterless constructor.
+
+`CatalogueCard`, `FeatureButton`, `FeatureFace`, `FeatureScene`, `FeatureSign`, `NeonChip`, `NeonNudgeCard`, `NeonTile`, `ProfileCardExport`, `StreetBar`, `StreetBulbs`, `StreetButton`, `StreetEmi`, `StreetFx`, `StreetMap`, `StreetScene`, `StreetSign`, `StreetStage`, `StreetText`.
+
+## Confirmed intermittent cases
+
+Both runs completed these shards. The same cases failed in only one run.
 
 | Test | First run | Second run |
 | --- | --- | --- |
+| `VoiceCommandsTests.PanicAbortsTheCaptureButTheLoopStaysArmed` | [Linux 8 teardown timed out](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827992) | [Passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021005) |
 | `ExploreGuideTests.TheStreetConnectsHomeStudioAndTheMap` | [Linux 2 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827606) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021042) |
 | `ExclusivesVaultClickTests.PointerClickPressesAndOpensAfterTheWpfDelay` | [Linux 2 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827606) | [Failed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844021042) |
 | `WebAssetServerTests.RaceAtlas_ExtractsVideoPosterWithOpenCvSharp` | [Windows 8 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827850) | [Expected OK, received GatewayTimeout](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020891) |
+| `GameWindowTests.Classic_PanicSettlesOrTimesOut(responds: False)` | [Linux 5 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827879) | [3,297 ms exceeded 2,999 ms](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020963) |
+| `GlowRenderProofTests.PadlockGlowIsTheGlyphsBakedShadow(height: 900)` | [Linux 5 passed](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164843827879) | [0 halo pixels](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164844020963) |
 
 The poster request's timeout is measured. Its cause is not confirmed. The expected response remains unchanged.
+
+Each of the nine-shard sets accounted for 14,236 of 14,236 cases in both runs. The first run verified [Windows](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164858877480) and [Linux](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231006857/job/164858877473). The second verified [Windows](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164866510913) and [Linux](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53231067315/job/164866510959). These counts measure coverage, including failed cases.
+
+On the repair branch [Windows](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53233692980/job/164852497294) ran 15,589 application tests with 15,577 passed, 12 already skipped and no catastrophic errors. [Linux](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53233692980/job/164852497243) passed the snapshot and render gates. The dead-microphone fixture still failed on [shard 4](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53233692980/job/164852497453) before its isolation change. The same fixture [passed in the previous run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53233030087/job/164850287565), so the failure is intermittent even though it recurred on both clean runs.
 
 ## Prior evidence, separate from the two pinned runs
 
