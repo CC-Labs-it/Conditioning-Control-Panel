@@ -24,6 +24,20 @@ The [first test group](https://github.com/CC-Labs-it/Conditioning-Control-Panel/
 
 The [last shard](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53200198949/artifacts/18432920923) accounts for 141 failures. In 114 cases the first error names OpenCV availability or initialization and six name LibVLC loading. Across the complete run, 32 failures report that the certificate loader cannot use EphemeralKeySet. Six single-instance cases explicitly report a Unix socket path longer than the platform limit. These counts describe the observed errors. Additional causes remain unconfirmed.
 
+## Follow-up runs
+
+The [window-only screenshot and report](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53236906545/artifacts/18440492368) from [job 164862924272](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53236906545/job/164862924272) show the real dashboard at 68e59f4f3d4dc4282d4c238e107ce323f7162073, PID 4379, window 32. The dashboard was inspected. The runner used an isolated profile without driving the UI or starting a session. This covers startup and visible layout only.
+
+The [packaging check](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53234911587/job/164856475142) verified 308 nested signatures, the outer seal and the extracted ZIP with ad hoc signing. Its foreground splash check ran with PID 8660. This test did not use a distribution identity or notarization.
+
+The [WebKit runner](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53233484203/job/164851805329) verified a marker after restart and its absence with a different folder. That establishes profile separation on the local fixture. Revoking a profile's identity does not prove that the system erased the underlying data store.
+
+The [native checks](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53232767829/job/164849477988) passed 56 media and camera-fixture cases, 103 shared loopback cases and 49 instance cases. No microphone, camera, loudspeaker or private account was required. The [path and pixel run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53235266710/job/164857626716) passed 46 focused engine cases. Two original image snapshots remained different at the unchanged threshold. Focused runs cannot be subtracted from the original failure count.
+
+The [subsequent combined test](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53238546623/job/164868175419) checked out `55a26361b9212d06f65a55fe46ba4abb66f05609`. The [dashboard](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53238546623/artifacts/18442210679) for PID 4793, window 32 was inspected. The [local Home fixture](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53238546623/artifacts/18441896146) passed all 26 programmatic checks, including restart, switching folders, main-frame injection and exclusion of a loaded child frame. The same run passed 16 shared cases and 64 UI cases with nine existing skips. No external page or account was used.
+
+A separate [mounted disk check](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53237655643/artifacts/18441851061) at `2d65090515` verified 323 nested signatures. It saw the foreground splash and a successful exit on SIGTERM, with a generic permission-denied diagnostic whose origin is not confirmed. All 39 large-file placeholders remained placeholders. The ad hoc test retained only the small diagnostic.
+
 ## Failed methods
 
 Each row counts individual failed cases, including theory rows. Test arguments, profile paths and raw output are omitted. This inventory does not authorize skips or change the Windows or Linux baseline.
