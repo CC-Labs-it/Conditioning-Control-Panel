@@ -185,8 +185,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
             {
                 // Even the original file could belong to a different Space. Leave
                 // manual fit changes alone and retain only ambiguous display records.
-                if (uncertain && active != null && now.Path != active.Path && now.Path != pending?.Path)
-                    deferred.Add(original);
+                if (uncertain && (active != null || pending != null)) deferred.Add(original);
                 continue;
             }
             if (now == original.Picture) continue;
