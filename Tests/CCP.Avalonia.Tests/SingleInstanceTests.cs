@@ -136,7 +136,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.ShowAckTimeoutMs = 500;
                 SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
                 var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
-                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                var pipe = FixturePipe(suffix);
                 using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
                 primary!.EndStartupPhase();
                 // A queued launch's handle, open before the takeover: the gate outlives the claiming launch's own handle.
@@ -189,7 +189,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.CloseOlder = () => 0;
                 SingleInstance.ShowAckTimeoutMs = 500;
                 var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
-                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                var pipe = FixturePipe(suffix);
                 using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
                 primary!.EndStartupPhase();
                 // A queued launch's handle, open before the takeover: the gate outlives the claiming launch's own handle.
@@ -496,12 +496,16 @@ namespace CCP.Avalonia.Tests
 
         /// <summary>Row C83 c: a stand-in primary on this suffix's names. The calling thread holds the instance mutex, so a
         /// Claim from another thread finds it taken and sends its request on the product's own path.</summary>
+        // Keep the historical protocol literal independent of production on Windows and Linux.
+        static string FixturePipe(string suffix) => OperatingSystem.IsMacOS() ? SingleInstance.ShowPipe(suffix) :
+            "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+
         static (Mutex Instance, string Pipe) StandInPrimary(string suffix)
         {
             var name = SingleInstance.MutexName + suffix;
             var mutex = SingleInstance.UnixMutexOptions() is { } options
                 ? new Mutex(true, name, options, out _) : new Mutex(true, name, out _);
-            return (mutex, "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix);
+            return (mutex, FixturePipe(suffix));
         }
 
         /// <summary>A launch on another thread, as another process would be; Claim's result lands in the returned box.</summary>
@@ -569,7 +573,7 @@ namespace CCP.Avalonia.Tests
                 // Claim queues the listener. Complete one bare handoff before racing the ten payloads.
                 var limit = TimeSpan.FromSeconds(60);
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                var pipe = FixturePipe(suffix);
                 using (var ready = new NamedPipeClientStream(".", pipe, PipeDirection.InOut,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
@@ -642,6 +646,7 @@ namespace CCP.Avalonia.Tests
         public async Task AcknowledgementIsKeptUntilClientConfirmsReceipt()
         {
             var name = "ccp_ack_test_" + Guid.NewGuid().ToString("N");
+            if (OperatingSystem.IsMacOS()) name = SingleInstance.ShowPipe(name);
             await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
                 PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -671,7 +676,7 @@ namespace CCP.Avalonia.Tests
             using var shown = new CountdownEvent(2);
             using var primary = SingleInstance.Claim(suffix, _ => { shown.Signal(); return Task.CompletedTask; });
             if (!startup) primary!.EndStartupPhase();
-            var name = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            var name = FixturePipe(suffix);
             using (var legacy = new NamedPipeClientStream(".", name, PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             {
@@ -1510,7 +1515,7 @@ namespace CCP.Avalonia.Tests
         {
             var suffix = SingleInstance.SuffixFor("/home/u/ccp-profile", preview: false);
             Assert.Equal(13, suffix.Length);
-            var show = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            var show = FixturePipe(suffix);
             var pipe = SingleInstance.UnownedPipe(suffix);
             Assert.Equal(show.Length + 1, pipe.Length);
             Assert.NotEqual(show, pipe);

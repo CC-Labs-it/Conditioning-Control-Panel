@@ -37,7 +37,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Row C89: the pipe the copy that runs without the instance mutex answers on. Its prefix differs from
         /// the show pipe's, so no user name makes the two names equal.</summary>
         internal static string UnownedPipe(string suffix) =>
+            OperatingSystem.IsMacOS() ? MacPipeName(Environment.UserName, suffix, true) :
             "ConditioningControlPanel_ShowWindow_Unowned_" + Environment.UserName + suffix;
+
+        internal static string ShowPipe(string suffix) =>
+            OperatingSystem.IsMacOS() ? MacPipeName(Environment.UserName, suffix, false) :
+            "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+
+        // .NET adds CoreFxPipe_ under the user's long Darwin temporary directory.
+        // Bound both names in ASCII bytes without truncating the user or profile input.
+        internal static string MacPipeName(string user, string suffix, bool unowned)
+        {
+            var identity = Encoding.UTF8.GetBytes(user + "\0" + suffix);
+            return (unowned ? "ccpu_" : "ccp_") + Convert.ToHexString(SHA256.HashData(identity))[..24];
+        }
 
         readonly Mutex _mutex;
         readonly bool _owned;
@@ -160,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Null means a live primary acknowledged the show request and this launch must exit.</summary>
         public static SingleInstance? Claim(string suffix, Func<string?, Task> show, string? payload = null)
         {
-            var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            var pipe = ShowPipe(suffix);
             _claimedSuffix = suffix;
             var mutex = CreateMutex(MutexName + suffix, out bool owned);
             if (!owned && CloseOlder() > 0)

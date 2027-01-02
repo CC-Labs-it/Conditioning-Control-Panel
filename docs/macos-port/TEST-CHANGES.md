@@ -107,3 +107,14 @@ Tests in this fixture include `M4v_is_served_as_video_for_the_browser_gate`, `Se
 ### Unchanged game deadline
 
 `GameWindowTests.Classic_PanicSettlesOrTimesOut(responds: False)` measured 3,297 ms against a maximum of 2,999 ms. The timer includes both the close and the dispatcher returning. The record cannot distinguish late cleanup from a real overrun. Keep the existing game test and production code intact.
+
+## Mac pipe fixtures
+
+[The first Mac run](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53200198949/job/164745362742) rejected six socket paths longer than the platform limit. On macOS only, test peers now connect to the compact per-user and per-profile names. The other platforms keep the old literal independently of the app. No payload, timing, ownership or release assertion changes.
+
+This applies to `SingleInstanceTests` and the following cases.
+
+- `AThrowingKillOnTheGatePathStillReleasesTheSendGate` and `AThrowOutOfTheTakeoverStillReleasesTheSendGate` inspect the real sender gate.
+- `AcknowledgedSenderKeepsItsGateUntilThePipeCloses`, `SenderKeepsTheQueueUntilThePrimaryDropsItsConnection`, `ConcurrentLaunchesAllReachABusyPrimaryAndNoneKillsIt` and both `LegacyClientCanCloseAfterAckAndNextLaunchStillReachesPrimary` cases require the actual listener name.
+- `AcknowledgementIsKeptUntilClientConfirmsReceipt` uses an independent GUID. Its test-only socket also exceeded 104 bytes. The entire GUID remains part of the name input.
+- `ThePipeOfTheCopyWithoutTheMutexFits` still checks the one-character difference and platform budget. `MacPipeNameTests.DarwinPipeNamesFitWithLongProfilesAndKeepRolesSeparate` adds a byte-count check with the Darwin prefix and independent identities.
