@@ -68,15 +68,23 @@ report_errors() {
     /usr/bin/python3 -I -B -S - "$1" <<'PY'
 import re, sys
 codes = set()
+types = set()
 with open(sys.argv[1], encoding="utf-8", errors="replace") as log:
     for line in log:
         codes.update(re.findall(r"\berror ((?:CS|NETSDK|MSB|NU|AVA|AVLN|CA|SYSLIB)[0-9]{3,5})\b", line))
+        if ": error CS" in line:
+            source = re.search(r"([a-zA-Z0-9_.-]+\.cs)\((\d+),\d+\): error CS", line)
+            if source:
+                names = re.findall(r"'([a-zA-Z_][a-zA-Z0-9_.]{0,80})'", line)
+                types.add(source[1] + " " + source[2] + " " + " ".join(names[:2]))
         if "undefined symbols" in line.lower() or line.startswith("ld: "):
             codes.add("linker")
         elif "fatal error:" in line:
             codes.add("fatal_error")
         elif "error:" in line:
             codes.add("compiler_error")
+for symbol in sorted(types)[:12]:
+    print("cadence unresolved", symbol, file=sys.stderr)
 print("cadence errors=" + (",".join(sorted(codes)[:20]) or "unclassified"), file=sys.stderr)
 PY
 }
