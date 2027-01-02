@@ -191,7 +191,7 @@ public sealed class BubbleBaublesSkinTests
                 var buf = Marshal.AllocHGlobal(4);
                 try
                 {
-                    image.CopyPixels(new PixelRect(x, y, 1, 1), buf, 4, 4);
+                    image.CopyBgraPixels(new PixelRect(x, y, 1, 1), buf, 4, 4);
                     var v = unchecked((uint)Marshal.ReadInt32(buf));   // BGRA premultiplied
                     return ((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
                 }

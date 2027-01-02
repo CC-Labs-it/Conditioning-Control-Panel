@@ -44,7 +44,7 @@ public class AmbientFxSkiaCompositingTests
         bmp.Render(host);
         var px = new byte[Size * Size * 4];
         var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
-        try { bmp.CopyPixels(new PixelRect(0, 0, Size, Size), pin.AddrOfPinnedObject(), px.Length, Size * 4); }
+        try { bmp.CopyBgraPixels(new PixelRect(0, 0, Size, Size), pin.AddrOfPinnedObject(), px.Length, Size * 4); }
         finally { pin.Free(); }
         return px;
     }

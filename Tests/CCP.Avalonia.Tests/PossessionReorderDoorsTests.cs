@@ -294,7 +294,7 @@ public sealed class PossessionReorderDoorsTests
         var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
         try
         {
-            bitmap.CopyPixels(new PixelRect(bitmap.PixelSize.Width / 2, bitmap.PixelSize.Height / 2, 1, 1), buffer, 4, 4);
+            bitmap.CopyBgraPixels(new PixelRect(bitmap.PixelSize.Width / 2, bitmap.PixelSize.Height / 2, 1, 1), buffer, 4, 4);
             int p = System.Runtime.InteropServices.Marshal.ReadInt32(buffer);
             int r = (p >> 16) & 0xFF, b = p & 0xFF;
             return r > 0x80 && b < 0x40 ? 'R' : b > 0x80 && r < 0x40 ? 'B' : '-';

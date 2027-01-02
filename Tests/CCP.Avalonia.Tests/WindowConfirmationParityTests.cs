@@ -62,7 +62,7 @@ public sealed class WindowConfirmationParityTests
         var mem = Marshal.AllocHGlobal(4);
         try
         {
-            frame.CopyPixels(new PixelRect((int)at.X, (int)at.Y, 1, 1), mem, 4, 4);
+            frame.CopyBgraPixels(new PixelRect((int)at.X, (int)at.Y, 1, 1), mem, 4, 4);
             return (uint)Marshal.ReadInt32(mem) & 0xFFFFFF;
         }
         finally { Marshal.FreeHGlobal(mem); }
