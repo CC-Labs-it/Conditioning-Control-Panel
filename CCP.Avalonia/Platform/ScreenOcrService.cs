@@ -74,23 +74,28 @@ internal sealed class ScreenOcrService : IDisposable
     // every screen each scan, so the quick confirmations (:85-115) see the same words either way.
     internal static Func<CancellationToken, Task<IReadOnlyList<Word>>> Scan(IScreenFrameSource frames, IScreenOcrEngine engine)
     {
-        var changes = new ScreenFrameChanges();
-        var cache = new Dictionary<string, Word[]>();
+        var mac = frames as MacScreenFrames;
+        var sharedChanges = new ScreenFrameChanges();
+        var sharedWords = new Dictionary<string, Word[]>();
         var run = CancellationToken.None; // each start of the scanner has a new token: a new run drops the cache
         var readers = ""; // so do new recognizers (a language change): unchanged screens must be read with them
         return async token =>
         {
-            if (frames is MacScreenFrames && !engine.IsAvailable) return [];
+            if (mac != null && !engine.IsAvailable) { mac.ForgetHistory(); return []; }
             var result = await frames.CaptureAsync(token).ConfigureAwait(false);
             if (result.Status != ScreenFrameStatus.Available)
             {
+                mac?.ForgetHistory();
                 if (!token.IsCancellationRequested && frames is PortalScreenFrames && PortalScreenFrames.Refused) NotifyPortalRefused();
                 return [];
             }
             var recognition = Task.Run<IReadOnlyList<Word>>(() =>
             {
-                lock (cache)
+                lock (sharedWords)
                 {
+                    var history = mac?.HistoryFor(token);
+                    var changes = history?.Changes ?? sharedChanges;
+                    var cache = history?.Words ?? sharedWords;
                     var now = engine.Recognizers;
                     if (token != run || now != readers) { changes.Reset(); cache.Clear(); run = token; readers = now; }
                     return result.Frames.SelectMany(f =>
@@ -105,7 +110,7 @@ internal sealed class ScreenOcrService : IDisposable
             try { return await recognition.ConfigureAwait(false); }
             finally
             {
-                if (frames is MacScreenFrames) MacScreenFrames.Clear(result.Frames);
+                if (mac != null) MacScreenFrames.Clear(result.Frames);
             }
         };
     }

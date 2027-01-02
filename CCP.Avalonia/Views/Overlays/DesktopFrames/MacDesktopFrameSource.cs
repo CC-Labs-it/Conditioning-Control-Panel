@@ -45,6 +45,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
     private volatile bool _usable;
     public string Name => "ScreenCaptureKit";
     public bool Usable => _usable;
+    internal bool Allowed => _usable && _capture.Allowed;
 
     internal static bool Eligible =>
         OperatingSystem.IsMacOSVersionAtLeast(15) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 &&
@@ -114,9 +115,10 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
         {
             lock (target)
             {
+                // An existing stream can still hold its last frame after a grant is withdrawn.
+                if (!Allowed) throw new InvalidOperationException();
                 if (target.Stream == null || target.Width != w || target.Height != h)
                 {
-                    if (!_capture.Allowed) throw new InvalidOperationException();
                     var display = Match(_capture.Displays(), monitor, target.Scale, target.Primary);
                     if (display == 0) throw new InvalidOperationException();
                     lock (_gate)
@@ -137,7 +139,7 @@ internal sealed class MacDesktopFrameSource : IDesktopFrameSource, IDisposable
                 try
                 {
                     int result = target.Stream.Copy(pixels, size);
-                    if (result < 0) throw new InvalidOperationException();
+                    if (result < 0 || !Allowed) throw new InvalidOperationException();
                     if (result == 0) return null;
                     for (int i = 3; i < size; i += 4) pixels[i] = 255;
                     lock (_gate) { if (!Current()) return null; }

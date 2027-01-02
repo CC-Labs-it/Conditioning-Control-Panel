@@ -22,6 +22,31 @@ internal sealed class MacScreenFrames : IScreenFrameSource
     private readonly Func<CancellationToken, Task<IReadOnlyList<Display>>> _eligible;
     private bool _refused;
 
+    // Keep unchanged-screen recognition only for this run. Stop must release the
+    // history without waiting on the OCR worker. A late worker can finish writing
+    // to its detached history but cannot put it back into the scanner.
+    internal sealed class History(CancellationToken run)
+    {
+        internal readonly CancellationToken Run = run;
+        internal readonly ScreenFrameChanges Changes = new();
+        internal readonly Dictionary<string, ScreenOcrService.Word[]> Words = new();
+        internal CancellationTokenRegistration Stop;
+    }
+
+    private History? _history;
+    internal History? CurrentHistory => Volatile.Read(ref _history);
+
+    internal History HistoryFor(CancellationToken token)
+    {
+        if (CurrentHistory is { } current && current.Run == token) return current;
+        var next = new History(token);
+        Interlocked.Exchange(ref _history, next)?.Stop.Unregister();
+        next.Stop = token.Register(() => Interlocked.CompareExchange(ref _history, null, next));
+        return next;
+    }
+
+    internal void ForgetHistory() => Interlocked.Exchange(ref _history, null)?.Stop.Unregister();
+
     internal MacScreenFrames(Func<MacDesktopFrameSource?> open, Func<CancellationToken, Task<IReadOnlyList<Display>>> eligible)
     {
         _open = open;
@@ -96,7 +121,8 @@ internal sealed class MacScreenFrames : IScreenFrameSource
                     await Task.Delay(30, token).ConfigureAwait(false);
                 }
                 // Refuse the entire scan on an access, app scope or monitor change.
-                if (!displays.SequenceEqual(await _eligible(token).WaitAsync(token).ConfigureAwait(false)))
+                if (!displays.SequenceEqual(await _eligible(token).WaitAsync(token).ConfigureAwait(false)) ||
+                    !source.Allowed)
                     return ScreenFrameResult.Unavailable;
             }
             token.ThrowIfCancellationRequested();

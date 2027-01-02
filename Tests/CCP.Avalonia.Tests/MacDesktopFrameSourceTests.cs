@@ -58,6 +58,28 @@ public sealed class MacDesktopFrameSourceTests
         Assert.Empty(fake.Starts);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RevokingAnOpenStreamBeforeOrDuringCopyDiscardsTheFrame(bool duringCopy)
+    {
+        var fake = new Fake();
+        using var source = new MacDesktopFrameSource(fake);
+        source.SetTargets(Selected);
+        using (var first = source.Capture(Bounds, 4)) Assert.NotNull(first);
+
+        bool copied = false;
+        fake.Stream.BeforeCopy = () => { copied = true; fake.Allowed = false; };
+        fake.Allowed = duringCopy;
+        Assert.Null(source.Capture(Bounds, 4));
+        Assert.Equal(duringCopy, copied);
+        Assert.True(fake.Stream.Stopped);
+        Assert.False(source.Usable);
+        fake.Allowed = true;
+        Assert.Null(source.Capture(Bounds, 4));
+        Assert.Single(fake.Starts);
+    }
+
     [Fact]
     public void OnlyTheSelectedRetinaScreenStartsAndTheAppIsAlwaysExcluded()
     {
