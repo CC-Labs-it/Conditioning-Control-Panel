@@ -17,6 +17,10 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // both reach the same existing event handlers, state checks and localized automation names.
 internal static class MacPanelChrome
 {
+    // The tray probe can run off the UI thread. Only the UI thread reads the Dock property.
+    private static volatile NativeMenu? _restoreMenu;
+    internal static bool DockRestoreAvailable => _restoreMenu != null;
+
     internal static void Install(MainShellWindow shell)
     {
         if (shell.FindControl<TextBlock>("TxtTitleBarVersion")?.Parent is not StackPanel left ||
@@ -26,10 +30,22 @@ internal static class MacPanelChrome
             !Arrange(left, right, close, minimize, maximize)) return;
 
         var window = new NativeMenu();
-        window.Add(ActionItem("titlebar_minimize_tip", minimize, Key.M));
-        window.Add(ActionItem("titlebar_maximize_tip", maximize, null));
+        var hide = ActionItem("titlebar_minimize_tip", minimize, Key.M);
+        var zoom = ActionItem("titlebar_maximize_tip", maximize, null);
+        var dismiss = ActionItem("titlebar_close_tip", close, Key.W);
+        window.Add(hide);
+        window.Add(zoom);
         window.Add(new NativeMenuItemSeparator());
-        window.Add(ActionItem("titlebar_close_tip", close, Key.W));
+        window.Add(dismiss);
+        void Refresh(object? sender, EventArgs args)
+        {
+            hide.IsEnabled = CanUse(minimize);
+            zoom.IsEnabled = CanUse(maximize);
+            dismiss.IsEnabled = CanUse(close);
+        }
+        window.Opening += Refresh;
+        window.NeedsUpdate += Refresh;
+        shell.Activated += Refresh;
         var root = new NativeMenu();
         root.Add(new NativeMenuItem(Loc.Get("app_title")) { Menu = window });
         NativeMenu.SetMenu(shell, root);
@@ -40,12 +56,20 @@ internal static class MacPanelChrome
         {
             Command = new CompanionRelayCommand(shell.ShowFromTray)
         });
-        shell.Opened += (_, _) => NativeDock.SetMenu(app, dock);
+        shell.Opened += (_, _) =>
+        {
+            NativeDock.SetMenu(app, dock);
+            if (ReferenceEquals(NativeDock.GetMenu(app), dock)) _restoreMenu = dock;
+        };
         shell.Closed += (_, _) =>
         {
+            if (ReferenceEquals(_restoreMenu, dock)) _restoreMenu = null;
             if (ReferenceEquals(NativeDock.GetMenu(app), dock)) NativeDock.SetMenu(app, null);
         };
     }
+
+    internal static bool CanUse(Button target) => target.IsEffectivelyVisible && target.IsEffectivelyEnabled &&
+        TopLevel.GetTopLevel(target) is Window { IsActive: true };
 
     internal static NativeMenuItem ActionItem(string label, Button target, Key? key)
     {
@@ -53,8 +77,7 @@ internal static class MacPanelChrome
         {
             Command = new CompanionRelayCommand(() =>
             {
-                if (target.IsEffectivelyVisible && target.IsEffectivelyEnabled &&
-                    TopLevel.GetTopLevel(target) is Window { IsActive: true })
+                if (CanUse(target))
                     target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             })
         };
@@ -94,7 +117,12 @@ internal static class MacPanelChrome
                     Background = SolidColorBrush.Parse(fill), Child = mark
                 };
                 var hit = new Border { Background = Brushes.Transparent, Child = face };
-                hit.PointerEntered += (_, _) => mark.IsVisible = true;
+                hit.PointerEntered += (_, _) =>
+                {
+                    mark.Text = position == 2 && TopLevel.GetTopLevel(owner) is Window { WindowState: WindowState.Maximized }
+                        ? "❐" : glyph;
+                    mark.IsVisible = true;
+                };
                 hit.PointerExited += (_, _) => mark.IsVisible = false;
                 return hit;
             });

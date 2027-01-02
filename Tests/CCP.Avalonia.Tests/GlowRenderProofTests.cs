@@ -166,7 +166,7 @@ public sealed class GlowRenderProofTests
             // P08: settle the tab entrance and the leaving tab's 100 ms compositor fade (b30) before reading
             // pixels; on a loaded runner either one still covers the padlock when the frames are captured.
             w.CompleteTabTransition();
-            Dispatcher.UIThread.RunJobs();
+            HeadlessFrame.Publish(w);
             // Finish the shelf entrance, then freeze both frames at the same visible state.
             beat.Advance(TimeSpan.FromSeconds(2));
             ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
@@ -177,7 +177,7 @@ public sealed class GlowRenderProofTests
             // IsEffectivelyVisible does not account for ScrollViewer clipping. Include the halo
             // in the requested rectangle so the screen proof samples the actual card.
             lockGlyph.BringIntoView(new Rect(-24, -24, lockGlyph.Bounds.Width + 48, lockGlyph.Bounds.Height + 48));
-            Dispatcher.UIThread.RunJobs();
+            HeadlessFrame.Publish(w);
             var glow = ExclusivesTabView.LockGlow(lockGlyph)!;
             Assert.True(glow.IsVisible, "the padlock glow is not shown - the proof proves nothing");
             Assert.Null(lockGlyph.Effect);                                    // no live Effect on the glyph
@@ -196,13 +196,18 @@ public sealed class GlowRenderProofTests
             // varies with font rasterization, so sample its height rather than one pixel.
             glow.Opacity = 1;
             using var lit = Frame(w, "padlock-glow-on");
+            var strip = Enumerable.Range(0, plain.Height)
+                .Select(y => lockGlyph.TranslatePoint(new Point(plain.X - pad - 2, plain.Y - pad + y), w)!.Value)
+                .ToArray();
+            var on = strip.Select(p => Pixel(lit, p)).ToArray();
             glow.IsVisible = false;
             using var dark = Frame(w, "padlock-glow-off");
             int maxDiff = 0, litPixels = 0;
             for (int y = 0; y < plain.Height; y++)
             {
                 var p = lockGlyph.TranslatePoint(new Point(plain.X - pad - 2, plain.Y - pad + y), w)!.Value;
-                int diff = Diff(Pixel(lit, p), Pixel(dark, p));
+                Assert.Equal(strip[y], p);
+                int diff = Diff(on[y], Pixel(dark, p));
                 maxDiff = Math.Max(maxDiff, diff);
                 if (diff > 4) litPixels++;
             }
