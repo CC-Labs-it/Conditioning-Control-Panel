@@ -43,6 +43,7 @@ internal static class UiThreadStacks
     /// <summary>WPF CaptureWithBudget: never throws, always returns something printable.</summary>
     internal static string CaptureWithBudget(int uiManagedThreadId, int budgetMs)
     {
+        if (OperatingSystem.IsMacOS()) return MacThreadFacts.Describe();
         if (!OperatingSystem.IsWindows()) return LinuxUnavailable + Environment.NewLine + LinuxThreadFacts.Describe();
         string result = "(stack capture produced nothing)";
         // One abandoned capture per process, ever: an abandoned worker still holds its snapshot.
