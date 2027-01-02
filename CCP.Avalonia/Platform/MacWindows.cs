@@ -11,8 +11,10 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // permission-gated operation for the existing awareness observer. No image is captured.
 internal static class MacWindows
 {
-    private static bool Available => OperatingSystem.IsMacOSVersionAtLeast(15) && !SandboxNet.Active &&
+    private static bool Available => OperatingSystem.IsMacOSVersionAtLeast(15) &&
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 && !SandboxNet.Active &&
         Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null &&
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null &&
         Environment.GetEnvironmentVariable("CI") is null;
 
     internal readonly record struct App(int Pid, string Name, bool Regular);
@@ -70,15 +72,20 @@ internal static class MacWindows
         catch { return 0; }
     }
 
-    internal static ForegroundSample? Read()
+    internal static string Title(bool requested, Func<string> read) => requested ? read() : "";
+
+    internal static bool StillCurrent(int original, int current, bool granted) =>
+        granted && original > 0 && current == original;
+
+    internal static ForegroundSample? Read(bool withTitle = true)
     {
         if (!Available || X11ActiveWindow.Disabled) return null;
-        try { return Native.Sample(); }
+        try { return Native.Sample(withTitle); }
         catch { return null; }
     }
 
     internal static ForegroundSample? Fullscreen() =>
-        Read() is { IsFullscreen: true } sample ? sample : null;
+        Read(withTitle: false) is { IsFullscreen: true } sample ? sample : null;
 
     internal static (string Title, string Process) Foreground()
     {
@@ -145,7 +152,7 @@ internal static class MacWindows
 
         private static int Number(nint dict, string key) => Pid(Entry(dict, key), sel_registerName("intValue"));
 
-        internal static ForegroundSample? Sample()
+        internal static ForegroundSample? Sample(bool withTitle)
         {
             if (CGPreflightScreenCaptureAccess() == 0) return null;
             App app = Front();
@@ -166,8 +173,10 @@ internal static class MacWindows
                     nint rect = Entry(item, "kCGWindowBounds");
                     if (rect == 0 || CGRectMakeWithDictionaryRepresentation(rect, out var bounds) == 0) continue;
                     var sample = Match(app, app.Pid, Number(item, "kCGWindowNumber"), 0,
-                        Text(Entry(item, "kCGWindowName")), bounds, screens);
-                    if (sample != null) return Front().Pid == app.Pid ? sample : null;
+                        Title(withTitle, () => Text(Entry(item, "kCGWindowName"))), bounds, screens);
+                    if (sample != null)
+                        return StillCurrent(app.Pid, Front().Pid, CGPreflightScreenCaptureAccess() != 0)
+                            ? sample : null;
                 }
                 return null;
             }
