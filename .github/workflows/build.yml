@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-snapshot-localization:
+  macos-game-sheet:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,30 +684,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 644d3c1803233ef54dfd39113ec651b60a17c209
+          ref: afcd395e959a84a05abf8ed9a8635177e30268b7
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "644d3c1803233ef54dfd39113ec651b60a17c209" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "afcd395e959a84a05abf8ed9a8635177e30268b7" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Compare the original windows against their unmodified reference files
+      - name: Exercise cut and restoration in the local game sheet
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~VerifiedRowSnapshotTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGameCounterTests|FullyQualifiedName~MacWebStateTests|FullyQualifiedName~GameStillTests|FullyQualifiedName~GameWindowTests.GameSheet_|FullyQualifiedName~GlassroadCounter' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Measure where the two PNG files disagree without modifying either
+      - name: Require cut, script continuity, adapter replacement and thaw in native WebKit
         if: ${{ !cancelled() }}
         run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/locations.txt"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/counter-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacInkSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Require unchanged references and report only aggregate pixel counts
-        if: ${{ !cancelled() }}
-        run: |
-          git diff --exit-code HEAD -- 'Tests/CCP.Avalonia.Snapshot.Tests/Snapshots/*.verified.*' 'Tests/CCP.Avalonia.Snapshot.Tests/VerifiedRowSnapshotTests.cs'
-          grep '^INK ' "$RUNNER_TEMP/locations.txt"
+          python3 -I -B tools/macos/webview/run.py "$RUNNER_TEMP/ccp-counter" --counter-only
+          python3 - "$RUNNER_TEMP/ccp-counter/webview-counter/result.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          file = Path(sys.argv[1])
+          assert file.is_file() and not file.is_symlink() and not file.parent.is_symlink()
+          report = json.loads(file.read_text())
+          assert report.get("sha") == "afcd395e959a84a05abf8ed9a8635177e30268b7" and report.get("stage") == "measured"
+          leg = report.get("counter",{})
+          assert leg.get("counterPassed") is True
+          for key in ("firstNavigation","firstScript","firstCut","firstAlive","thawed","sameDocument","counterPassed"):
+              print(key, leg.get(key) is True)
+              assert leg.get(key) is True
+          PY
