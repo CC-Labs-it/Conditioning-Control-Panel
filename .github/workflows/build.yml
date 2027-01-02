@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-desktop-motion:
+  macos-credit-clock:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,30 +684,62 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5687cbed9fd289471e5eceb8536106b3ed66c596
+          ref: a2b4ee7ccaf504f88a8f96c4d41a14f3e0f4ad3d
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5687cbed9fd289471e5eceb8536106b3ed66c596" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "a2b4ee7ccaf504f88a8f96c4d41a14f3e0f4ad3d" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Test exact row ownership and retire two hidden native presenters
-        timeout-minutes: 3
+      - name: Replay the synthetic timeline with and without one unrelated late clock sample
         run: |
-          /usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -framework AppKit -framework CoreGraphics -framework Foundation -framework IOKit tools/macos/wallpaper/Verify.m -o "$RUNNER_TEMP/frame"
-          "$RUNNER_TEMP/frame"
-      - name: Check that the isolated managed build carries the five exports
-        run: |
-          dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
-          lib=$(find CCP.Avalonia/bin -name 'libCCPWallpaper.dylib' -type f -print -quit)
-          test -n "$lib"
-          test "$(lipo -archs "$lib")" = arm64
-          nm -gU "$lib" | grep ' T _ccp_wallpaper_'
-          test "$(nm -gU "$lib" | grep -c ' T _ccp_wallpaper_')" -eq 5
-      - name: Check the shared compositor, original worker retirement, power and system motion
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~DynamicWallpaperTests|FullyQualifiedName~WallpaperHostTests|FullyQualifiedName~WallpaperEngineTests|FullyQualifiedName~WallpaperProofTests|FullyQualifiedName~WallpaperFeatureControlTests|FullyQualifiedName~WallpaperCreditTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~MacSystemMotionTests|FullyQualifiedName~SpiralMotionPreferenceTests|FullyQualifiedName~FirstShowGentleMotionTests|FullyQualifiedName~FriendsRailMotionTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+          set -euo pipefail
+          workspace="$RUNNER_TEMP/credit"
+          mkdir "$workspace"
+          cp CCP.Core/Services/Progression/RunningTimeCredit.cs "$workspace/"
+          cd "$workspace"
+          cat > Timeline.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net10.0</TargetFramework>
+              <OutputType>Exe</OutputType>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+          </Project>
+          EOF
+          cat > NuGet.Config <<'EOF'
+          <configuration><packageSources><clear /></packageSources></configuration>
+          EOF
+          cat > Program.cs <<'EOF'
+          using ConditioningControlPanel.Services;
+
+          static (int progress, int seconds) Measure(int? late)
+          {
+              var credit = new RunningTimeCredit();
+              int progress = 0;
+              double pending = 0, total = 0;
+              void Step(int second)
+              {
+                  var minutes = credit.Sample(true, TimeSpan.FromSeconds(second));
+                  total += minutes;
+                  pending += minutes;
+                  int whole = (int)Math.Floor(pending);
+                  progress += whole;
+                  pending -= whole;
+              }
+              for (int i = 0; i <= 60; ++i) credit.Sample(false, TimeSpan.FromSeconds(i));
+              for (int i = 61; i <= 121; ++i) Step(i);
+              if (progress != 1) throw new InvalidOperationException();
+              if (late is int other) Step(other);
+              for (int i = 122; i <= 181; ++i) Step(i);
+              return (progress, (int)Math.Round(total * 60));
+          }
+
+          foreach (var late in new int?[] { null, 600, 7200 })
+          {
+              var result = Measure(late);
+              Console.WriteLine($"CLOCK_REPLAY late={late?.ToString() ?? "none"} progress={result.progress} seconds={result.seconds}");
+              if (result != (late == null ? (2, 120) : (1, 119))) throw new InvalidOperationException();
+          }
+          EOF
+          dotnet run -c Release
