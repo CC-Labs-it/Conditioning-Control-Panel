@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-device-fixtures:
+  macos-comparison-layout:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,24 +684,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6eab4c7e539f1b2797872fa42535a1ee855282a8
+          ref: 0bd3baeac7af4123bdc132d0e8389a2e6d13b473
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "6eab4c7e539f1b2797872fa42535a1ee855282a8" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "0bd3baeac7af4123bdc132d0e8389a2e6d13b473" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise simulated device events and local stop behavior
+      - name: Measure offline ticket layouts with the real Mac fonts
         if: ${{ !cancelled() }}
         run: |
+          export CCP_TICKETS="$RUNNER_TEMP/tickets"
+          mkdir "$CCP_TICKETS"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDeviceProviderTests|FullyQualifiedName~LovenseFailedSendTests|FullyQualifiedName~HapticStrokeTests|FullyQualifiedName~HapticDrainTests|FullyQualifiedName~HapticsCoreTests.AutoConnectNeverDialsFromASandbox|FullyQualifiedName~HapticsCoreTests.AutoConnectSkipsAMockOnlySetup|FullyQualifiedName~AttentionToyButtonBindingTests|FullyQualifiedName~ToyTimingTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacTicketSurvey' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check a test-owned socket and offline UI fixtures without sign-in
+      - name: Record comparison sizes and private offline review images
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~DiscordRichPresenceTests.OnLinuxTheClientHandshakesOnTheRuntimeDirSocket_AndNoDiscordNeverBlocks|FullyQualifiedName~DiscordRichPresenceTests.StartupSeedsCoreActivitiesWithoutEnablingTheRpc|FullyQualifiedName~ToyLastStopTests|FullyQualifiedName~ToysStopFirstTests|FullyQualifiedName~LinkPhoneDialogTests.ACodeShowsAsQrAndDashedTextThenExpires|FullyQualifiedName~LinkPhoneDialogTests.RefusalsAreWordedAsInWpfAndSignedOutSendsNothing|FullyQualifiedName~MandatoryVideoToyInputTests.Toy_input_catches_visible_targets_and_expires_with_the_batch_or_panic' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+          cd "$RUNNER_TEMP/tickets"
+          python3 - <<'PY'
+          import base64, re, subprocess
+          from pathlib import Path
+          for locale in ("en","ja","zh-CN"):
+              for bill in ("month","year"):
+                  base=locale+"-"+bill
+                  report=Path(base+".txt").read_text()
+                  assert re.fullmatch(r"[ .0-9/x]+",report)
+                  print("TICKET",base,report)
+                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
+                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
+                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
+                  assert len(data)<400000
+                  for i in range(0,len(data),2048):
+                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-comparison-layout
+          path: ${{ runner.temp }}/tickets/*.png
+          retention-days: 7
+          if-no-files-found: error
