@@ -32,6 +32,7 @@ internal static class StartupPlacement
     /// <summary>The screen the main window opens on: WPF MainWindow.CenterOnPrimaryScreen's primary; with no
     /// primary reported (WSLg's XWayland has none) the splash's choice, the screen under the pointer.</summary>
     internal static int PickForShell(IReadOnlyList<PixelRect> bounds, int primary, PixelPoint? pointer) =>
+        OperatingSystem.IsMacOS() && pointer == null ? MacStartupDisplay.Pick(bounds, primary) :
         primary >= 0 && primary < bounds.Count ? primary : Pick(bounds, -1, pointer);
 
     /// <summary>The Linux main window's first size against WPF's 1661 x 1002 DIP. Owner 11-06 took it 20% smaller;
@@ -59,6 +60,11 @@ internal static class StartupPlacement
     {
         try
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                MacStartupDisplay.Place(window);
+                return;
+            }
             var screens = window.Screens.All;
             var at = Pick(screens.Select(s => s.Bounds).ToArray(), IndexOfPrimary(window), Pointer());
             if (at < 0 || double.IsNaN(window.Width) || double.IsNaN(window.Height)) return;
