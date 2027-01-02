@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-output-activity:
+  macos-text-rendering:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,17 +684,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5145273edabc37362c61bec629d475b20b0e51dd
+          ref: 5a1b2c17bc02d18d82be0d1218387900f28c6903
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5145273edabc37362c61bec629d475b20b0e51dd" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "5a1b2c17bc02d18d82be0d1218387900f28c6903" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Run simulated player routing and observer lifetime checks with no device access
+      - name: Compare Antialias on the original Mac fixtures
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~AwarenessInputProbeTests|FullyQualifiedName~AwarenessObserverHeadTests|FullyQualifiedName~AwarenessObserverHostTests|FullyQualifiedName~WaylandAwarenessIdleStartupTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~AudioSettingsTests|FullyQualifiedName~MacVlcNativeTests|FullyQualifiedName~WindowsAudioSessionTests|FullyQualifiedName~AudioOutputBreakerTests|FullyQualifiedName~WinterSoundsTests|FullyQualifiedName~RadioServiceTests|FullyQualifiedName~BackRoomVoiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+          export CCP_TEST_TEXT_MODE=Antialias
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacFontSurveyTests.TestExplicitTextMode' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="2"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Compare SubpixelAntialias on the original Mac fixtures
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          export CCP_TEST_TEXT_MODE=SubpixelAntialias
+          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~MacFontSurveyTests.TestExplicitTextMode' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="2"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Confirm every original reference remains unchanged
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --exit-code HEAD -- 'Tests/CCP.Avalonia.Snapshot.Tests/Snapshots/*.verified.*' 'Tests/CCP.Avalonia.Snapshot.Tests/VerifiedRowSnapshotTests.cs'
