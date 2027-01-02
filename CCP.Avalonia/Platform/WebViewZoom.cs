@@ -61,6 +61,7 @@ internal static class WebViewZoom
 
     internal static bool IsReady(IPlatformHandle? handle) => handle switch
     {
+        IAppleWKWebViewPlatformHandle apple when OperatingSystem.IsMacOS() => WebViewCarrier.AppleReady(apple),
         IWindowsWebView2PlatformHandle win => win.CoreWebView2Controller != IntPtr.Zero,
         IGtkWebViewPlatformHandle gtk => gtk.WebKitWebView != IntPtr.Zero,
         ILinuxWpePlatformHandle wpe => wpe.WebKitWebView != IntPtr.Zero,

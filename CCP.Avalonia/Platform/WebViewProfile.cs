@@ -24,6 +24,47 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// CCP_USERDATA_DIR sandbox keeps its own profile too.</summary>
         internal static string Folder => Path.Combine(CorePaths.UserData, FolderName);
 
+        // WebKit selects a persistent store by UUID at creation. Keep only the identity
+        // in the profile directory so a replacement directory starts with a new store.
+        internal static bool ApplyApple(AppleWKWebViewEnvironmentRequestedEventArgs apple, string folder)
+        {
+            apple.NonPersistentDataStore = true;
+            try
+            {
+                var id = AppleStoreId(folder);
+                if (id == Guid.Empty) return false;
+                apple.DataStoreIdentifier = id;
+                apple.NonPersistentDataStore = false;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A broken profile must never fall back to another profile's persistent store.
+                return false;
+            }
+        }
+
+        internal static Guid AppleStoreId(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            var marker = Path.Combine(folder, "webkit-store.id");
+            if (!File.Exists(marker))
+            {
+                var id = Guid.NewGuid();
+                var temp = Path.Combine(folder, $".webkit-{id:N}.tmp");
+                try
+                {
+                    File.WriteAllText(temp, id.ToString("N"));
+                    try { File.Move(temp, marker); }
+                    catch (IOException) when (File.Exists(marker)) { }
+                }
+                finally { File.Delete(temp); }
+            }
+            var info = new FileInfo(marker);
+            if (info.LinkTarget != null || info.Length != 32) return Guid.Empty;
+            return Guid.TryParseExact(File.ReadAllText(marker), "N", out var value) ? value : Guid.Empty;
+        }
+
         /// <summary>NativeWebView.EnvironmentRequested: points a WebView2 environment at <see cref="Folder"/>.
         /// True when it did (Windows only).</summary>
         internal static bool Apply(object? args)
