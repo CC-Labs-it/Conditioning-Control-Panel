@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-inactive-clock:
+  macos-game-sheet:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,15 +684,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9c9c02d8fbba82cebe8490b4c0653d2d3d97ac9c
+          ref: 6f8085a257eaf46cab6de614f9538b3687b1fe1a
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "9c9c02d8fbba82cebe8490b4c0653d2d3d97ac9c" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "6f8085a257eaf46cab6de614f9538b3687b1fe1a" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Restore normal SDK dependencies to the hosted package cache
-        run: dotnet restore tools/macos/cadence/VisibleCadence.csproj -p:Configuration=Release
-      - name: Compare two inactive frame samples in isolated processes
-        timeout-minutes: 10
-        run: bash tools/macos/cadence/measure.sh --off-on
+      - name: Exercise cut and restoration in the local game sheet
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGameCounterTests|FullyQualifiedName~MacWebStateTests|FullyQualifiedName~GameStillTests|FullyQualifiedName~GameWindowTests.GameSheet_|FullyQualifiedName~GlassroadCounter' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Require cut, script continuity, adapter replacement and thaw in native WebKit
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/counter-profile"
+          mkdir "$CCP_USERDATA_DIR"
+          python3 -I -B tools/macos/webview/run.py "$RUNNER_TEMP/ccp-counter" --counter-only
+          python3 - "$RUNNER_TEMP/ccp-counter/webview-counter/result.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          file = Path(sys.argv[1])
+          assert file.is_file() and not file.is_symlink() and not file.parent.is_symlink()
+          report = json.loads(file.read_text())
+          assert report.get("sha") == "6f8085a257eaf46cab6de614f9538b3687b1fe1a" and report.get("stage") == "measured"
+          leg = report.get("counter",{})
+          assert leg.get("counterPassed") is True
+          for key in ("firstNavigation","firstScript","firstCut","firstAlive","thawed","sameDocument","counterPassed"):
+              print(key, leg.get(key) is True)
+              assert leg.get(key) is True
+          PY
