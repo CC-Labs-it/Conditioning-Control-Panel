@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
@@ -11,6 +12,17 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // opened later. Leave the event intact for the control under the pointer.
 internal static class MacEmiDismiss
 {
+    internal static bool NativeSurface(string? descriptor, nint handle) =>
+        handle != 0 && descriptor?.ToUpperInvariant() is "NSWINDOW" or "NSVIEW";
+
+    internal static IDisposable? ForSurface(Window owner, Action<PixelPoint?, bool> press)
+    {
+        // A headless window has no native listener. Keep its existing polling
+        // fallback, including suppression of the press that opened the menu.
+        var surface = owner.TryGetPlatformHandle();
+        return NativeSurface(surface?.HandleDescriptor, surface?.Handle ?? 0) ? Listen(press) : null;
+    }
+
     internal static IDisposable Listen(Action<PixelPoint?, bool> press) =>
         InputElement.PointerPressedEvent.AddClassHandler<Window>((window, e) =>
         {
