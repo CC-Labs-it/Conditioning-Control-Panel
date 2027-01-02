@@ -51,6 +51,7 @@ def environment(work, report):
     (home / "tmp").mkdir()
     env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(home), CFFIXED_USER_HOME=str(home),
                TMPDIR=str(home / "tmp") + "/", DOTNET_ROOT=str(dotnet.parent),
+               DOTNET_ROOT_ARM64=str(dotnet.parent), DOTNET_EnableDiagnostics="0",
                DOTNET_CLI_HOME=str(home), DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
                DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
                CCP_USERDATA_DIR=str(home / "ccp"))
@@ -83,6 +84,14 @@ def payload(build):
         if b"arm64" in run("lipo", "-archs", lib).stdout.split():
             files.add(Path(lib.name))
     require(Path("libAvaloniaNative.dylib") in files, "missing-native-backend")
+    vlc = build / "libvlc/osx-arm64/lib"
+    if vlc.is_dir():
+        for lib in vlc.rglob("*.dylib"):
+            require(lib.is_file() and not lib.is_symlink(), "vlc-link")
+            files.add(lib.relative_to(build))
+        for name in ("libvlc.dylib", "libvlccore.dylib", "vlc/plugins/libvmem_plugin.dylib",
+                     "vlc/plugins/libauhal_plugin.dylib"):
+            require((vlc / name).relative_to(build) in files, "incomplete-vlc")
     for pattern in ("Localization/Languages/*.json", "ThirdPartyNotices/*.txt"):
         files.update(p.relative_to(build) for p in build.glob(pattern))
     require(Path("Localization/Languages/en.json") in files, "missing-localization")
@@ -105,7 +114,7 @@ def stage(app, report):
         root = Path.cwd() if path == LICENSE else BUILD
         src = root / path
         require(src.is_file() and src.resolve() == root.resolve() / path, "build-file")
-        folder = EXE.parent if path == Path(NAME) or path.suffix == ".dylib" else RESOURCES
+        folder = EXE.parent if path == Path(NAME) or (path.suffix == ".dylib" and len(path.parts) == 1) else RESOURCES
         expected.add(folder / path)
         dest = app / folder / path
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +127,7 @@ def stage(app, report):
     require(b"CCP.Avalonia.dll\0" in (app / EXE).read_bytes(), "apphost-entry-point")
     report["assembly_sha256"] = hashlib.sha256((BUILD / "CCP.Avalonia.dll").read_bytes()).hexdigest()
     report["nested_signed"] = 0
-    for lib in sorted((app / EXE.parent).glob("*.dylib")):
+    for lib in sorted(app.rglob("*.dylib"), key=lambda p: (-len(p.parts), str(p))):
         if run("codesign", "-d", lib, check=False).returncode == 0:
             run("codesign", "--remove-signature", lib)
         run("codesign", "--sign", "-", "--timestamp=none", lib)
@@ -235,9 +244,11 @@ def launch(app, env, row):
     row.update(startup="failed", quit="unattempted")
     started = time.monotonic()
     # sandbox-exec replaces itself with the apphost. Keep that PID through shutdown.
-    child = subprocess.Popen(OFFLINE + [app / EXE, "--panel"], cwd=env["HOME"], env=env,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
+    # Only export a fixed category. Never copy app output or the temporary profile into evidence.
+    trace = Path(env["HOME"]) / "launch.stderr"
+    with trace.open("xb") as err:
+        child = subprocess.Popen(OFFLINE + [app / EXE, "--panel"], cwd=env["HOME"], env=env,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
     row["pid"] = child.pid
     try:
         wait_for_splash(child, row, started + 30)
@@ -253,6 +264,14 @@ def launch(app, env, row):
                 row["quit"] = "SIGKILL"
                 child.kill()
         row["exit"] = child.wait(timeout=5)
+        with trace.open("rb") as stream:
+            message = stream.read(65536).lower()
+        for tag in ("libavalonianative", "libskiasharp", "libhostfxr", "hostpolicy", "hostfxr", "libvlc",
+                    "dllnotfoundexception", "filenotfoundexception", "directorynotfoundexception",
+                    "permission denied", "operation not permitted", "runtimeconfig", "exception", "dyld"):
+            if tag.encode() in message:
+                row["diagnosis"] = tag.replace(" ", "-")
+                break
     require(row["quit"] == "SIGTERM" and row["exit"] == 0, "shutdown")
     saved = json.loads(settings.read_text(encoding="utf-8-sig"))
     require(all(saved.get(k) is True for k in FLAGS), "settings-changed")
