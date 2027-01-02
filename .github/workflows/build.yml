@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-passive-frames:
+  macos-desktop-motion:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,10 +684,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bf0abf26274170becd4d220e149edb2c600db66c
+          ref: 5687cbed9fd289471e5eceb8536106b3ed66c596
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "bf0abf26274170becd4d220e149edb2c600db66c" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "5687cbed9fd289471e5eceb8536106b3ed66c596" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -701,6 +701,13 @@ jobs:
           dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
           lib=$(find CCP.Avalonia/bin -name 'libCCPWallpaper.dylib' -type f -print -quit)
           test -n "$lib"
-          lipo -verify_arch arm64 "$lib"
+          test "$(lipo -archs "$lib")" = arm64
           nm -gU "$lib" | grep ' T _ccp_wallpaper_'
           test "$(nm -gU "$lib" | grep -c ' T _ccp_wallpaper_')" -eq 5
+      - name: Check the shared compositor, original worker retirement, power and system motion
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWallpaperBatchTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~DynamicWallpaperTests|FullyQualifiedName~WallpaperHostTests|FullyQualifiedName~WallpaperEngineTests|FullyQualifiedName~WallpaperProofTests|FullyQualifiedName~WallpaperFeatureControlTests|FullyQualifiedName~WallpaperCreditTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~MacSystemMotionTests|FullyQualifiedName~SpiralMotionPreferenceTests|FullyQualifiedName~FirstShowGentleMotionTests|FullyQualifiedName~FriendsRailMotionTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
