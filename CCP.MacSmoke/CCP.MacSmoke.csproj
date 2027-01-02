@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ConditioningControlPanel.MacSmoke</RootNamespace>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Use the runner's Apple SDK for CoreGraphics and ImageIO. Linux can build the managed driver. -->
+  <Target Name="BuildWindowCapture" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=15.0 -fobjc-arc -Wall -framework Foundation -framework CoreGraphics -framework ImageIO CaptureWindow.m -o &quot;$(TargetDir)CaptureWindow&quot;" />
+  </Target>
+</Project>
