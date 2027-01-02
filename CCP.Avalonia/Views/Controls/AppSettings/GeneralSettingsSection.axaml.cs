@@ -49,6 +49,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (CmbLanguageSetting.SelectedIndex < 0) CmbLanguageSetting.SelectedIndex = 0; // WPF PopulateLanguageCombo falls back to the first entry
 
             CmbLanguageSetting.SelectionChanged += CmbLanguageSetting_SelectionChanged;
+            if (SessionAutostart.UsesLoginItems) MacLoginItem.ShowPendingPosition(ChkWinStart);
             ChkWinStart.Click += ChkWinStart_Click;
             ChkStartHidden.Click += ChkStartHidden_Click;
             ChkAutoRun.IsCheckedChanged += ChkAutoRun_Changed;
@@ -123,8 +124,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var s = CoreSettings.Current;
                 // WPF reconciles RunOnStartup against the OS registration; settings stay the
                 // authority: stored ON + entry missing is re-created, an externally added entry adopted.
-                var registered = SessionAutostart.IsRegistered();
-                if (s.RunOnStartup && !registered)
+                var login = SessionAutostart.UsesLoginItems ? MacLoginItem.Status : MacLoginItem.State.Unavailable;
+                var registered = SessionAutostart.UsesLoginItems
+                    ? login == MacLoginItem.State.Enabled : SessionAutostart.IsRegistered();
+                // Login Items can be disabled by the user outside CCP. Opening settings must
+                // never register again, including while macOS is waiting for approval.
+                if (SessionAutostart.UsesLoginItems)
+                {
+                    if (s.RunOnStartup != registered && login != MacLoginItem.State.Unavailable)
+                    {
+                        s.RunOnStartup = registered;
+                        CoreSettings.Save();
+                    }
+                }
+                else if (s.RunOnStartup && !registered)
                 {
                     if (SessionAutostart.SetStartupState(true)) registered = true;
                     else
@@ -142,7 +155,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     CoreSettings.Save();
                     Log.Information("Settings/General: RunOnStartup adopted from an externally added autostart entry");
                 }
-                Set(ChkWinStart, registered);
+                if (SessionAutostart.UsesLoginItems) ChkWinStart.IsChecked = MacLoginItem.Checked(login);
+                else Set(ChkWinStart, registered);
                 // Assign only on a real difference: these raise IsCheckedChanged, and their
                 // handlers are live editors.
                 Set(ChkStartHidden, s.StartMinimized);
@@ -209,7 +223,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         internal async Task ApplyWinStartAsync()
         {
             var owner = TopLevel.GetTopLevel(this) as Window;
-            var isEnabled = ChkWinStart.IsChecked ?? false;
+            var isEnabled = SessionAutostart.UsesLoginItems
+                ? MacLoginItem.Requested(MacLoginItem.Status, ChkWinStart.IsChecked)
+                : ChkWinStart.IsChecked ?? false;
             if (isEnabled && (ChkStartHidden.IsChecked ?? false)
                 && !await AskAsync(owner, "title_startup_warning", "msg_startup_hidden_warning", confirm: true))
             {
@@ -218,14 +234,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
 
             var s = CoreSettings.Current;
-            if (!SessionAutostart.SetStartupState(isEnabled))
+            if (!SessionAutostart.SetFromPreferences(isEnabled))
             {
+                if (SessionAutostart.UsesLoginItems && MacLoginItem.Status == MacLoginItem.State.RequiresApproval)
+                {
+                    if (!isEnabled)
+                        await AskAsync(owner, "title_startup_error", "msg_failed_to_update_startup", confirm: false);
+                    ChkWinStart.IsChecked = null;
+                    s.RunOnStartup = false;
+                    CoreSettings.Save();
+                    return;
+                }
                 await AskAsync(owner, "title_startup_error", "msg_failed_to_update_startup", confirm: false);
                 ChkWinStart.IsChecked = SessionAutostart.IsRegistered();
                 s.RunOnStartup = ChkWinStart.IsChecked ?? false;
                 CoreSettings.Save();
                 return;
             }
+            if (SessionAutostart.UsesLoginItems) ChkWinStart.IsChecked = isEnabled;
             s.RunOnStartup = isEnabled;
             CoreSettings.Save();
         }
@@ -235,7 +261,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// <summary>WPF ChkStartHidden_Click: warn when startup is on (may revert), then persist.</summary>
         internal async Task ApplyStartHiddenAsync()
         {
-            if ((ChkWinStart.IsChecked ?? false) && (ChkStartHidden.IsChecked ?? false)
+            var startup = SessionAutostart.UsesLoginItems
+                ? MacLoginItem.WarnForHiddenStartup(MacLoginItem.Status, ChkWinStart.IsChecked)
+                : ChkWinStart.IsChecked ?? false;
+            if (startup && (ChkStartHidden.IsChecked ?? false)
                 && !await AskAsync(TopLevel.GetTopLevel(this) as Window, "title_startup_warning", "msg_startup_hidden_warning", confirm: true))
                 ChkStartHidden.IsChecked = false;
 
