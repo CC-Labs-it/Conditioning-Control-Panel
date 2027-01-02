@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-library-exports:
+  macos-launch-lifetime:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,16 +684,57 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2484df9a110f903e29e57be67209d19e98a2c39d
+          ref: 20c696b43aab509436f3b11a33eafcf4fb7f099c
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "2484df9a110f903e29e57be67209d19e98a2c39d" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "20c696b43aab509436f3b11a33eafcf4fb7f099c" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Produce a clean local Apple silicon publish with no signing credentials
+      - name: Compare LaunchServices waiting after an inert helper has finished
+        timeout-minutes: 5
         run: |
-          dotnet publish CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -o "$RUNNER_TEMP/voice-publish"
-      - name: Validate published runtime files and offline load order without models or devices
-        timeout-minutes: 6
-        run: python3 -I -B -S tools/macos/voice-runtime/measure.py "$RUNNER_TEMP/voice-publish"
+          cd "$RUNNER_TEMP"
+          mkdir -p Lifecycle.app/Contents/MacOS
+          cat > child.m <<'EOF'
+          #import <Foundation/Foundation.h>
+          #include <stdlib.h>
+          #include <unistd.h>
+          #include <string.h>
+          int main(int argc, char **argv) {
+              @autoreleasepool {
+                  alarm(5);
+                  if (argc != 3 || ![NSBundle.mainBundle.bundleIdentifier hasPrefix:@"invalid.example.ccp.lifecycle."]) return 2;
+                  FILE *f = fopen(argv[2], "wx");
+                  if (!f) return 3;
+                  fprintf(f, "done\n");
+                  fclose(f);
+                  if (strcmp(argv[1], "held") == 0) usleep(500000);
+                  return 0;
+              }
+          }
+          EOF
+          xcrun --sdk macosx clang -arch arm64 -fobjc-arc -mmacosx-version-min=15.0 -Wall -Wextra -framework Foundation child.m -o Lifecycle.app/Contents/MacOS/Lifecycle
+          python3 -I -B -S - <<'PY'
+          from pathlib import Path
+          import os, plistlib, subprocess, time
+          bundle = Path.cwd()/"Lifecycle.app"
+          with (bundle/"Contents"/"Info.plist").open("xb") as f:
+              plistlib.dump({"CFBundleIdentifier":"invalid.example.ccp.lifecycle.run"+str(int(os.environ["GITHUB_RUN_ID"])),
+                  "CFBundlePackageType":"APPL", "CFBundleExecutable":"Lifecycle", "LSUIElement":True,
+                  "LSMinimumSystemVersion":"15.0","CFBundleVersion":"1"}, f)
+          subprocess.run(["codesign","--sign","-","--timestamp=none",str(bundle)], check=True)
+          subprocess.run(["codesign","--verify","--strict",str(bundle)], check=True)
+          for n in range(12):
+              for mode in (("fast","held") if n%2==0 else ("held","fast")):
+                  path = Path.cwd()/(mode+str(n))
+                  start = time.monotonic()
+                  p = subprocess.run(["/usr/bin/open","-n","-g","-W",str(bundle),"--args",mode,str(path)], timeout=8, capture_output=True)
+                  elapsed = round(1000*(time.monotonic()-start))
+                  assert path.is_file() and not path.is_symlink() and path.read_bytes()==b"done\n"
+                  detached = b"Unable to block on application" in p.stderr and b"No such process" in p.stderr
+                  print("LIFETIME",mode,n,p.returncode,elapsed,"completed",True,"detached",detached,flush=True)
+                  if mode=="held": assert p.returncode==0 and elapsed>=490
+                  if p.returncode: assert detached
+                  time.sleep(.15)
+          PY
