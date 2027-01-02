@@ -33,7 +33,20 @@ internal static class CatalogueStartupTestProfile
     [ModuleInitializer]
     internal static void Initialize()
     {
-        Directory.CreateDirectory(DirectoryPath);
+        var profile = Directory.CreateDirectory(DirectoryPath);
+        // Discovery and -assemblyInfo run this initializer without the test's finally.
+        // Remove only this host's empty directory. The test owns its populated tree.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                profile.Refresh();
+                if (profile.Exists && (profile.Attributes & FileAttributes.ReparsePoint) == 0)
+                    profile.Delete(recursive: false);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        };
         Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", DirectoryPath);
         _ = ConditioningControlPanel.CorePaths.UserData;   // installs the SandboxNet guard before any test runs
     }
