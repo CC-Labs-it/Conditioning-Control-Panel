@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-home-games:
+  macos-shell-and-ocr:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,10 +684,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 55a26361b9212d06f65a55fe46ba4abb66f05609
+          ref: 4ea4fbf8b77d7fa64cf36ae298eeaf19bcd18e32
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "55a26361b9212d06f65a55fe46ba4abb66f05609" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "4ea4fbf8b77d7fa64cf36ae298eeaf19bcd18e32" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -717,61 +717,11 @@ jobs:
             ${{ runner.temp }}/blank-evidence/smoke-window.json
           if-no-files-found: error
           retention-days: 7
-      - name: Require actual isolated storage, script bridge, media and restart
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/profile"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/profile"
-          bash tools/macos/webview/probe.sh "$RUNNER_TEMP/mac-evidence"
-          python3 - "$RUNNER_TEMP/mac-evidence/webview" <<'PY'
-          import json, sys, re, os, shutil
-          from pathlib import Path
-          root = Path(sys.argv[1])
-          result = root / "result.json"
-          if root.is_symlink() or result.is_symlink():
-              sys.exit("Linked outputs")
-          data = json.loads(result.read_text())
-          sha = "55a26361b9212d06f65a55fe46ba4abb66f05609"
-          if data.get("sha") != sha:
-              sys.exit("Wrong checkout")
-          seed = data.get("write", {})
-          keys = ("startupReady", "wkWebView", "profileApplied", "navigation", "script", "folderUsed",
-                  "topFrameAck", "advanced", "paused", "resumed", "readyAt15s")
-          keys += ("processWatch", "navigationStarted", "watchAfterNavigation", "gameScriptInstalled",
-                   "gameMainFrame", "gameEarlyBridge", "gameExcludedChild", "gameChildCreated", "gameChildReady", "gameChildReporter", "gameChildScriptAbsent", "zoomReadback")
-          status = {k:seed.get(k) is True for k in keys}
-          status.update({k:data.get(k) is True for k in ("persisted", "followedFolder")})
-          status["noTermination"] = seed.get("processTerminated") is False
-          print(status)
-          capture = seed.get("capture")
-          if not isinstance(capture, str) or not re.fullmatch(sha + r"-[0-9]+\.png", capture):
-              sys.exit("No window evidence")
-          image = root / capture
-          if image.is_symlink() or not image.is_file() or image.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-              sys.exit("Invalid capture")
-          shutil.copyfile(image, Path(os.environ["RUNNER_TEMP"]) / "home.png")
-          if not all(status.values()):
-              sys.exit("Profile, restart or playback check failed")
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-home-window
-          path: ${{ runner.temp }}/home.png
-          if-no-files-found: error
-          retention-days: 7
-      - name: Check punctuation and empty profile override handling
+
+      - name: Check the window buttons, menu commands, grant changes and OCR shutdown
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~MacLogPathsTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~ScreenOcrServiceTests|FullyQualifiedName~WindowChromeLifecycleTests|FullyQualifiedName~MainShellTitleBarLocTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~MainShellChromeC5Tests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Exercise offline OCR, display mapping, WKWebView, clocks and concurrent readers
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGameWebViewTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~ScreenOcrServiceTests|FullyQualifiedName~ScreenFrameSourceTests|FullyQualifiedName~LinuxScreenOcrTests|FullyQualifiedName~MacWebViewProfileTests|FullyQualifiedName~WebViewCarrierTests|FullyQualifiedName~EmiBookOfferTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~WebAssetServerTests.RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
