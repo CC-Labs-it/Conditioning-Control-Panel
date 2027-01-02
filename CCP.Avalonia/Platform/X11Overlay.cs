@@ -120,7 +120,12 @@ internal static class X11Overlay
     /// here is a no-op.</summary>
     internal static bool IsAvailable
     {
-        get { if (OperatingSystem.IsWindows()) return true; lock (Gate) { return EnsureDisplay(); } }
+        get
+        {
+            if (OperatingSystem.IsMacOS()) return MacOverlay.Available;
+            if (OperatingSystem.IsWindows()) return true;
+            lock (Gate) { return EnsureDisplay(); }
+        }
     }
 
     /// <summary>EWMH: a compositing manager owns <c>_NET_WM_CM_S{screen}</c>. Without one the window
@@ -129,6 +134,7 @@ internal static class X11Overlay
     {
         get
         {
+            if (OperatingSystem.IsMacOS()) return MacOverlay.Available;
             if (OperatingSystem.IsWindows()) return true;   // DWM always composes
             lock (Gate)
             {
@@ -141,6 +147,7 @@ internal static class X11Overlay
 
     internal static void SetPassive(TopLevel window)
     {
+        if (OperatingSystem.IsMacOS()) { MacOverlay.SetPassive(window); return; }
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) Win32Overlay.SetPassive(window, hwnd);
     }
 
@@ -215,6 +222,7 @@ internal static class X11Overlay
     /// <returns>False when the platform cannot do this, so callers can branch without catching.</returns>
     internal static bool SetClickThrough(TopLevel window, bool clickThrough)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.SetClickThrough(window, clickThrough);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetClickThrough(window, hwnd, clickThrough);
         if (!TryGetXid(window, out var xid)) return false;
 
@@ -247,6 +255,8 @@ internal static class X11Overlay
     /// attached avatar tube's transparent margin stops swallowing the shell's clicks.</summary>
     internal static bool SetInputRect(TopLevel window, PixelRect? rect)
     {
+        if (OperatingSystem.IsMacOS()) return rect is PixelRect target
+            ? MacOverlay.SetInputRects(window, new[] { target }, 1) : MacOverlay.SetClickThrough(window, false);
         if (!TryGetXid(window, out var xid)) return false;
         lock (Gate)
         {
@@ -271,6 +281,9 @@ internal static class X11Overlay
     /// Windows uses a window region, not the cursor-polled bubble helper.</summary>
     internal static bool SetWindowInputRegion(TopLevel window, PixelRect[]? rects, bool synchronize = false)
     {
+        // Polling cannot guarantee an exact tutorial cutout. Only the two window-wide cases are exact.
+        if (OperatingSystem.IsMacOS()) return (rects == null || rects.Length == 0) &&
+            MacOverlay.SetClickThrough(window, rects != null);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return Win32Overlay.SetWindowInputRegion(window, hwnd, rects);
         var changed = rects is null ? SetClickThrough(window, false) : SetInputRects(window, rects, rects.Length);
@@ -287,6 +300,7 @@ internal static class X11Overlay
     /// one XFixes request, not garbage.</summary>
     internal static bool SetInputRects(TopLevel window, PixelRect[] rects, int count)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.SetInputRects(window, rects, count);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetInputRects(window, hwnd, rects, count);
         if (!TryGetXid(window, out var xid)) return false;
         lock (Gate)
@@ -471,6 +485,7 @@ internal static class X11Overlay
 
     internal static bool SetOverrideRedirect(TopLevel window, bool passive, bool topmost = true)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Configure(window, passive, topmost);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetOverrideRedirect(window, hwnd, passive, topmost);
         // The struct offsets below are the LP64 layout (x86_64, arm64).
         if (IntPtr.Size != 8 || !TryGetXid(window, out var xid)) return false;
@@ -777,6 +792,7 @@ internal static class X11Overlay
 
     // WPF ChaosWindowZ.cs:47-50: explicitly leave the native topmost band on every request.
     internal static bool Demote(TopLevel window) =>
+        OperatingSystem.IsMacOS() ? MacOverlay.Stack(window, false) :
         TryGet(window, OverlayBackend.Win32, out var hwnd) && Win32Overlay.SetStacking(hwnd, false);
 
     /// <summary>WPF OverlayService.cs:3376-3381: repin at the top without activation.
@@ -792,6 +808,7 @@ internal static class X11Overlay
     private static bool RaiseOne(TopLevel window)
     {
         RaiseRequestedForTests?.Invoke(window);
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Stack(window, true);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
         return TryGetXid(window, out var xid) && RaiseX11(xid);
     }
@@ -859,6 +876,7 @@ internal static class X11Overlay
     /// raises its frame, including on reparenting X11 desktops. Override-redirect windows use Raise.</summary>
     internal static bool RaiseManaged(TopLevel window)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Stack(window, true);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.Raise(hwnd);
         if (IntPtr.Size != 8 || !TryGetXid(window, out var xid)) return false;
         lock (Gate)
@@ -916,6 +934,7 @@ internal static class X11Overlay
     /// dispatcher ~1.7 s per flash burst. Works before Show(), so a window can map invisible.</summary>
     internal static bool SetOpacity(TopLevel window, double alpha)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.SetOpacity(window, alpha);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd)) return Win32Overlay.SetOpacity(window, hwnd, alpha);
         if (!TryGetXid(window, out var xid)) return false;
         lock (Gate)
@@ -965,6 +984,7 @@ internal static class X11Overlay
     /// after this call can legitimately still see the old one.</para></summary>
     internal static bool RestackAbove(TopLevel window, TopLevel sibling)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Restack(window, sibling, above: true);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(sibling, OverlayBackend.Win32, out var siblingHwnd)
                 && Win32Overlay.RestackAbove(hwnd, siblingHwnd);
@@ -980,6 +1000,7 @@ internal static class X11Overlay
     /// Unsupported backends return false; they must not pretend to have reordered anything.</summary>
     internal static bool InsertBelow(TopLevel window, TopLevel sibling)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Restack(window, sibling, above: false);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(sibling, OverlayBackend.Win32, out var after) && Win32Overlay.RestackBelow(hwnd, after);
         if (!TryGetXid(window, out var xid) || !TryGetXid(sibling, out var anchor)) return false;
@@ -1086,6 +1107,7 @@ internal static class X11Overlay
 
     internal static bool RestackBelow(TopLevel window, TopLevel sibling)
     {
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Restack(window, sibling, above: false);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(sibling, OverlayBackend.Win32, out var other) && Win32Overlay.RestackBelow(hwnd, other);
         if (!TryGetXid(window, out var xid) || !TryGetXid(sibling, out var target)) return false;
@@ -1249,6 +1271,7 @@ internal static class X11Overlay
         }
         if (anchor == null) return true;
         StackBelowRequestedForTests?.Invoke(window, anchor);
+        if (OperatingSystem.IsMacOS()) return MacOverlay.Restack(window, anchor, above: false);
         if (TryGet(window, OverlayBackend.Win32, out var hwnd))
             return TryGet(anchor, OverlayBackend.Win32, out var anchorHwnd) && Win32Overlay.StackBelow(hwnd, anchorHwnd);
         return TryGetXid(window, out var xid) && TryGetXid(anchor, out var anchorXid) && StackBelowX11(xid, anchorXid);
@@ -1352,7 +1375,8 @@ internal static class X11Overlay
 
     /// <summary>Which backend drives a window, from its platform handle alone: "XID" is X11
     /// (this class), "HWND" is Win32 (<see cref="Win32Overlay"/>), anything else - headless,
-    /// not yet opened - is neither and every entry point returns false.</summary>
+    /// not yet opened - is neither. AppKit also needs a live window on its main thread,
+    /// so MacOverlay resolves its own window instead of dispatching from an unchecked pointer.</summary>
     internal static OverlayBackend BackendOf(IPlatformHandle? handle)
         => handle is null || handle.Handle == IntPtr.Zero ? OverlayBackend.None : handle.HandleDescriptor switch
         {
@@ -1363,6 +1387,7 @@ internal static class X11Overlay
 
     private static bool EnsureDisplay()
     {
+        if (OperatingSystem.IsMacOS()) return false;
         if (_initialised) return _usable;
         _initialised = true;
 

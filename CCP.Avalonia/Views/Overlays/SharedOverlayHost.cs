@@ -61,7 +61,8 @@ internal static class SharedOverlayHost
     // (WPF ChaosWindowZ.cs:47-50 HWND_NOTOPMOST); Windows demotes through SetOverrideRedirect's topmost.
     internal static bool Place(Window w, PixelRect bounds)
     {
-        if (w.Topmost || OperatingSystem.IsWindows()) return X11Overlay.SetOverrideRedirect(w, bounds, topmost: w.Topmost);
+        if (w.Topmost || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            return X11Overlay.SetOverrideRedirect(w, bounds, topmost: w.Topmost);
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         // Size before Position on a WM-managed window: Position first lets KWin replay a stale default size (X11Overlay.cs:331-339).
         var scale = X11Overlay.BoundsScaling(w, bounds);
@@ -265,6 +266,7 @@ internal static class SharedOverlayHost
     internal static Func<Window, PixelRect[], int, bool> ApplyInput = (w, rects, n) => X11Overlay.SetInputRects(w, rects, n);
 
     internal static Func<Window, PixelRect[], int, Func<int, int, bool>, bool> ApplyCursorInput = (stage, rects, count, hit) =>
+        OperatingSystem.IsMacOS() ? MacOverlay.SetInputRects(stage, rects, count, hit) :
         stage.TryGetPlatformHandle() is { } handle && X11Overlay.BackendOf(handle) == OverlayBackend.Win32
         && Win32Overlay.SetInputRects(stage, handle.Handle, rects, count, hit);
 
@@ -354,6 +356,11 @@ internal static class SharedOverlayHost
         {
             if (!Configure(window, bounds)) { window.Close(); return null; }
             window.Show();
+            if (OperatingSystem.IsMacOS() && ReferenceEquals(Configure, DefaultConfigure) && !MacOverlay.Passive(window))
+            {
+                window.Close();
+                return null;
+            }
         }
         catch { window.Close(); return null; } // caller falls back to classic cards
         var stage = new Stage { Window = window, Canvas = canvas, Leases = 1, WmManaged = !window.Topmost && !OperatingSystem.IsWindows() };
