@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-elapsed-turns:
+  macos-package-identity:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,41 +684,79 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: baf94733ce362c3f12c5960e9326c94812e2f38d
+          ref: acf624d99c3c8494f246fa1b039e9eb798c90858
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "baf94733ce362c3f12c5960e9326c94812e2f38d" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "acf624d99c3c8494f246fa1b039e9eb798c90858" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Build once for normal and upfront JIT timing
-        run: dotnet build Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release
-      - name: Measure elapsed turns before the staged timing checks
-        if: ${{ !cancelled() }}
+      - name: Restore project packages and verify the two managed binding archives
         run: |
-          failed=0
-          for mode in default upfront; do
-            export CCP_TIMER_SURVEY="$RUNNER_TEMP/$mode-turns.txt"
-            export CCP_USERDATA_DIR="$RUNNER_TEMP/$mode"
-            mkdir "$CCP_USERDATA_DIR"
-            if [[ "$mode" == upfront ]]; then export DOTNET_TieredCompilation=0; fi
-            python3 -I -B -S - "$mode" <<'PY'
-          import sys, time
-          pauses=[]
-          for i in range(20):
-              t = time.monotonic()
-              time.sleep(.01)
-              pauses.append(round(1000*(time.monotonic()-t)))
-          print("ELAPSED native",sys.argv[1],*pauses)
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B -S - <<'PY'
+          import hashlib, base64, json, os, re, subprocess
+          from pathlib import Path
+          cache = Path(os.environ.get("NUGET_PACKAGES") or Path.home()/".nuget/packages").resolve()
+          libs = json.loads(Path("CCP.Avalonia/obj/project.assets.json").read_bytes())["libraries"]
+          for key in ["org.k2fsa.sherpa.onnx/1.13.3", "Microsoft.ML.OnnxRuntime.Managed/1.32.0"]:
+              name, version = key.lower().split("/")
+              archive = cache/key.lower()/(name+"."+version+".nupkg")
+              assert archive.is_file() and archive.resolve() == archive
+              data = base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+              reported = Path(str(archive)+".sha512").read_text().strip()
+              sdk = libs[key]["sha512"]
+              signed = subprocess.run(["dotnet","nuget","verify","--all",str(archive)], capture_output=True, timeout=60,env=dict(os.environ,NUGET_CERT_REVOCATION_MODE="offline"))
+              errors = sorted(set(re.findall(rb"NU[0-9]{4}", signed.stdout+signed.stderr)))
+              print("ARCHIVE",key,"verified",signed.returncode == 0,"codes"," ".join(e.decode() for e in errors),"metadata",reported==sdk,"digest",reported==data)
+              assert signed.returncode == 0
+              print("ARCHIVE",key,"sha512",data)
           PY
-            dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~MacTimerSurvey' || failed=1
-            if [[ -s "$CCP_TIMER_SURVEY" ]]; then
-              echo "ELAPSED $mode timer"
-              grep -E '^[0-9 ]+$' "$CCP_TIMER_SURVEY"
-            else
-              failed=1
-            fi
-            dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~EmiBookOfferTests.RearmBrakesAndStop|FullyQualifiedName~ChaosEStimChargeTests.Player_click_spends_only_with_near_targets_and_pays_nearest|FullyQualifiedName~EmiDeskMoveTests.ReplacingPulseStartsAtTheCurrentScale|FullyQualifiedName~ExploreGuideTests.TheStreetMovesAndCanBeLeftAtAnyMoment|FullyQualifiedName~FavoritesRailParityTests.DrawerReversesFromCurrentWidth|FullyQualifiedName~QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed|FullyQualifiedName~SectionTabStripShellTests.ChangedCrumbFadesAndAnUnchangedCrumbKeepsItsAnimation|FullyQualifiedName~UiThreadStackCaptureTests.LinuxNamesWhyThereIsNoStack|FullyQualifiedName~VaultCompareReviewTests.DealAndKnobSettleWithOvershoot' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/$mode-results" || failed=1
-            grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/$mode-results/case.trx" || failed=1
-          done
-          exit "$failed"
+
+  linux-package-identity:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: acf624d99c3c8494f246fa1b039e9eb798c90858
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "acf624d99c3c8494f246fa1b039e9eb798c90858" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore project packages and verify the two managed binding archives
+        run: |
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B -S - <<'PY'
+          import hashlib, base64, json, os, re, subprocess
+          from pathlib import Path
+          cache = Path(os.environ.get("NUGET_PACKAGES") or Path.home()/".nuget/packages").resolve()
+          libs = json.loads(Path("CCP.Avalonia/obj/project.assets.json").read_bytes())["libraries"]
+          for key in ["org.k2fsa.sherpa.onnx/1.13.3", "Microsoft.ML.OnnxRuntime.Managed/1.32.0"]:
+              name, version = key.lower().split("/")
+              archive = cache/key.lower()/(name+"."+version+".nupkg")
+              assert archive.is_file() and archive.resolve() == archive
+              data = base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+              reported = Path(str(archive)+".sha512").read_text().strip()
+              sdk = libs[key]["sha512"]
+              signed = subprocess.run(["dotnet","nuget","verify","--all",str(archive)], capture_output=True, timeout=60,env=dict(os.environ,NUGET_CERT_REVOCATION_MODE="offline"))
+              errors = sorted(set(re.findall(rb"NU[0-9]{4}", signed.stdout+signed.stderr)))
+              print("ARCHIVE",key,"verified",signed.returncode == 0,"codes"," ".join(e.decode() for e in errors),"metadata",reported==sdk,"digest",reported==data)
+              assert signed.returncode == 0
+              print("ARCHIVE",key,"sha512",data)
+          PY
