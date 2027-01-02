@@ -34,9 +34,11 @@ namespace ConditioningControlPanel.Services.Logging
         /// deliberately preserved, and the match is case-sensitive so an HTTP route "/users/alice"
         /// is left alone.
         /// </summary>
-        internal static readonly Regex PosixHomePathRegex = new(
-            @"(?<=^|[\s""'(\[=:,;])(/home/|/Users/)(?!root(?![^/\r\n""'\s,;)\]]))([^/\r\n""'\s,;)\]]+)",
-            RegexOptions.Compiled);
+        internal static readonly Regex PosixHomePathRegex = OperatingSystem.IsMacOS()
+            ? MacLogPaths.Paths
+            : new Regex(
+                @"(?<=^|[\s""'(\[=:,;])(/home/|/Users/)(?!root(?![^/\r\n""'\s,;)\]]))([^/\r\n""'\s,;)\]]+)",
+                RegexOptions.Compiled);
 
         internal static readonly Regex EmailRegex = new(
             @"\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b",
