@@ -24,6 +24,69 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// CCP_USERDATA_DIR sandbox keeps its own profile too.</summary>
         internal static string Folder => Path.Combine(CorePaths.UserData, FolderName);
 
+        // WebKit selects a persistent store by UUID at creation. Keep only the identity
+        // in the profile directory so a replacement directory starts with a new store.
+        internal static bool ApplyApple(AppleWKWebViewEnvironmentRequestedEventArgs apple, string folder)
+        {
+            apple.NonPersistentDataStore = true;
+            try
+            {
+                var id = AppleStoreId(folder);
+                if (id == Guid.Empty) return false;
+                apple.DataStoreIdentifier = id;
+                apple.NonPersistentDataStore = false;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A broken profile must never fall back to another profile's persistent store.
+                return false;
+            }
+        }
+
+        // Mac rename can replace a competing marker between an existence test and
+        // the rename. Publish the entire file with a no-replace hard link, then have
+        // every caller read the winning ID, including across simultaneous launches.
+        private static readonly object AppleStoreGate = new();
+
+        [System.Runtime.InteropServices.DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "link", SetLastError = true)]
+        private static extern int PublishAppleStore(string source, string destination);
+
+        internal static Guid AppleStoreId(string folder)
+        {
+            lock (AppleStoreGate) return ReadOrCreateAppleStore(folder);
+        }
+
+        private static Guid ReadOrCreateAppleStore(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            var marker = Path.Combine(folder, "webkit-store.id");
+            if (!File.Exists(marker))
+            {
+                var id = Guid.NewGuid();
+                var temp = Path.Combine(folder, $".webkit-{id:N}.tmp");
+                try
+                {
+                    using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        stream.Write(System.Text.Encoding.ASCII.GetBytes(id.ToString("N")));
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        if (PublishAppleStore(temp, marker) != 0 && !File.Exists(marker))
+                            throw new IOException("Unable to publish the WebKit store identity.");
+                    }
+                    else
+                    {
+                        try { File.Move(temp, marker); }
+                        catch (IOException) when (File.Exists(marker)) { }
+                    }
+                }
+                finally { File.Delete(temp); }
+            }
+            var info = new FileInfo(marker);
+            if (info.LinkTarget != null || info.Length != 32) return Guid.Empty;
+            return Guid.TryParseExact(File.ReadAllText(marker), "N", out var value) ? value : Guid.Empty;
+        }
+
         /// <summary>NativeWebView.EnvironmentRequested: points a WebView2 environment at <see cref="Folder"/>.
         /// True when it did (Windows only).</summary>
         internal static bool Apply(object? args)

@@ -116,7 +116,8 @@ internal sealed class ProbeApp : Application
         view.EnvironmentRequested += (_, e) =>
         {
             Results["environmentRequested"] = true;
-            Results["profileApplied"] = WebViewProfile.Apply(e);
+            Results["profileApplied"] = e is AppleWKWebViewEnvironmentRequestedEventArgs apple &&
+                WebViewProfile.ApplyApple(apple, Path.Combine(CorePaths.UserData, WebViewProfile.HomeFolderName));
         };
         view.AdapterCreated += (_, _) => adapter.TrySetResult(true);
         view.NewWindowRequested += (_, e) => e.Handled = true;

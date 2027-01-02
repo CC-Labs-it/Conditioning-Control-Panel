@@ -74,6 +74,26 @@ internal static class WebViewCarrier
 
     // WKUserScript is evaluated in each frame, including cross-origin frames. The retained
     // handle belongs to us; the content controller retains the user script after adding it.
+    internal static bool AppleReady(IAppleWKWebViewPlatformHandle handle)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        IntPtr view = IntPtr.Zero;
+        try
+        {
+            view = handle.GetWKWebViewRetained();
+            return view != IntPtr.Zero;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("WebViewCarrier failed to acquire WKWebView ({Type})", ex.GetType().Name);
+            return false;
+        }
+        finally
+        {
+            if (view != IntPtr.Zero) Send(view, sel_registerName("release"));
+        }
+    }
+
     private static bool InstallApple(IAppleWKWebViewPlatformHandle handle, string source)
     {
         IntPtr view = IntPtr.Zero, script = IntPtr.Zero;
