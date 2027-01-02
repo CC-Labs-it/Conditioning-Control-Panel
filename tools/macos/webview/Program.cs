@@ -121,9 +121,11 @@ internal sealed class ProbeApp : Application
         };
         view.AdapterCreated += (_, _) => adapter.TrySetResult(true);
         view.NewWindowRequested += (_, e) => e.Handled = true;
+        Results["navigationStarted"] = false;
         view.NavigationStarted += (_, e) =>
         {
             if (e.Request != url || !SandboxNet.Allows(e.Request)) e.Cancel = true;
+            else Results["navigationStarted"] = true;
         };
         view.NavigationCompleted += (_, e) =>
         {
@@ -144,6 +146,7 @@ internal sealed class ProbeApp : Application
         var window = new Window { Title = "S5 Home", Width = 440, Height = 290, Content = view };
         Step("window-show");
         window.Show();
+        MacWebProcessWatch? processWatch = null;
         try
         {
             Step("adapter-wait");
@@ -152,8 +155,16 @@ internal sealed class ProbeApp : Application
             var handle = view.TryGetPlatformHandle();
             Results["wkWebView"] = handle is IAppleWKWebViewPlatformHandle;
             Results["startupReady"] = WebViewZoom.IsReady(handle);
+            Step("process-watch");
+            Results["processTerminated"] = false;
+            if (handle is IAppleWKWebViewPlatformHandle appleHandle)
+                processWatch = MacWebProcessWatch.Attach(appleHandle, () => Results["processTerminated"] = true);
+            Results["processWatch"] = processWatch?.Attached == true;
             Step("document-start");
             Results["installed"] = await WebViewCarrier.InstallAsync(handle, Home.BrowserMediaReporterScript, true);
+            Results["gameScriptInstalled"] = await WebViewCarrier.InstallMacGameAsync(handle,
+                "window.__s5GameStart = document.readyState === 'loading'; " +
+                "window.__s5EarlyBridge = typeof window.invokeCSharpAction === 'function';");
             Step("navigation");
             var startupDeadline = Task.Delay(TimeSpan.FromSeconds(15));
             view.Source = url;
@@ -167,6 +178,9 @@ internal sealed class ProbeApp : Application
             var script = await Eval("document.title") == "S5 Home";
             Results["script"] = script;
             if (!script) return;
+            Results["watchAfterNavigation"] = processWatch?.Attached == true;
+            Results["gameMainFrame"] = await Eval("String(window.__s5GameStart)") == "true";
+            Results["gameEarlyBridge"] = await Eval("String(window.__s5EarlyBridge)") == "true";
             Step("storage");
             var storageReady = await Eval("""
                 window.s5Store = function(write) {
@@ -180,6 +194,32 @@ internal sealed class ProbeApp : Application
             Results["before"] = await Eval("s5Store(false)") ?? "no-result";
             if (!write) return;
             Results["after"] = await Eval("s5Store(true)") ?? "no-result";
+
+            Step("zoom");
+            WebViewZoom.Set(handle, 0.9, CancellationToken.None);
+            Results["zoomReadback"] = false;
+            WebViewZoom.Step(handle, 1, CancellationToken.None, value => Results["zoomReadback"] = Math.Abs(value - 1) < 0.001);
+            WebViewZoom.Set(handle, 1, CancellationToken.None);
+
+            Step("game-frame");
+            await Eval("""
+                window.s5Frame = document.createElement('iframe');
+                s5Frame.hidden = true;
+                s5Frame.srcdoc = '<body>s5-child</body>';
+                document.body.appendChild(s5Frame); 'ready'
+                """);
+            Results["gameExcludedChild"] = false;
+            for (int i = 0; i < 20; i++)
+            {
+                var ready = await Eval("String(s5Frame.contentDocument?.body?.textContent === 's5-child')");
+                if (ready == "true")
+                {
+                    Results["gameExcludedChild"] = await Eval("String(!('__s5GameStart' in s5Frame.contentWindow))") == "true";
+                    break;
+                }
+                await Task.Delay(50);
+            }
+            await Eval("s5Frame.remove(); 'removed'");
 
             Step("bridge");
             Results["topFrameAck"] = false;
@@ -235,6 +275,10 @@ internal sealed class ProbeApp : Application
             Results["captureStatus"] = capture;
             Results["capture"] = capture == "contrast-ok";
         }
-        finally { window.Close(); }
+        finally
+        {
+            processWatch?.Dispose();
+            window.Close();
+        }
     }
 }

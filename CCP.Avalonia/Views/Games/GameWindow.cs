@@ -600,6 +600,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (Spec.Id == JustDropId) { LoadJustDrop(); return; }
             PrepareLoad(server, room);
+            if (OperatingSystem.IsMacOS()) MacGameWebView.Prepare(Web, Spec.Id, PageUrl!);
             Web.Navigate(PageUrl!);
         }
 
