@@ -14,3 +14,60 @@ Only use an approved build on an Apple silicon Mac with macOS 15 or newer, a dis
 10. **Devices.** With consent and a disconnected or bench-mounted device at minimum intensity, test connection, stop and disconnect. Check the companion connection separately from phone pairing. Hosted relay pairing is outside the offline test. Verify presence settings and any device discovery can be disabled. Never attach account or device identifiers to a report.
 11. **System integration.** Check a second launch, a local mod, a supported link, Cmd shortcuts, login launch, wallpaper restore on each display and clean quit. Expect the same profile to reopen without cross-profile messages. Inspect a scrubbed local log for private paths.
 12. **Install lifecycle.** On an approved build, test a fresh install and an upgrade using a copy of the test profile. Check the same bundle identity, permission state, pack integrity and removal. Do not clear system security warnings or install an untrusted build.
+
+## Recording a result
+
+Use one row per check. Record the exact revision, macOS build, Mac model, display scales, app PID, local time, whether the run was on battery and one of **pass**, **fail**, **built, not proven** or **blocked**. For a failure, add the first step that differed. Record any other app by category only. A link to an offline app-window screenshot with synthetic data is enough for a layout. Never include a desktop capture, permission dialog, private file path, personal identifier, key sequence log, live transcript, microphone recording, gaze coordinates or image of a person.
+
+**Current stop point.** The offline launch and dialog checks can be planned now. The independent emergency exit in the actual app is unverified. Keep all sessions, locks, linked devices and remote activity off. A successful shortcut registration, a test window or a separate probe cannot clear this restriction. Mark an absent control or hook as blocked and identify the missing change. Never try to work around an operating system restriction.
+
+## Details for each numbered check
+
+Use these cases as part of the corresponding step above. Move past a blocked step only for independent checks that leave its prerequisites untouched.
+
+### 1. Launch without granting access
+
+- Use the reviewed Apple silicon app built on the test Mac. Confirm its recorded identity before launch. Open once from a fresh local copy and once after a normal quit. Both runs should reach the panel without an unsolicited prompt. A security warning ends the installation check.
+- With two local test profiles, reopen the first while it is running. It should come forward once. The second profile must stay separate. Wait for quit before testing a stale instance. A second copy must never take over a healthy running profile.
+- Test the three title bar buttons, then Command shortcuts with a text field focused and unfocused. Check the application menu, Dock reopen, close to the menu bar and Quit separately. If the menu bar icon cannot be recovered, the panel must stay reachable.
+
+### 2 and 3. Emergency delivery and optional shortcuts
+
+- Use a non-session indicator in an approved build. With all grants denied, test a normal editor, a full-screen window and a system Secure Input field. Press only the assigned test chord and never enter a real password. Require one invocation per press and no permission prompt. Record system conflicts, including screen recording controls, without changing system shortcuts.
+- Repeat after focus changes, launch at login, screen sleep, wake and a shortcut conflict. Require a clear registration failure and no unsafe start if the chord cannot be reserved. A selectable alternative or an unavailable indicator cannot count as success.
+- Verify delivery during a deliberately delayed UI update only with an approved diagnostic and a local operator. Leave sessions off. Require evidence that the stop reaches the independent handler promptly, then check effect cleanup after the UI catches up. Do not induce a hang in a session.
+- Use only a separately approved input diagnostic for the configured bare key, summon command, keyword input, pointer buttons and gaze drift. Verify ordinary typing is unaffected, denial keeps optional hooks off, Secure Input never exposes text and revocation immediately stops collection. No keyboard events or sensor samples belong in the report.
+
+### 4 to 6. Screens, overlays, wallpaper and timing
+
+- Put the pointer on the non-primary display before launch. Move that display above and then left of the primary, switch the primary and unplug the original. Check initial placement, negative coordinates, drag completion, fractional scale, the avatar grip and independent window movement. Expect no stranded window and no permanent attachment to the panel.
+- Compare regular and accessory modes with a passive test tile before any effect. Check again after show, hide and a topmost change. The tile should stay on its intended display without opening a new Space or taking focus. Check both exit controls before continuing.
+- After the emergency check only, use the least intense approved local examples for each family. Check flashes, subliminals, bubbles, spiral, filters, chaos and video separately. With motion off or Gentle Visuals selected, verify each existing restriction. Confirm click-through outside interactive rectangles, clear all windows and check for residual sound or input capture. An unsupported lock remains unavailable. Do not enable a lock to evaluate a cover.
+- For wallpaper tests use disposable images and note each display's original fit. Change Space, return and quit during a change. Repeat with the same picture and another fit, a manual replacement and a second display removed. Expect restoration only on the matching display and Space. A stale record must never replace a manual choice. Check animated wallpaper behind icons, pointer passthrough, wake and the existing battery policy separately.
+- Measure foreground and background intervals for at least 90 seconds per state, repeat in reverse order and record the median and slowest intervals. Compare regular, reduced motion and battery settings. Do not infer the cause of timer delays from the frame rate alone. Check return from sleep, switching users and a lit system lock screen separately using an offline fetch counter. No fresh work should start while away.
+
+### 7. Browser, games and audible checks
+
+- Reopen Home twice with a disposable marker. Verify separation from each game and another profile. Use the offline fixture to check top-level navigation, allowed content and filtered requests, then reload after a browser process ends. No extra sign-in or unrequested network fallback should occur.
+- Open each locally available game from the panel and launcher. Check focus, size, close and reopen, page visibility under the counter sheet and return from full screen. A full-screen handoff must preserve one playing source and one audio stream. Distinguish ordinary page, canvas and video thumbnails. A correct still page cannot demonstrate a working video mirror.
+- For the local race fixture check start, restart, pause, close and port cleanup. Leave live rooms and account flows out of the offline trial. For local content verify that an external page cannot read arbitrary files.
+- With the volume low, listen through speakers and headphones. Test the default and selected output, mute and restore, disconnect and reconnect, and device changes during video and browser playback. Check the first syllable of a recorded clip and silence for an absent clip. Note distortion, doubled output, missing audio, drift or delayed stop. A frame counter cannot establish any of these results.
+
+### 8 and 9. Grants, recognition, camera and microphone
+
+- Open each Settings button without enabling access. It should land on the corresponding pane. Verify unknown, restricted and denied states do not look granted. Repeat launch after changing a single grant and after replacing the app with an approved upgrade. An operating system renewal request must not prompt in a loop.
+- On the isolated desktop put a synthetic text card behind a test panel and another on the second display. Check foreground restriction, scale and exclusion of CCP's own windows. Swap two equal-size displays, mirror them and revoke access during recognition. Expect no stale card to be delivered. A blank card returns nothing and a missing model must not trigger collection.
+- Verify the activity indicator with a normal foreground app, a private window, a minimized app and no permission. Expect only the permitted signal. Verify inactive and disabled observers stop sampling. Never export titles or recognized text.
+- Test only with separately approved capture builds. Verify camera off, explicit enable, calibration, blink and gaze, device loss, denial and final teardown. Keep all camera and eye data local. For the microphone, check the selected input and a change of input, recorded wake and keyword samples, a live voice, refusal and end of capture. Verify the input indicator turns off. A voice stop remains secondary to the independently verified physical exit.
+
+### 10. Companion and device checks
+
+- In a separately authorized bench setup, compare a local Intiface connection with the companion's local network route. Check the command and return-event paths separately. Denied Bluetooth or local network access must not be reported as a successful connection. Use only a disconnected or bench-mounted device with a physical power cutoff.
+- Before any physical output, require a reviewed system-sleep stop path. Verify stop, disconnect and sleep with a simulator first. Any unexpected reconnect or restored output fails the check. Keep pairing, Discord presence and live calls out of offline testing. When separately approved, verify each can be turned off and a stale phone pairing cannot regain control.
+
+### 11 and 12. Links, login, storage and upgrades
+
+- Try a local test mod, cancel, then confirm a second time. Check the requested name and author. Replace the source while the prompt is open and verify the originally reviewed document is used. A pending sign-in, running game, active import or busy panel must prevent an external handoff. Try both preview links and an unknown link. No action may install, start a session or change accounts by itself.
+- Test login disabled, waiting for approval, approved and revoked. Verify the state after relaunch and after moving the local app copy. Check recovery if the tray icon is absent. Use the disposable account's login settings only.
+- Verify the Application Support directory, custom library after restart, local log redaction and a test-only Keychain record. Verify a locked or unavailable Keychain cannot silently become plain text storage. Never use or inspect real credentials.
+- Test a missing content pack, an interrupted copy, a stale install stamp, an empty directory and an LFS pointer. Only a complete, validated local pack may be counted as installed. Check the update notice with a synthetic Mac disk image listing and a Windows-only listing. The Mac must never offer a Windows installer. Follow the internal install notes to verify an approved upgrade and removal.

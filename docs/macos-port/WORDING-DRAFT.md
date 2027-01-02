@@ -21,3 +21,25 @@ For owner review only. No strings on this page are wired to the app.
 | Granted | Access allowed |
 | Unknown | Check System Settings |
 | Companion | Managed by your companion app |
+
+## Additional Mac prompts
+
+Keep the system permission descriptions separate from the settings labels. Confirm the related feature is available before presenting any prompt. Reuse existing translations for common actions.
+
+| Context | Proposed text |
+| --- | --- |
+| Camera purpose | CCP uses your camera for gaze and blink controls when you turn them on. Camera images stay on your Mac. |
+| Microphone purpose | CCP uses your microphone for the voice features you turn on, including wake words and voice commands. |
+| Local network purpose | CCP uses your local network to connect to the devices and companion apps you select. |
+| Screen capture purpose | CCP reads on-screen text for the awareness features you turn on. |
+| Access removed | This feature is off because access was removed. |
+| Shortcut unavailable | The emergency shortcut is unavailable. Resolve the shortcut conflict before starting a session. |
+| Custom key unavailable | Your custom key needs Input Monitoring to work outside CCP. |
+| Lock unavailable | This Mac cannot enforce that lock. You can still switch apps and use Force Quit. |
+| Login approval pending | Allow CCP in Login Items to finish setup. |
+| Mac update button | View Mac download |
+| Mac update instructions | Open the disk image and copy CCP to Applications. Quit the old version before replacing it. |
+| Download unavailable | There is no Mac download for this version. |
+| Missing pack | This content pack is incomplete. Download it again to use it. |
+
+The update examples currently use the shared installer wording. The Mac flow should have a single download action and no automatic-install promise. A shortcut label naming a fixed key combination needs physical delivery and conflict checks first.
