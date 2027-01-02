@@ -515,17 +515,26 @@ public sealed class VoiceCommandsTests
             }
             finally
             {
-                shell.StopVoiceInput();
-                await Until(() => !engine.IsListening, 5);
-                shell.RequestExit();
-                (s.MicConsentGiven, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled, s.SpeechWakeWords,
-                    s.AvatarEnabled, s.PanicKeyEnabled, s.PanicKey, s.SpokenMantrasEnabled, s.LockCardVoiceMode) = saved;
-                CoreEntitlement.HasPremiumProvider = null;
-                CoreSpeech.IsAvailableProvider = null;
-                CoreSpeech.HasCaptureDeviceProvider = null;
-                CoreSpeech.ModelStatusProvider = null;
-                CoreSpeech.EnumerateInputDevicesProvider = null;
-                CoreEngine.Stop();
+                try
+                {
+                    shell.StopVoiceInput();
+                    // A queued startup refresh can read the still-armed fixture while we await
+                    // shutdown. Drop its input modes only after the test body and the explicit stop.
+                    (s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled) = (false, false);
+                    await Until(() => !engine.IsListening, 5);
+                }
+                finally
+                {
+                    shell.RequestExit();
+                    (s.MicConsentGiven, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled, s.SpeechWakeWords,
+                        s.AvatarEnabled, s.PanicKeyEnabled, s.PanicKey, s.SpokenMantrasEnabled, s.LockCardVoiceMode) = saved;
+                    CoreEntitlement.HasPremiumProvider = null;
+                    CoreSpeech.IsAvailableProvider = null;
+                    CoreSpeech.HasCaptureDeviceProvider = null;
+                    CoreSpeech.ModelStatusProvider = null;
+                    CoreSpeech.EnumerateInputDevicesProvider = null;
+                    CoreEngine.Stop();
+                }
             }
         });
 

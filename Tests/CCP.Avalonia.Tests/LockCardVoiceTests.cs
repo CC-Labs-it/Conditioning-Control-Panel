@@ -21,6 +21,9 @@ namespace CCP.Avalonia.Tests;
 /// <summary>WPF LockCardWindow.xaml.cs:956-1089 on this head: a voice card is solved by speaking,
 /// fed by a WAV (Vosk's test.wav, never a real mic). CCP_LOCKCARD_FRAMES=&lt;dir&gt; saves each
 /// voice-panel state as a PNG.</summary>
+// The card and speech engine are process-wide. Other fixtures can call ForceCloseAll
+// while the dead mic check yields for three ten-second listens.
+[Collection(RunsAloneCollection.Name)]
 public sealed class LockCardVoiceTests
 {
     private const string Spoken = "one zero zero zero one";   // what the fixture says

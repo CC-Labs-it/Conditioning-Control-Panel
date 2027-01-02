@@ -15,6 +15,9 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// The real atlas decoder queues work inside its fixed timeout. Keep other fixtures'
+// rendering and forced collections out of this window, including on a cold first request.
+[Collection(RunsAloneCollection.Name)]
 public class WebAssetServerTests
 {
     static (WebAssetServer server, string root) Make()

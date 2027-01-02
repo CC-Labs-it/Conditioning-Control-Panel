@@ -51,6 +51,7 @@ public class PersonaWireFidelityTests : IDisposable
     private readonly object? _priorCoreMods;
     private readonly AppSettings _settings = new();
     private readonly string _tempDir;
+    private readonly SettingsService _fixtureSettings;
 
     public PersonaWireFidelityTests()
     {
@@ -59,15 +60,11 @@ public class PersonaWireFidelityTests : IDisposable
         _priorMods = GetStatic("Mods");
         _priorCoreMods = CoreModsService.GetValue(null);
 
-        // Same seam as PersonalityPromptMuxTests: an uninitialized SettingsService around an
-        // in-memory AppSettings, saving to a throwaway path.
-        var service = (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService));
-        SetBackingField(service, service.GetType(), "Current", _settings);
+        // Initialize all save gates while keeping the fixture off the default profile.
         _tempDir = Path.Combine(Path.GetTempPath(), "ccp-persona-wire-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        SetPrivate(service, "_settingsPath", Path.Combine(_tempDir, "settings.json"));
-        SetPrivate(service, "_timerLock", new object());
-        SetPrivate(service, "_saveLock", new object());
+        var service = _fixtureSettings = new SettingsService(Path.Combine(_tempDir, "settings.json"));
+        SetBackingField(service, service.GetType(), "Current", _settings);
         SetStatic("Settings", service);
         SetStatic("Personality", new PersonalityService());
 
@@ -84,6 +81,8 @@ public class PersonaWireFidelityTests : IDisposable
 
     public void Dispose()
     {
+        // Disarm queued saves before restoring the process globals and removing the scratch profile.
+        _fixtureSettings.SealForReset();
         BambiSprite.VideoPoolProvider = null;
         BambiSprite.InvalidateStablePrompt();
         SetStatic("Settings", _priorSettings);

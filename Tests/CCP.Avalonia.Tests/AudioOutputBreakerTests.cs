@@ -78,11 +78,17 @@ public sealed class AudioOutputBreakerTests
         var (audio, clock, dir) = RealPlayer();
         try
         {
+            using var started = new ManualResetEventSlim();
             using var finished = new ManualResetEventSlim();
-            var stop = audio.PlayOneShot(SilentWav(dir, 0, seconds: 60), 0f, "flash-voice", null, () => finished.Set());
+            var stop = audio.PlayOneShot(SilentWav(dir, 0, seconds: 60), 0f, "flash-voice", _ => started.Set(), () => finished.Set());
             var (fire, timer) = Assert.Single(clock.Timers);
             // Armed with the 10 s floor before Play, then length + 5 s once playing.
             Assert.Contains(timer.Due, new[] { TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(65) });
+
+            // Playing resets the failure streak. Observe it before firing the synthetic timeout.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            started.Wait(deadline.Token);
 
             // A paused clip is not a stuck device: the timer only re-arms.
             LibVlcAudio.SetPaused(stop, true);
@@ -94,7 +100,7 @@ public sealed class AudioOutputBreakerTests
             LibVlcAudio.SetPaused(stop, false);
             fire(null);
             Assert.Equal(0, audio.OneShotsInFlight);
-            Assert.True(finished.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "onFinished never fired");
+            Assert.True(finished.Wait(TimeSpan.FromSeconds(10), deadline.Token), "onFinished never fired");
             for (var i = 0; i < 4; i++) audio.NoteOutputFailure("test");
             Assert.True(audio.IsOutputSuppressed);   // the timeout counted as the first failure
         }

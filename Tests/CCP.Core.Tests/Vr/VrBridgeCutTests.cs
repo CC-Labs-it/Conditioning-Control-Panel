@@ -134,7 +134,14 @@ namespace CCP.Core.Tests.Vr
             Assert.Empty(_sources.Resolved);
             Assert.Equal(72, _bridge.Stats.PosterRequests);
             Assert.Equal(24, _bridge.Stats.PosterFetches);
-            Assert.Equal(72 * 1000, _bridge.Stats.PosterBytes);
+            foreach (var response in first.Concat(again))
+                Assert.Equal(1000, (await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken)).Length);
+
+            // The client can finish reading before the bridge counts the bytes after FlushAsync.
+            const long expectedBytes = 72 * 1000;
+            for (var i = 0; i < 300 && _bridge.Stats.PosterBytes < expectedBytes; i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            Assert.Equal(expectedBytes, _bridge.Stats.PosterBytes);
         }
 
         [Fact]

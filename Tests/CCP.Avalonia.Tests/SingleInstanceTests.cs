@@ -566,12 +566,35 @@ namespace CCP.Avalonia.Tests
                 var received = new System.Collections.Concurrent.ConcurrentBag<string?>();
                 using var primary = SingleInstance.Claim(suffix, async p => { await Task.Delay(500); received.Add(p); });
                 primary!.EndStartupPhase();
+                // Claim queues the listener. Complete one bare handoff before racing the ten payloads.
+                var limit = TimeSpan.FromSeconds(60);
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                using (var ready = new NamedPipeClientStream(".", pipe, PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+                {
+                    deadline.CancelAfter(limit);
+                    ready.ConnectAsync(deadline.Token).GetAwaiter().GetResult();
+                    ready.WriteByte(0);
+                    var ack = new byte[1];
+                    ready.ReadExactlyAsync(ack, deadline.Token).AsTask().GetAwaiter().GetResult();
+                    Assert.Equal(1, ack[0]);
+                    ready.WriteByte(1);
+                    Assert.Equal(0, ready.ReadAsync(ack.AsMemory(), deadline.Token).AsTask().GetAwaiter().GetResult());
+                }
+                Assert.True(received.TryTake(out var probe));
+                Assert.Null(probe);
                 // 10 x 500 ms of showing is well past one ack timeout (1.5 s) plus the connect second.
                 var payloads = Enumerable.Range(0, 10).Select(i => "deeper:play\n/" + i + ".mp4").ToArray();
                 var threads = Array.ConvertAll(payloads, p => new Thread(() =>
                     SingleInstance.Claim(suffix, _ => Task.CompletedTask, p)?.Dispose()));
                 foreach (var t in threads) t.Start();
-                foreach (var t in threads) Assert.True(t.Join(TimeSpan.FromSeconds(60)));
+                foreach (var t in threads)
+                {
+                    var remaining = limit - elapsed.Elapsed;
+                    Assert.True(remaining > TimeSpan.Zero && t.Join(remaining));
+                }
                 Assert.Equal(0, Volatile.Read(ref kills));
                 Assert.Equal(payloads.OrderBy(p => p), received.OrderBy(p => p));
             }

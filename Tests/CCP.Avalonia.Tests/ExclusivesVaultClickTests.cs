@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
@@ -76,28 +77,35 @@ public sealed class ExclusivesVaultClickTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var settings = CoreSettings.Current;
-        var old = (settings.MotionLevel, settings.PerformanceMode);
-        var shell = new MainShellWindow { Width = 1400, Height = 900 };
+        var old = (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode);
+        var previousTime = BeatLoop.Time;
+        var clock = new SteppedTime();
+        MainShellWindow? shell = null;
         try
         {
-            (settings.MotionLevel, settings.PerformanceMode) = (MotionLevel.Full, false);
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = (MotionLevel.Full, false, false);
+            BeatLoop.Time = clock;
+            shell = new MainShellWindow { Width = 1400, Height = 900 };
             shell.Show();
+            HeadlessFrame.Publish(shell);
             shell.ShowTab("premium");
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Dispatcher.UIThread.RunJobs();
+            HeadlessFrame.Publish(shell);
             var view = shell.Named<ExclusivesTabView>("ExclusivesTab")!;
             var card = view.GetVisualDescendants().OfType<Control>().First(c => c.Name == "ExCard" &&
                 c.DataContext is ExclusiveCardRow row && row.Feature.Key == "remotecontrol");
+            // Finish the last staggered entrance before publishing the card's hit geometry.
+            clock.Advance(TimeSpan.FromMilliseconds(16 * 38 + 420));
+            BeatLoop.StepAll();
+            Assert.Equal(1, card.Opacity, 6);
             card.BringIntoView();
-            shell.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Dispatcher.UIThread.RunJobs();
+            HeadlessFrame.Publish(shell);
             TimeSpan? delay = null;
             Action? complete = null;
             view.VaultClickDelay = (d, action) => { delay = d; complete = action; };
             var point = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), shell)!.Value;
+            var hit = Assert.IsAssignableFrom<Visual>(shell.InputHitTest(point));
+            Assert.Contains(card, hit.GetSelfAndVisualAncestors());
+            Assert.True(AmbientFxCanvas.Env.AllowFeedbackParticles);
             shell.MouseDown(point, MouseButton.Left);
             shell.MouseUp(point, MouseButton.Left);
 
@@ -117,8 +125,9 @@ public sealed class ExclusivesVaultClickTests
         }
         finally
         {
-            shell.Close();
-            (settings.MotionLevel, settings.PerformanceMode) = old;
+            BeatLoop.Time = previousTime;
+            shell?.Close();
+            (settings.MotionLevel, settings.PerformanceMode, settings.AutoPerformanceMode) = old;
         }
         return Task.CompletedTask;
     });

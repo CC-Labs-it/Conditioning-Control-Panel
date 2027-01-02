@@ -150,7 +150,7 @@ public class SectionTabStripTests
             Assert.Equal("leaderboard", strip.ActivePillKey);
 
             strip.Show(NavSections.Play, "gradedintake");
-            Assert.Equal("playsessions", strip.ActivePillKey);
+            Assert.Equal("playeyes", strip.ActivePillKey);
             Assert.Equal(NavSections.Play, strip.Section);
         });
     }
@@ -158,8 +158,8 @@ public class SectionTabStripTests
     [Theory]
     [InlineData("lab", "playeyes")]        // declutter wave 2: the Games pill left, "lab" lands on Eyes
     [InlineData("playeyes", "playeyes")]
-    [InlineData("gradedintake", "playsessions")]
-    [InlineData("lockdown", "playsessions")]
+    [InlineData("gradedintake", "playeyes")]
+    [InlineData("lockdown", "playeyes")]
     [InlineData("blinktrainer", "playeyes")]
     [InlineData("haptics", "studio")]      // rows of the Effects Rack, no pill (2026-12-24)
     [InlineData("ramp", "studio")]

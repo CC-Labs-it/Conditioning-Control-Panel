@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -54,26 +53,18 @@ public class PersonalityPromptMuxTests : IDisposable
     private readonly object? _priorPersonality;
     private readonly AppSettings _settings = new();
     private readonly string _tempDir;
+    private readonly SettingsService _fixtureSettings;
 
     public PersonalityPromptMuxTests()
     {
         _priorSettings = GetStatic("Settings");
         _priorPersonality = GetStatic("Personality");
 
-        // Same seam SlutModePromptTests uses: App.Settings/App.Personality are process-wide statics
-        // with private setters, and a real SettingsService constructor would read (and then write)
-        // the developer's own settings.json. The service is created uninitialized and handed an
-        // in-memory AppSettings — plus a throwaway settings path, because SetActivePreset really
-        // does call Save() and the debounced write must not land anywhere that matters.
-        var service = (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService));
-        SetBackingField(service, service.GetType(), "Current", _settings);
+        // Initialize all save gates while keeping the fixture off the default profile.
         _tempDir = Path.Combine(Path.GetTempPath(), "ccp-mux-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        // GetUninitializedObject runs no field initializers, so Save()'s two lock objects are null
-        // and lock() throws. Seed them along with the path.
-        SetPrivate(service, "_settingsPath", Path.Combine(_tempDir, "settings.json"));
-        SetPrivate(service, "_timerLock", new object());
-        SetPrivate(service, "_saveLock", new object());
+        var service = _fixtureSettings = new SettingsService(Path.Combine(_tempDir, "settings.json"));
+        SetBackingField(service, service.GetType(), "Current", _settings);
 
         SetStatic("Settings", service);
         SetStatic("Personality", new PersonalityService());
@@ -84,6 +75,8 @@ public class PersonalityPromptMuxTests : IDisposable
 
     public void Dispose()
     {
+        // Disarm queued saves before restoring the process globals and removing the scratch profile.
+        _fixtureSettings.SealForReset();
         BambiSprite.VideoPoolProvider = null;
         BambiSprite.InvalidateStablePrompt();
         SetStatic("Settings", _priorSettings);
@@ -331,10 +324,6 @@ public class PersonalityPromptMuxTests : IDisposable
     private static void SetStatic(string name, object? value) =>
         BackingField(typeof(ConditioningControlPanel.App), name,
             BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).SetValue(null, value);
-
-    private static void SetPrivate(object target, string name, object? value) =>
-        target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(target, value);
 
     private static void SetBackingField(object target, Type owner, string name, object? value) =>
         BackingField(owner, name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
