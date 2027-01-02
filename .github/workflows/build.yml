@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-browser-login:
+  macos-combined-runtime:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,78 +684,62 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 41409cd4bb4783a9b68376143c6e29831bd1f25e
+          ref: 871d7d5e973a557779a6387e9fc13312b313bbb5
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "41409cd4bb4783a9b68376143c6e29831bd1f25e" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "871d7d5e973a557779a6387e9fc13312b313bbb5" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Reproduce all four audio sync paths against fake devices only
+      - name: Exercise real offline OCR, private file boundaries and fake access changes
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~ToyTimingTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacMediaSymlinkTests|FullyQualifiedName~MacPackagedOcrTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacVlcNativeTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~MacWebStateTests|FullyQualifiedName~MacGameWebViewTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check WebKit visibility and output policy, fake login states and sandbox paths
+      - name: Validate ad hoc packaging and mounting in isolation
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWebStateTests|FullyQualifiedName~MacGameWebViewTests|FullyQualifiedName~MacWebViewProfileTests|FullyQualifiedName~WebHost|FullyQualifiedName~BrowserEmbeddedFullscreen|FullyQualifiedName~GameWindowTests.PageFullscreen|FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~StartupRepairTests|FullyQualifiedName~XdgConfigSandboxTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Require both General preference reconciliation and startup tests
-        if: ${{ !cancelled() }}
+          python3 -B packaging/macos/test_probe_bundle.py
+          python3 -I -B packaging/macos/test_package_disk.py
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
+      - name: Check the package report without retaining the app or disk
+        if: always()
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.GeneralSettings.Tests/CCP.Avalonia.GeneralSettings.Tests.csproj -c Release  --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
-      - name: Require actual isolated storage, script bridge, media and restart
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/profile"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/profile"
-          bash tools/macos/webview/probe.sh "$RUNNER_TEMP/mac-evidence"
-          python3 - "$RUNNER_TEMP/mac-evidence/webview" <<'PY'
-          import json, sys, re, os, shutil
+          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
+          import json, os, re, sys
           from pathlib import Path
-          root = Path(sys.argv[1])
-          result = root / "result.json"
-          if root.is_symlink() or result.is_symlink():
-              sys.exit("Linked outputs")
-          data = json.loads(result.read_text())
-          sha = "41409cd4bb4783a9b68376143c6e29831bd1f25e"
-          if data.get("sha") != sha:
-              sys.exit("Wrong checkout")
-          seed = data.get("write", {})
-          keys = ("startupReady", "wkWebView", "profileApplied", "navigation", "script", "folderUsed",
-                  "topFrameAck", "advanced", "paused", "resumed", "readyAt15s")
-          keys += ("processWatch", "navigationStarted", "watchAfterNavigation", "gameScriptInstalled",
-                   "gameMainFrame", "gameEarlyBridge", "gameExcludedChild", "gameChildCreated", "gameChildReady", "gameChildReporter", "gameChildScriptAbsent", "zoomReadback",
-                   "nativeHidden", "nativeShown", "fullscreenObserver", "mockOutput")
-          status = {k:seed.get(k) is True for k in keys}
-          status.update({k:data.get(k) is True for k in ("persisted", "followedFolder")})
-          status["noTermination"] = seed.get("processTerminated") is False
-          status["noFullscreenChange"] = seed.get("fullscreenUnexpected") is False
-          print(status)
-          print("WebKit output capabilities", seed.get("mediaSinkAvailable") is True, seed.get("contextSinkAvailable") is True)
-          capture = seed.get("capture")
-          if not isinstance(capture, str) or not re.fullmatch(sha + r"-[0-9]+\.png", capture):
-              sys.exit("No window evidence")
-          image = root / capture
-          if image.is_symlink() or not image.is_file() or image.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-              sys.exit("Invalid capture")
-          shutil.copyfile(image, Path(os.environ["RUNNER_TEMP"]) / "home.png")
-          if not all(status.values()):
-              sys.exit("Profile, restart or playback check failed")
+          path = Path(sys.argv[1])
+          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+              sys.exit("No package report")
+          data = json.loads(path.read_text())
+          result = {}
+          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
+                      "app_sha256", "dmg_sha256", "nested_signed", "sha",
+                      "mounted_capture_exports", "mounted_onnx_exports", "mounted_ocr_files"):
+              value = str(data.get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result[key] = value
+          for key in ("exit", "pid", "startup", "quit", "diagnosis"):
+              value = str(data.get("launch", {}).get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result["launch_" + key] = value
+          print(result)
+          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
+          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
+              sys.exit("Expected sandboxed ad hoc packaging")
+          if (result.get("mounted_capture_exports") != "5" or result.get("mounted_onnx_exports") != "1"
+                  or int(result.get("mounted_ocr_files", "0")) < 10):
+              sys.exit("Missing mounted OCR or capture components")
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-home-window
-          path: ${{ runner.temp }}/home.png
+          name: macos-disk-report
+          path: ${{ runner.temp }}/disk-result.json
           if-no-files-found: error
           retention-days: 7
