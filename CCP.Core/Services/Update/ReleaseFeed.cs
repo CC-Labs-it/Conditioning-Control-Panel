@@ -99,6 +99,44 @@ namespace ConditioningControlPanel.Services
             return best;
         }
 
+        /// <summary>A Mac release is a notification only. Never return an asset URL to the launcher.</summary>
+        public sealed record MacRelease(Version Version, string Tag, string PageUrl, string Notes, long Size);
+
+        /// <summary>Recognize the internal package_disk.py name and versioned release names.
+        /// The tag determines the version, including for an image with no version in its name.</summary>
+        public static MacRelease? PickMacRelease(string releasesJson, bool includePrereleases)
+        {
+            MacRelease? best = null;
+            foreach (var release in Newtonsoft.Json.Linq.JArray.Parse(releasesJson).OfType<Newtonsoft.Json.Linq.JObject>())
+            {
+                if (release.Value<bool?>("draft") == true ||
+                    (!includePrereleases && release.Value<bool?>("prerelease") == true)) continue;
+                var tag = release.Value<string>("tag_name") ?? "";
+                var match = Regex.Match(tag, @"\Av?([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:-[A-Za-z0-9][A-Za-z0-9.-]*)?\z");
+                if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version) ||
+                    (best != null && version <= best.Version) ||
+                    release["assets"] is not Newtonsoft.Json.Linq.JArray assets) continue;
+
+                foreach (var asset in assets.OfType<Newtonsoft.Json.Linq.JObject>())
+                {
+                    if (asset.Value<string>("state") is { } state && state != "uploaded") continue;
+                    var size = asset.Value<long?>("size") ?? 0;
+                    if (size <= 0) continue;
+                    var name = asset.Value<string>("name") ?? "";
+                    var image = Regex.Match(name,
+                        @"\A(?:CCP\.Avalonia|ConditioningControlPanel)(?:-([0-9]+(?:\.[0-9]+){2,3}))?-osx-arm64\.dmg\z",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                    if (!image.Success || (image.Groups[1].Success && image.Groups[1].Value != match.Groups[1].Value))
+                        continue;
+                    // Build the repository's release page from the validated tag. Ignore both URLs in the feed.
+                    var page = $"{ReleaseLinks.ReleasesListUrl}/tag/{Uri.EscapeDataString(tag)}";
+                    best = new MacRelease(version, tag, page, release.Value<string>("body") ?? "", size);
+                    break;
+                }
+            }
+            return best;
+        }
+
         /// <summary>
         /// The installer's browser_download_url in a releases/tags response, or null. Pattern order
         /// matters: more specific first.

@@ -154,7 +154,7 @@ public sealed class UpdateCheckFallbackTests
     [InlineData(false, "https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases")]
     public void TheFallbackPageIsWpfsOnWindowsAndNeverTheWindowsBuildOnLinux(bool windows, string expected)
     {
-        if (!windows && AppUpdater.LinuxPage != null) return;   // an offered Linux release wins; covered by InstallAsync
+        if (!windows && AppUpdater.PackagePage != null) return;   // InstallAsync covers the offered package
         Assert.Equal(expected, AppUpdater.FallbackPage(windows));
     }
 
