@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-login-state:
+  macos-mounted-panel:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,24 +684,89 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ef8e603779a5f787c634fa38e967b2f55d895051
+          ref: f5caa466ad7babb4aca8947bb1fc59592c81a94b
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "ef8e603779a5f787c634fa38e967b2f55d895051" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "f5caa466ad7babb4aca8947bb1fc59592c81a94b" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check pending registration and the hidden startup warning
+      - name: Validate ad hoc packaging and mounting in isolation
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/package-profile"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~XdgConfigSandboxTests|FullyQualifiedName~StartupRepairTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check settings with temporary startup entries
-        if: ${{ !cancelled() }}
+          python3 -B packaging/macos/test_probe_bundle.py
+          python3 -I -B packaging/macos/test_package_disk.py
+          python3 -I -B packaging/macos/test_mounted_panel.py
+          dotnet restore CCP.Avalonia/CCP.Avalonia.csproj -r osx-arm64 -p:Configuration=Release -p:SelfContained=true
+          CCP_MAC_MOUNTED_PANEL=1 python3 -I -B packaging/macos/package_disk.py "$RUNNER_TEMP/ccp-disk"
+      - name: Check the package report without retaining the app or disk
+        if: always()
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.GeneralSettings.Tests/CCP.Avalonia.GeneralSettings.Tests.csproj -c Release  --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+          python3 - "$RUNNER_TEMP/ccp-disk/evidence.json" <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+              sys.exit("No package report")
+          data = json.loads(path.read_text())
+          result = {}
+          for key in ("stage", "result", "error", "exit", "signing", "notarization", "lfs_pointers",
+                      "app_sha256", "dmg_sha256", "nested_signed", "sha",
+                      "mounted_capture_exports", "mounted_onnx_exports", "mounted_ocr_files"):
+              value = str(data.get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result[key] = value
+          for key in ("exit", "pid", "startup", "quit", "diagnosis", "capture_exit", "panel_pid", "window_id",
+                      "ready_ms", "width", "height", "png_sha256"):
+              value = str(data.get("launch", {}).get(key, ""))
+              if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                  result["launch_" + key] = value
+          for key, count in data.get("launch", {}).get("denials", {}).items():
+              if (re.fullmatch(r"(startup|ready|shutdown)-(ipc|loader|network|file|unknown)|truncated", key)
+                      and type(count) is int):
+                  result["denials_" + key] = count
+          print(result)
+          (Path(os.environ["RUNNER_TEMP"]) / "disk-result.json").write_text(json.dumps(result, indent=2))
+          if result.get("result") != "pass" or result.get("signing") != "ad-hoc" or result.get("notarization") != "skipped":
+              sys.exit("Expected sandboxed ad hoc packaging")
+          if (result.get("mounted_capture_exports") != "5" or result.get("mounted_onnx_exports") != "1"
+                  or int(result.get("mounted_ocr_files", "0")) < 10):
+              sys.exit("Missing mounted OCR or capture components")
+          import hashlib
+          image = path.parent / "main-window.png"
+          assert image.is_file() and not image.is_symlink()
+          assert result["launch_pid"] == result["launch_panel_pid"]
+          assert result["launch_startup"] == "main-window" and result["launch_quit"] == "SIGTERM"
+          assert result["launch_exit"] == "0" and result["launch_capture_exit"] == "0"
+          assert hashlib.sha256(image.read_bytes()).hexdigest() == result["launch_png_sha256"]
+          PY
+      - name: Review only the isolated packaged application window
+        if: ${{ success() }}
+        run: |
+          cd "$RUNNER_TEMP/ccp-disk"
+          sips -Z 920 -s format jpeg -s formatOptions 74 main-window.png --out "$RUNNER_TEMP/mounted-window.jpg" >/dev/null
+          python3 - "$RUNNER_TEMP/mounted-window.jpg" <<'PY'
+          import base64, sys
+          from pathlib import Path
+          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
+          if len(preview) > 400000:
+              raise SystemExit("oversized preview")
+          for start in range(0, len(preview), 2048):
+              print("CCP_VIEW", "main-window.png", start, preview[start:start+2048])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-disk-report
+          path: ${{ runner.temp }}/disk-result.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-mounted-window
+          path: ${{ runner.temp }}/ccp-disk/main-window.png
+          if-no-files-found: error
+          retention-days: 7
