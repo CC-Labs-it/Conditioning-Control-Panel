@@ -11,6 +11,7 @@ internal sealed class WebFullscreenSignal(Action detach) : IDisposable {
     public void Dispose() { var stop = _detach; _detach = null; stop?.Invoke(); }
     internal static IDisposable Attach(IPlatformHandle? handle, Action entered, Action exited) {
         if (OperatingSystem.IsWindows() && handle is IWindowsWebView2PlatformHandle win) return Windows(win, entered, exited);
+        if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple) return MacWebFullscreen.Attach(apple, entered, exited);
         var view = handle switch { IGtkWebViewPlatformHandle gtk => gtk.WebKitWebView, ILinuxWpePlatformHandle wpe => wpe.WebKitWebView, _ => IntPtr.Zero };
         if (!OperatingSystem.IsLinux() || view == IntPtr.Zero) throw new NotSupportedException("Fullscreen signal unavailable");
         g_object_ref(view); var live = true;

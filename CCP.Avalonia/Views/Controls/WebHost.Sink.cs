@@ -26,6 +26,14 @@ public partial class WebHost
         if (HandleVideoPermissions && (IsWindowsHost() || SinkScriptInstaller != null))
             return _sinkInstall ??= InstallSinkAsync(string.Empty);
         if (!HostedPageSink) return null;
+        if (OperatingSystem.IsMacOS() && SinkScriptInstaller == null)
+        {
+            // Only already exposed audio outputs are eligible. The legacy script
+            // requests microphone access to discover labels and must not run here.
+            var route = Platform.MacWebOutput.Script(Platform.WebAssetServer.SharedOrigin, BrowserSinkLabel.Resolve());
+            if (route == null) return null;
+            return _sinkInstall ??= Platform.WebViewCarrier.InstallMacGameAsync(_web?.TryGetPlatformHandle(), route);
+        }
         var script = BrowserSinkLabel.Resolve() is { } label ? BrowserSinkLabel.RoutingScript(label) : null;
         if (script == null && !IsWindowsHost()) return null;
         return _sinkInstall ??= InstallSinkAsync(script);

@@ -19,6 +19,8 @@
     <Compile Include="$(Root)CCP.Avalonia/Platform/WebViewCarrier.cs" />
     <Compile Include="$(Root)CCP.Avalonia/Platform/WebViewZoom.cs" />
     <Compile Include="$(Root)CCP.Avalonia/Platform/MacWebProcessWatch.cs" />
+    <Compile Include="$(Root)CCP.Avalonia/Platform/MacWebState.cs" />
+    <Compile Include="$(Root)CCP.Avalonia/Platform/MacWebOutput.cs" />
     <Compile Include="$(Root)CCP.Avalonia/Platform/ScrolllerWebKitFilter.cs" />
     <Compile Include="$(Root)CCP.Core/Services/Browser/BrowserAdBlockRules.cs" />
     <Compile Include="$(Root)CCP.Core/Services/Browser/BrowserPopupRule.cs" />
