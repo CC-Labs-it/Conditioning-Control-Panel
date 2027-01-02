@@ -297,6 +297,53 @@ def check_links(app, expected):
                 and link.resolve(strict=True) == app.resolve() / folder / path.name, "runtime-link")
 
 
+def deployment_version(commands):
+    # Read the deployment target, not the SDK used to compile. A universal
+    # library can set a different minimum on its other architectures.
+    records = []
+    for command in re.split(rb"(?m)^\s*Load command [0-9]+\s*$", commands):
+        fields = {}
+        for line in command.splitlines():
+            tokens = line.split()
+            if len(tokens) == 2:
+                fields.setdefault(tokens[0], []).append(tokens[1])
+        kinds = fields.get(b"cmd", [])
+        if not any(k.startswith(b"LC_VERSION_MIN_") or k == b"LC_BUILD_VERSION" for k in kinds):
+            continue
+        if kinds == [b"LC_BUILD_VERSION"]:
+            require(fields.get(b"platform") in ([b"1"], [b"MACOS"]), "deployment-platform")
+            versions = fields.get(b"minos", [])
+        else:
+            require(kinds == [b"LC_VERSION_MIN_MACOSX"], "deployment-platform")
+            versions = fields.get(b"version", [])
+        require(len(versions) == 1 and re.fullmatch(rb"[0-9]{1,5}(?:\.[0-9]{1,3}){0,2}", versions[0]),
+                "deployment-version")
+        parts = tuple(map(int, versions[0].split(b".")))
+        records.append(parts + (0,) * (3 - len(parts)))
+    require(len(records) == 1 and records[0][0] > 0, "deployment-record")
+    return records[0]
+
+
+def verify_deployment(app, expected, report):
+    meta = plistlib.loads((app / PLIST).read_bytes())
+    require(meta.get("LSMinimumSystemVersion") == "15.0" and
+            "LSMinimumSystemVersionByArchitecture" not in meta, "deployment-metadata")
+    libraries = {path for path in expected if path.suffix == ".dylib"}
+    require(EXE in expected and libraries, "deployment-layout")
+    targets = libraries | ({EXE, EXE.parent / "createdump"} & set(expected))
+    highest = (0, 0, 0)
+    for path in sorted(targets):
+        binary = app / path
+        require(not binary.is_symlink() and binary.is_file(), "deployment-file")
+        archs = run(*OFFLINE, "/usr/bin/lipo", "-archs", binary).stdout.split()
+        require(b"arm64" in archs, "deployment-slice")
+        commands = run(*OFFLINE, "/usr/bin/otool", "-arch", "arm64", "-l", binary).stdout
+        highest = max(highest, deployment_version(commands))
+    report.update(deployment_files=len(targets), deployment_max=".".join(map(str, highest)))
+    print("Mac deployment files={} highest={} target=15.0".format(len(targets), report["deployment_max"]))
+    require(highest <= (15, 0, 0), "deployment-too-new")
+
+
 def archive(work, app, expected):
     paths = list(app.rglob("*"))
     links = runtime_links(expected)
@@ -352,6 +399,8 @@ def probe(work, out, report):
     require(row["cdhash"] != report["runs"][0]["cdhash"], "unchanged-cdhash")
     report["stage"] = "archive"
     restored = archive(work, app, expected)
+    report["stage"] = "deployment"
+    verify_deployment(restored, expected, report)
     assembly = restored / EXE.parent / "CCP.Avalonia.dll"
     require(hashlib.sha256(assembly.read_bytes()).hexdigest() == report["assembly_sha256"],
             "restored-assembly")

@@ -232,6 +232,9 @@ def package(work, output, report):
     report["stage"] = "sign"
     sign(app, expected, work, identity, report)
     verify(app, expected, bool(identity))
+    # The mounted copy must match the signed tree byte for byte before launch.
+    report["stage"] = "deployment"
+    probe.verify_deployment(app, expected, report)
     if profile:
         report["stage"] = "notarize-app"
         archive = work / "submission.zip"
