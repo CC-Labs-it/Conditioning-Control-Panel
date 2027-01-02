@@ -61,6 +61,27 @@ public sealed class MacAwarenessInputProbeTests
     }
 
     [Fact]
+    public void DisabledObserverClearsTheWindowWithoutWaitingForStop()
+    {
+        bool enabled = true;
+        int reads = 0;
+        using var source = new MacAwarenessInputProbe(() => ++reads, () => true,
+            () => (uint)++reads, enabled: () => enabled);
+        source.Start();
+        for (int i = 0; i < 8; i++) source.Sample();
+        Assert.True(source.IsTypingBurst);
+        enabled = false;
+        source.Sample();
+        Assert.Equal(-1, source.IdleSeconds);
+        Assert.False(source.IsTypingBurst);
+        Assert.Equal(9, reads);
+        enabled = true;
+        source.Sample();
+        Assert.False(source.IsTypingBurst);
+        Assert.Equal(10, reads);
+    }
+
+    [Fact]
     public void StopAndDisposeInvalidateOldSamples()
     {
         uint count = 0;

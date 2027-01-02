@@ -11,6 +11,7 @@ internal sealed class MacAwarenessInputProbe : IInputProbe
 {
     private readonly object _gate = new();
     private readonly Func<int?> _idle;
+    private readonly Func<bool> _enabled;
     private readonly Func<bool> _available;
     private readonly Func<uint> _count;
     private readonly bool _automatic;
@@ -20,13 +21,14 @@ internal sealed class MacAwarenessInputProbe : IInputProbe
     private uint? _previous;
     private ushort _samples;
 
-    internal MacAwarenessInputProbe() : this(MacDesktopActivity.IdleSeconds, CanSample, ReadCounter, true) { }
+    internal MacAwarenessInputProbe() : this(MacDesktopActivity.IdleSeconds, CanSample, ReadCounter, true,
+        () => AwarenessObserver.IsEnabled && !X11ActiveWindow.Disabled) { }
 
-    internal MacAwarenessInputProbe(Func<int?> idle, Func<bool> available, Func<uint> count, bool automatic = false)
-        => (_idle, _available, _count, _automatic) = (idle, available, count, automatic);
+    internal MacAwarenessInputProbe(Func<int?> idle, Func<bool> available, Func<uint> count, bool automatic = false,
+        Func<bool>? enabled = null)
+        => (_idle, _available, _count, _automatic, _enabled) = (idle, available, count, automatic, enabled ?? (() => true));
 
     private static bool CanSample() =>
-        !X11ActiveWindow.Disabled &&
         MacPermissionStatus.Read(MacAccess.InputMonitoring) == MacGrant.Granted &&
         IsSecureEventInputEnabled() == 0;
 
@@ -43,8 +45,12 @@ internal sealed class MacAwarenessInputProbe : IInputProbe
         {
             lock (_gate)
             {
-                if (!_running || (_automatic && X11ActiveWindow.Disabled)) return -1;
-                try { return _idle() ?? -1; }
+                if (!Enabled()) return -1;
+                try
+                {
+                    var age = _idle();
+                    return Enabled() ? age ?? -1 : -1;
+                }
                 catch { return -1; }
             }
         }
@@ -56,9 +62,18 @@ internal sealed class MacAwarenessInputProbe : IInputProbe
         _samples = 0;
     }
 
-    private bool Available()
+    private bool Enabled()
     {
         if (!_running) return false;
+        try { if (_enabled()) return true; }
+        catch { }
+        Clear();
+        return false;
+    }
+
+    private bool Available()
+    {
+        if (!Enabled()) return false;
         try { if (_available()) return true; }
         catch { }
         Clear();
