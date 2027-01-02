@@ -165,10 +165,12 @@ internal static class KeywordTriggerHead
 
     // WPF KeywordTriggerService.cs:763,679-700: the OCR app scope reads the foreground app.
     internal static Func<string> LinuxForegroundSource = X11Windows.ForegroundProcess;
+    internal static Func<(string? Process, bool Own)> MacOcrForegroundSource =
+        () => Foreground(X11ActiveWindow.ReadForegroundPid());
     internal static (string? Process, bool Own) OcrForeground()
     {
         if (OperatingSystem.IsWindows()) { GetWindowThreadProcessId(GetForegroundWindow(), out var id); return Foreground(id); }
-        if (OperatingSystem.IsMacOS()) return Foreground(X11ActiveWindow.ReadForegroundPid());
+        if (OperatingSystem.IsMacOS()) return MacOcrForegroundSource();
         var name = LinuxForegroundSource();
         if (string.IsNullOrEmpty(name)) return (null, false);
         string self;

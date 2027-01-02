@@ -131,10 +131,14 @@ public sealed class KeywordAudioRuntimeTests
     {
         if (OperatingSystem.IsWindows()) Assert.Skip("Windows reads user32 GetForegroundWindow, not the X11 seam");
         var source = KeywordTriggerHead.LinuxForegroundSource;
+        var mac = KeywordTriggerHead.MacOcrForegroundSource;
         var recent = KeywordTriggerHead.Engine.GetRecentForegroundApps();
         var saved = (s.ScreenOcrEnabled, s.OcrConfirmationScans, s.KeywordTriggerApps, s.ScreenOcrIntervalMs, s.AwarenessIgnoreOwnUi);
         var foreground = "gedit";
         KeywordTriggerHead.LinuxForegroundSource = () => foreground;
+        if (OperatingSystem.IsMacOS())
+            KeywordTriggerHead.MacOcrForegroundSource = () =>
+                (string.IsNullOrEmpty(foreground) ? null : foreground, false);
         KeywordTriggerHead.OcrSource = _ => Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>([new("sit", new(20, 20, 20, 20))]);
         try
         {
@@ -155,6 +159,7 @@ public sealed class KeywordAudioRuntimeTests
         finally
         {
             KeywordTriggerHead.LinuxForegroundSource = source; KeywordTriggerHead.OcrSource = null;
+            if (OperatingSystem.IsMacOS()) KeywordTriggerHead.MacOcrForegroundSource = mac;
             KeywordTriggerHead.Engine.RestoreRecentAppsForTest(recent);   // the singleton's chips outlive the test
             (s.ScreenOcrEnabled, s.OcrConfirmationScans, s.KeywordTriggerApps, s.ScreenOcrIntervalMs, s.AwarenessIgnoreOwnUi) = saved;
         }
