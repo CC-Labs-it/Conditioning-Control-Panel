@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-start-and-state:
+  macos-library-exports:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,24 +684,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8494fd5637c1fcbdcf60b26ee3b8f87196c4b806
+          ref: acf624d99c3c8494f246fa1b039e9eb798c90858
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "8494fd5637c1fcbdcf60b26ee3b8f87196c4b806" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "acf624d99c3c8494f246fa1b039e9eb798c90858" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise the staged startup monitor and Mac view state with exact icon checks
-        if: ${{ !cancelled() }}
+      - name: Produce a clean local Apple silicon publish with no signing credentials
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacStartupDisplayTests|FullyQualifiedName~StartupPlacementTests|FullyQualifiedName~ShellWorkAreaFitTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~IconGuardTests|FullyQualifiedName~MacGameCounterTests|FullyQualifiedName~QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed|FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacPackagedOcrTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~OnnxRuntimeSplitTests|FullyQualifiedName~MacMediaSymlinkTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~MacGameWebViewTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Exercise the offline provider and platform fixtures
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacDeviceProviderTests|FullyQualifiedName~MacLogPathsTests|FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~MacReleaseTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+          dotnet publish CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -o "$RUNNER_TEMP/voice-publish"
+      - name: Validate published runtime files and offline load order without models or devices
+        timeout-minutes: 6
+        run: python3 -I -B -S tools/macos/voice-runtime/measure.py "$RUNNER_TEMP/voice-publish"
