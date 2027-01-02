@@ -83,7 +83,8 @@ internal static class DesktopFrames
         lock (Gate) { (_source as IDisposable)?.Dispose(); _source = null; _probed = false; }
     }
 
-    private static IDesktopFrameSource? Create(FrameSession session) => session switch
+    private static IDesktopFrameSource? Create(FrameSession session) =>
+        OperatingSystem.IsMacOS() ? MacDesktopFrameSource.Create() : session switch
     {
         FrameSession.X11 => X11FrameSource.TryCreate(),
         FrameSession.Wayland => PortalFrameSource.TryCreate(),

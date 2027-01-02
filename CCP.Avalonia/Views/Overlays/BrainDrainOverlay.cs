@@ -523,9 +523,12 @@ internal static class BrainDrainOverlay
             && PreferKwinBlur(DesktopFrames.Session, look.Melt, NativeAvailable, UndertowNeedsFrames);
         bool useFrames = !preferKwin && FramesAvailable();
         var source = useFrames && DesktopFrames.Session == FrameSession.Wayland ? DesktopFrames.Source : null;
+        var mac = OperatingSystem.IsMacOS() && useFrames ? DesktopFrames.Source as MacDesktopFrameSource : null;
+        if (mac != null) source = mac;
+        bool resumeMac = mac != null && !ReferenceEquals(_portalSource, mac);
         if (!ReferenceEquals(_portalSource, source)) { StopPortal(); _portalSource = source; }
         var portal = source as PortalFrameSource;
-        bool topologyChanged = portal?.SetMonitors(screens.Select(sc => sc.Bounds)) == true;
+        bool topologyChanged = resumeMac || portal?.SetMonitors(screens.Select(sc => sc.Bounds)) == true;
         if (useFrames && PortalFallbacks.Count != 0 && (_nativeBlurFailed || !NativeAvailable()))
         {
             // No compositor blur on this desktop. Keep the granted monitors and close the empty hosts.
@@ -537,6 +540,7 @@ internal static class BrainDrainOverlay
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
             _runUseFrames = useFrames;
+            mac?.SetTargets(targets);
             if (portal != null)
                 Serilog.Log.Information("Brain Drain: ScreenCast targets [{Targets}], displays [{Displays}]",
                     string.Join(", ", targets.Select(t => t.Bounds)), string.Join(", ", screens.Select(sc => sc.Bounds)));
@@ -842,6 +846,7 @@ internal static class BrainDrainOverlay
     private static void TearDownHosts()
     {
         FirstFrameWatchdog.Stop(); ReceivedFrames.Clear();
+        if (OperatingSystem.IsMacOS() && _portalSource is MacDesktopFrameSource mac) mac.StopCapture();
         FrameBeat?.Stop(); FrameBeat = null;
         StopLensClock();
         StopFadeBeat();   // its owner is one of the hosts closing here
