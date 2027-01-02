@@ -14,6 +14,10 @@ public sealed class MacLogPathsTests
     [InlineData("/System/Volumes/Data/Users/Alex/Library/a", "/System/Volumes/Data/Users/", "/Library/a")]
     [InlineData("/Volumes/Alex's Media/clip", "/Volumes/", "/clip")]
     [InlineData("/Volumes/Doe, Jane/clip", "/Volumes/", "/clip")]
+    [InlineData("/Volumes/Doe,Jane/clip", "/Volumes/", "/clip")]
+    [InlineData("/Users/Doe,Jane/Library/a", "/Users/", "/Library/a")]
+    [InlineData("/Volumes/Doe;Jane/clip", "/Volumes/", "/clip")]
+    [InlineData("/Users/Doe;Jane/Library/a", "/Users/", "/Library/a")]
     [InlineData("/Users/Doe, Jane/Library/a", "/Users/", "/Library/a")]
     [InlineData("/Volumes/Backup/Users/Alex/clip", "/Volumes/", "/clip")]
     [InlineData("/private/var/folders/ab/folder_123/T/clip", "/private/var/folders/", "/T/clip")]
@@ -32,6 +36,27 @@ public sealed class MacLogPathsTests
             var (scrubbed, counts) = LogScrubber.Scrub(line);
             Assert.Equal(report, scrubbed);
             Assert.Equal(1, counts.Paths);
+        }
+    }
+
+    [Fact]
+    public void RetainedAudioTraceLinesAreScrubbedBeforeDisplayOnMac()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            const string earlier = "/Volumes/Doe,Jane/clip";
+            const string latest = "/Users/Doe;Jane/Library/a";
+            System.IO.File.WriteAllText(path + ".1", earlier);
+            System.IO.File.WriteAllText(path, latest);
+            var trace = new ConditioningControlPanel.Services.Audio.AudioDiagnosticTrace(path);
+            var expected = OperatingSystem.IsMacOS() ? new[] { "~/clip", "~/Library/a" } : new[] { earlier, latest };
+            Assert.Equal(string.Join(Environment.NewLine, expected), trace.Tail(2));
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+            System.IO.File.Delete(path + ".1");
         }
     }
 

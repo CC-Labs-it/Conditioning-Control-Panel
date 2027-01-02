@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Services.Audio
                         using var reader = new StreamReader(stream);
                         while (reader.ReadLine() is { } line)
                         {
-                            lines.Enqueue(line);
+                            lines.Enqueue(OperatingSystem.IsMacOS() ? Logging.LogRedactor.Redact(line) : line);
                             if (lines.Count > maxLines) lines.Dequeue();
                         }
                     }
