@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-system-motion:
+  macos-passive-frames:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,17 +684,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d8f4404d11c108b4a3c80f8d0d092bb93d2e53e3
+          ref: bf0abf26274170becd4d220e149edb2c600db66c
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "d8f4404d11c108b4a3c80f8d0d092bb93d2e53e3" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "bf0abf26274170becd4d220e149edb2c600db66c" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check the offline motion cap and existing overrides without reading the desktop
-        if: ${{ !cancelled() }}
+      - name: Test exact row ownership and retire two hidden native presenters
+        timeout-minutes: 3
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacSystemMotionTests|FullyQualifiedName~SpiralMotionPreferenceTests|FullyQualifiedName~FirstShowGentleMotionTests|FullyQualifiedName~FriendsRailMotionTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+          /usr/bin/xcrun --sdk macosx clang -arch arm64 -fobjc-arc -fblocks -mmacosx-version-min=15.0 -O2 -Wall -framework AppKit -framework CoreGraphics -framework Foundation -framework IOKit tools/macos/wallpaper/Verify.m -o "$RUNNER_TEMP/frame"
+          "$RUNNER_TEMP/frame"
+      - name: Check that the isolated managed build carries the five exports
+        run: |
+          dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
+          lib=$(find CCP.Avalonia/bin -name 'libCCPWallpaper.dylib' -type f -print -quit)
+          test -n "$lib"
+          lipo -verify_arch arm64 "$lib"
+          nm -gU "$lib" | grep ' T _ccp_wallpaper_'
+          test "$(nm -gU "$lib" | grep -c ' T _ccp_wallpaper_')" -eq 5
