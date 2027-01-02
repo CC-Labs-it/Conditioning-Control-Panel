@@ -39,16 +39,13 @@ internal sealed class MacOutputDevices
         Environment.GetEnvironmentVariable("CI") is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null &&
         !Dispatcher.UIThread.CheckAccess() && UsesAuHal(LibVlcAudio.SharedOptions);
 
-    // Settings already does this on its refresh worker. Use an existing engine
-    // with an idle player, no media, no output override and no playback.
+    // Query the existing engine's output module from the Settings refresh worker.
+    // The device picker must never allocate or start a player.
     internal static List<Device> Enumerate(List<Device> list, LibVLC? engine)
     {
         if (engine == null || !CanQuery()) return list;
-        return Append(list, () =>
-        {
-            using var player = new MediaPlayer(engine);
-            return Read(player);
-        });
+        return Append(list, () => engine.AudioOutputDevices("auhal")
+            .Select(d => new Device(d.DeviceIdentifier ?? "", d.Description ?? "")));
     }
 
     private static Device[] Read(MediaPlayer player) => player.AudioOutputDeviceEnum
