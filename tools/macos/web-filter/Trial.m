@@ -118,11 +118,11 @@ static BOOL trusted(NSDictionary *env) {
     NSDictionary *pr = data[@"pull_request"], *repo = data[@"repository"];
     NSDictionary *head = pr[@"head"], *base = pr[@"base"];
     if (![data[@"number"] isEqual:@6899] || ![pr[@"number"] isEqual:@6899] ||
-        ![pr[@"state"] isEqual:@"open"] || pr[@"draft"] != @YES ||
+        ![pr[@"state"] isEqual:@"open"] || pr[@"draft"] != (__bridge id)kCFBooleanTrue ||
         ![head[@"ref"] isEqual:env[@"GITHUB_HEAD_REF"]] || ![base[@"ref"] isEqual:env[@"GITHUB_BASE_REF"]] ||
         ![repo[@"id"] isKindOfClass:NSNumber.class] || [repo[@"id"] longLongValue] <= 0) return NO;
     for (NSDictionary *r in @[repo, head[@"repo"], base[@"repo"]]) {
-        if (![r[@"id"] isEqual:repo[@"id"]] || ![r[@"full_name"] isEqual:name] || r[@"fork"] != @NO) return NO;
+        if (![r[@"id"] isEqual:repo[@"id"]] || ![r[@"full_name"] isEqual:name] || r[@"fork"] != (__bridge id)kCFBooleanFalse) return NO;
     }
     return YES;
 }
@@ -144,7 +144,11 @@ int main(int argc, char **argv) {
               attributes:@{NSFilePosixPermissions:@0700} error:NULL]) return 4;
         @try {
             [NSApplication sharedApplication];
-            if (![NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited] || !inactive()) return 5;
+            BOOL prohibited = NSApp.activationPolicy == NSApplicationActivationPolicyProhibited;
+            if (!prohibited) [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+            printf("WEB_RULES initial_prohibited=%d prohibited=%d active=%d\n", prohibited,
+                   NSApp.activationPolicy == NSApplicationActivationPolicyProhibited, NSApp.active);
+            if (!inactive()) return 5;
             ruleStore = [WKContentRuleListStore storeWithURL:[NSURL fileURLWithPath:folder isDirectory:YES]];
             if (!ruleStore) return 6;
             for (int mode = 0; mode < 4; mode++) {
