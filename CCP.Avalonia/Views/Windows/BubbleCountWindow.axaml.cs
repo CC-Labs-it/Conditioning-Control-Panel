@@ -647,7 +647,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var player = new MediaPlayer(vlc) { EnableHardwareDecoding = true };
             // The master level on LibVLC's cubic scale, as every other sound on this head (preview bug 3).
-            player.Volume = LibVlcAudio.VlcVolumeFromPercent(Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
+            var macRoute = OperatingSystem.IsMacOS() ? MacVideoRoute.Prepare() : null;
+            player.Volume = macRoute != null ? 0 :
+                LibVlcAudio.VlcVolumeFromPercent(Math.Clamp(CoreSettings.Current.MasterVolume, 0, 100));
             lock (_nativeStopGate) _player = player;
             var media = new Media(vlc, _videoPath, FromType.FromPath);
             _media = media;
@@ -658,7 +660,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BindPlaybackEvents(new VlcBubbleCountEvents(player), () => ReferenceEquals(player, _player));
             player.LengthChanged += (_, a) => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(player, _player)) AdoptRealDuration(a.Length / 1000.0); });
             var onPlaying = NativePlayingHandler(player);
-            player.Playing += (_, _) => onPlaying();
+            player.Playing += (_, _) =>
+            {
+                if (macRoute == null) onPlaying();
+                else macRoute.OnPlaying(player, () => !_closed && !_videoEnded && !_gameCompleted &&
+                    !_isCleaningUp && ReferenceEquals(player, _player), onPlaying);
+            };
             // WPF 7.2.2 a0b6d5779 (#1549): the primary video names itself in the recent-sounds ring;
             // running = engine or session (WPF EngineOffAudioLog.cs:29), a paused session is not engine-off.
             LibVlcAudio.RouteBeforePlay(player);
@@ -670,7 +677,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Route on the UI thread, which also owns teardown and the player reference.
         internal Action<MediaPlayer, int> RouteAudio = (player, volume) =>
         {
-            LibVlcAudio.ApplyPreferredDevice(player);
+            if (!OperatingSystem.IsMacOS()) LibVlcAudio.ApplyPreferredDevice(player);
             player.Volume = volume;
         };
 

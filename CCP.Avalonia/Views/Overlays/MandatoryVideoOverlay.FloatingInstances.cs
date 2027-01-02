@@ -198,12 +198,18 @@ internal sealed partial class MandatoryVideoOverlay
                 f.VolumeHeld = true;   // until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015)
                 ApplyInstanceVolume(f);
                 var volume = f.VolumePlayer;
-                player.Playing += (_, _) => volume?.Reapply(() => Dispatcher.UIThread.Post(() =>
+                var macRoute = OperatingSystem.IsMacOS() ? MacVideoRoute.Prepare() : null;
+                void ReapplyOnPlaying() => volume?.Reapply(() => Dispatcher.UIThread.Post(() =>
                 {
                     if (f.Closed || !f.VolumeHeld) return;
                     f.VolumeHeld = false;
                     ApplyInstanceVolume(f);
                 }));
+                player.Playing += (_, _) =>
+                {
+                    if (macRoute == null) ReapplyOnPlaying();
+                    else macRoute.OnPlaying(player, () => !f.Closed && f.Player == player, ReapplyOnPlaying);
+                };
                 Media? sinkMedia = null;
                 f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp =>
                 {
@@ -219,7 +225,7 @@ internal sealed partial class MandatoryVideoOverlay
                 player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
                 {
                     if (f.Closed) return;
-                    LibVlcAudio.ApplyPreferredDevice(player);
+                    if (!OperatingSystem.IsMacOS()) LibVlcAudio.ApplyPreferredDevice(player);
                     player.SetRate(MandatoryVideoPlaybackRules.PlaybackRate(s.GentleVisuals, s.GentleSpeed));
                     _refreshFloating?.Invoke();
                 });
