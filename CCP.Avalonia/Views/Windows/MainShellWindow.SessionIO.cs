@@ -151,7 +151,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF ImportDroppedFilesAsync (SessionIO.cs:1470): the one door for a file drop.</summary>
-        internal async Task ImportDroppedFilesAsync(string[]? files)
+        internal Task ImportDroppedFilesAsync(string[]? files) => ImportFilesCoreAsync(files, null);
+
+        internal async Task ImportFilesCoreAsync(string[]? files, Func<bool>? finderEligible)
         {
             if (files == null || files.Length == 0) return;
             if (_dropImport.Busy) { SayDropImportBusy(); return; }
@@ -199,7 +201,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ImportEnhancementFiles(files);
                     break;
                 case DropType.Mod:
-                    await HandleModDropAsync(files[0]);
+                    await HandleModDropAsync(files[0], finderEligible);
                     break;
                 case DropType.Assets:
                 case DropType.Zip:

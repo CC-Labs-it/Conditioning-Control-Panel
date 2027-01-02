@@ -78,11 +78,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF HandleModDropAsync (ModCatalogue.cs:84): read the manifest, confirm with
         /// name and author, install, toast the outcome.</summary>
-        internal async Task HandleModDropAsync(string ccpmodPath)
+        internal async Task HandleModDropAsync(string ccpmodPath, Func<bool>? finderEligible = null)
         {
             if (App.Mods == null) return;
 
             var manifest = await ModService.PeekManifestAsync(ccpmodPath);
+            if (OperatingSystem.IsMacOS() && finderEligible?.Invoke() == false) return;
             if (manifest == null)
             {
                 App.Notifications.Show(Loc.GetF("toast_mod_install_failed_fmt", Loc.Get("msg_failed_to_install_mod")),
@@ -93,6 +94,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!await Dialogs.MessageDialog.AskYesNoAsync(this, Loc.Get("title_install_mod"),
                     Loc.GetF("msg_confirm_install_mod_fmt", manifest.Name, manifest.Author), Dialogs.MessageIcon.Question)) return;   // WPF MainWindow.ModCatalogue.cs:90 YesNo + Question
 
+            if (OperatingSystem.IsMacOS() && finderEligible?.Invoke() == false) return;
             var result = await App.Mods.InstallModAsync(ccpmodPath);
             if (result.Success)
                 App.Notifications.Show(Loc.GetF("toast_mod_installed_fmt", manifest.Name),

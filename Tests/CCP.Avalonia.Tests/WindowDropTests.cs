@@ -698,6 +698,81 @@ public sealed class WindowDropTests
         }
     });
 
+    [Fact]
+    public Task FinderConfirmsOnlyTheStagedPackageAndRechecksThePanel()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "Finder handoff");
+        return Run(async (shell, root, _) =>
+        {
+            Assert.True(SandboxNet.Active);
+            var userData = ConditioningControlPanel.CorePaths.UserData;
+            var id = "finder-test-" + Guid.NewGuid().ToString("N");
+            var installed = Path.Combine(userData, "mods", id);
+            Assert.False(Directory.Exists(installed));
+            var mods = new CoreModsSnapshot();
+            var oldSettings = ConditioningControlPanel.CoreSettings.ServiceProvider;
+            SettingsService? svc = null;
+            try
+            {
+                svc = new SettingsService();
+                ConditioningControlPanel.CoreSettings.ServiceProvider = () => svc;
+                global::ConditioningControlPanel.Avalonia.App.StartMods();
+                var pkg = Path.Combine(root, "drop.ccpmod");
+                using (var zip = System.IO.Compression.ZipFile.Open(pkg, System.IO.Compression.ZipArchiveMode.Create))
+                using (var w = new StreamWriter(zip.CreateEntry("mod.json").Open()))
+                    w.Write("{\"Id\":\"" + id + "\",\"Name\":\"Drop Mod\",\"Version\":\"1.0.0\",\"Author\":\"Tester\"}");
+
+                // Becoming unavailable while reading the manifest must not open a dialog.
+                await shell.ImportFilesCoreAsync([pkg], () => false);
+                Assert.Empty(shell.OwnedWindows);
+                Assert.False(Directory.Exists(installed));
+
+                bool ready = true;
+                string? snapshot = null;
+                Task Open() => global::ConditioningControlPanel.Avalonia.Platform.MacOpenDocuments.StageAsync(
+                    pkg, () => ready && shell.IsEnabled && shell.OwnedWindows.Count == 0, (copy, eligible) =>
+                    {
+                        snapshot = copy;
+                        Assert.NotEqual(pkg, snapshot);
+                        return shell.ImportFilesCoreAsync([copy], eligible);
+                    });
+
+                var pending = Open();
+                var ask = await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().SingleOrDefault());
+                ready = false;
+                Click(ask, "BtnOk");
+                await pending;
+                Assert.NotNull(snapshot);
+                Assert.False(File.Exists(snapshot));
+                Assert.False(Directory.Exists(installed));
+
+                ready = true;
+                pending = Open();
+                ask = await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().SingleOrDefault());
+                Assert.Equal(Loc.GetF("msg_confirm_install_mod_fmt", "Drop Mod", "Tester"), ask.FindControl<TextBlock>("TxtMessage")!.Text);
+                File.WriteAllText(pkg, "changed while the dialog was open");
+                Click(ask, "BtnOk");
+                await pending;
+                Assert.True(Directory.Exists(installed));
+                Assert.False(File.Exists(snapshot));
+                Assert.Equal("changed while the dialog was open", File.ReadAllText(pkg));
+            }
+            finally
+            {
+                svc?.SealForReset();
+                ConditioningControlPanel.CoreSettings.ServiceProvider = oldSettings;
+                mods.Dispose();
+                global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent();
+                if (Directory.Exists(installed))
+                {
+                    Assert.Null(new DirectoryInfo(installed).LinkTarget);
+                    File.Delete(Path.Combine(installed, "mod.json"));
+                    Directory.Delete(installed, recursive: false);
+                }
+            }
+        });
+    }
+
     // WPF MainWindow.DeeperTab.cs:610-616, 662-669: a launch failure names its window, type and message.
     [Fact]
     public void DroppedMediaErrorsHaveTranslatedFormatsInEveryLanguage()
