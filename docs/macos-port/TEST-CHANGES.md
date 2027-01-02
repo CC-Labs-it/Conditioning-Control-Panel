@@ -175,3 +175,11 @@ The card check expected RGB `7a86ff` and read `ff867a` from the Mac render. Red 
 ### Shortcut hint fixture
 
 Both `QuickRecalHotkeyTests.QuickRecalHint_NamesBothChords_OnlyWhileBothAreArmed` variants failed on [the hosted Mac](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53234911587/job/164856475142). The first shell supplies a fake supported platform, but the second supplies only the two inert registration objects. The Mac default returns before it can ever use those objects. Check the current refusal, both unarmed flags and hidden hint first. Then simulate a supported platform for the second shell too. Preserve both original chord labels, platform expectations and cleanup. This cannot demonstrate native shortcut registration or delivery.
+
+### Mac image comparison findings
+
+The original `VerifiedRowSnapshotTests.VerifiedRowRenderIsLocked` comparisons remain active. Both `win-layered-audio` and `release-content-mod-manager-rows` still fail on the hosted Mac. Neither image, tolerance nor test was changed. The separately proposed Linux tree correction is listed above.
+
+- [Mac comparison](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53248971935/job/164901558833) measured 0.9898 for audio and 0.9921 for Mod Manager. Both tree comparisons were equal. Of pixels differing by more than 12 channel levels, 12,965 of 13,179 and 17,912 of 18,051 were within visible text bounds.
+- [Mac](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53249663365/job/164903770178) and [Linux](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53249663365/job/164903770472) used byte-identical bundled CCP Sans Regular and Semibold files. Direct drawing of each isolated H, M and o differed in alpha coverage on all six samples. Rendering each glyph's outline instead matched exactly, as did six geometric controls. No fallback font or line layout was involved in this probe.
+- [Two fresh Mac test processes](https://github.com/CC-Labs-it/Conditioning-Control-Panel/actions/runs/53250280009/job/164905734004) confirmed the same PNG pairs and equal control trees.
