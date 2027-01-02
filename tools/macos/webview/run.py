@@ -22,10 +22,6 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == '/empty-response' and self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}':
-            self.server.dropped = True
-            self.close_connection = True
-            return
         if self.path != '/home' or self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
             self.send_error(404)
             return
@@ -90,7 +86,6 @@ def run(work, output, report):
                 folder.rename(data / 'saved')
                 folder.mkdir()
             server.served = False
-            server.dropped = False
             result = work / (phase + '.json')
             with subprocess.Popen([app / 'Probe', str(server.server_port), phase, bundle],
                                   cwd=work, env=env) as process:
@@ -109,10 +104,10 @@ def run(work, output, report):
             if leg.get('navigation') and not server.served:
                 raise RuntimeError('No fixture request')
             if phase == 'write' and leg.get('script'):
-                print('Mac navigation failure control', 'requested', server.dropped, 'forwarded',
-                      leg.get('failureForwarded'), 'named', leg.get('failureNamedOnce'), flush=True)
-                if (not server.dropped or not leg.get('failureForwarded') or not leg.get('failureNamedOnce')
-                        or not leg.get('watchAfterFailure') or leg.get('processTerminated') is not False):
+                fields = ('refusalStarted', 'refusedOnce', 'completionMatched', 'adapterFailed',
+                          'failureForwarded', 'failureNamedOnce', 'watchAfterFailure')
+                print('Mac navigation failure control', {k: leg.get(k) is True for k in fields}, flush=True)
+                if not all(leg.get(k) is True for k in fields) or leg.get('processTerminated') is not False:
                     raise RuntimeError('Native failure signal')
             leg['folderUsed'] = any(folder.iterdir())
             if leg.get('capture'):

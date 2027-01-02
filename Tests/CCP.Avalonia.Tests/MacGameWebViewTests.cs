@@ -31,6 +31,35 @@ public sealed class MacGameWebViewTests
     }
 
     [Fact]
+    public Task AppleErrorsFollowTheAcceptedCompletionOnce() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var host = new WebHost { NavigationInvoker = _ => true };
+        var first = new Uri("http://127.0.0.1:1234/first");
+        var second = new Uri("http://127.0.0.1:1234/second");
+        var order = new List<string>();
+        host.NavigationErrorNamed += order.Add;
+        host.NavigationFinished += (_, success) => order.Add(success ? "loaded" : "failed");
+        host.RecordAllowedNavigation(first);
+        Assert.True(host.Navigate(second));
+        host.RecordAllowedNavigation(second);
+        host.StageMacError("Timeout");
+        host.OnNavigationCompleted(first, false);
+        Assert.Empty(order);
+        Assert.Null(host.LastNavigationError);
+        host.OnNavigationCompleted(second, false);
+        Assert.Equal(new[] { "failed" }, order);
+        host.StageMacError("Disconnected");
+        host.OnNavigationCompleted(second, true);
+        Assert.Null(host.LastNavigationError);
+        host.StageMacError("CannotConnect");
+        host.OnNavigationCompleted(second, false);
+        Assert.Equal("CannotConnect", host.LastNavigationError);
+        Assert.Equal(new[] { "failed", "loaded", "CannotConnect", "failed" }, order);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task LocalGameSetupRespectsTheSeparateStoresAndLeavesOtherPagesAlone() =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {

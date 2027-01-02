@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
@@ -122,18 +124,33 @@ internal sealed class ProbeApp : Application
         view.AdapterCreated += (_, _) => adapter.TrySetResult(true);
         view.NewWindowRequested += (_, e) => e.Handled = true;
         Results["navigationStarted"] = false;
-        var empty = new Uri(url, "/empty-response");
+        // Keep a second loopback port bound but never listening. WebKit must
+        // report connection refusal without reaching another server or site.
+        using var reserved = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        reserved.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var refused = new UriBuilder(url) { Port = ((IPEndPoint)reserved.LocalEndPoint!).Port }.Uri;
         bool checkingFailure = false;
+        int named = 0;
         var failed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         view.NavigationStarted += (_, e) =>
         {
-            if (checkingFailure && e.Request == empty && SandboxNet.Allows(e.Request)) return;
+            if (checkingFailure && e.Request == refused && SandboxNet.Allows(e.Request))
+            {
+                Results["refusalStarted"] = true;
+                return;
+            }
             if (e.Request != url || !SandboxNet.Allows(e.Request)) e.Cancel = true;
             else Results["navigationStarted"] = true;
         };
         view.NavigationCompleted += (_, e) =>
         {
-            if (checkingFailure && !e.IsSuccess) failed.TrySetResult(true);
+            if (checkingFailure)
+            {
+                var same = (e.Request ?? view.Source) == refused;
+                Results["completionMatched"] = same;
+                Results["adapterFailed"] = !e.IsSuccess;
+                if (same && !e.IsSuccess) failed.TrySetResult(named == 1);
+            }
             if ((e.Request ?? view.Source) == url) loaded.TrySetResult(e.IsSuccess);
         };
         view.WebMessageReceived += (_, e) =>
@@ -310,15 +327,16 @@ internal sealed class ProbeApp : Application
             Results["capture"] = capture == "contrast-ok";
             Step("navigation-error");
             if (processWatch == null) throw new InvalidOperationException();
-            int named = 0;
             processWatch.NavigationFailed = name =>
             {
-                if (name == "ConnectionAborted") named++;
+                if (name == "CannotConnect") named++;
+                Results["refusedOnce"] = named == 1;
             };
             checkingFailure = true;
-            view.Source = empty;
-            Results["failureForwarded"] = await failed.Task.WaitAsync(Limit);
-            Results["failureNamedOnce"] = named == 1;
+            view.Source = refused;
+            var namedAtCompletion = await failed.Task.WaitAsync(Limit);
+            Results["failureForwarded"] = true;
+            Results["failureNamedOnce"] = namedAtCompletion && named == 1;
             Results["watchAfterFailure"] = processWatch.Attached;
         }
         finally

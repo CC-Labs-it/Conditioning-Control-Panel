@@ -87,6 +87,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal string? LastNavigationError { get; private set; }
         internal event Action<string>? NavigationErrorNamed;
         private IDisposable? _errorWatch;
+        private string? _pendingMacError;
+        internal void StageMacError(string name) => _pendingMacError = name;
         internal void OnNativeNavigationError(string name) { LastNavigationError = name; NavigationErrorNamed?.Invoke(name); }
         private void AttachErrorWatch(IPlatformHandle? handle)
         {
@@ -100,7 +102,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     _failureWatch ??= Platform.MacWebProcessWatch.Attach(apple,
                         () => { if (ReferenceEquals(_web, native)) OnBrowserProcessFailed(); });
                     if (_failureWatch is Platform.MacWebProcessWatch mac)
-                        mac.NavigationFailed = name => { if (ReferenceEquals(_web, native)) OnNativeNavigationError(name); };
+                        mac.NavigationFailed = name => { if (ReferenceEquals(_web, native)) StageMacError(name); };
                     return;
                 }
                 _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError);
@@ -185,6 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void PrepareProgrammaticNavigation()
         {
+            _pendingMacError = null;
             if (ActiveNavigation is { } replaced)
             {
                 RememberReplacedNavigation(replaced);
@@ -196,6 +199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearActiveNavigation()
         {
+            _pendingMacError = null;
             ActiveNavigation = null;
             _awaitingReplacementStart = false;
             _replacedNavigations.Clear();
@@ -221,12 +225,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// </summary>
         internal void OnNavigationCompleted(Uri? url, bool success = true)
         {
+            // The WK delegate names the error before forwarding this completion.
+            // Consume it even for a replaced load so it cannot mark a later page.
+            var macError = _pendingMacError;
+            _pendingMacError = null;
             if (!success && (ActiveNavigation != null || _awaitingReplacementStart)
                 && url != null && _replacedNavigations.Remove(url))
                 return; // the replacement is still loading; do not publish the old failure
             ClearActiveNavigation();
             if (url is null || _panicBlank) return;
             CurrentUrl = url;
+            if (!success && macError != null) OnNativeNavigationError(macError);
             if (TopFrameGated)
             {
                 TopFrameToken = Guid.NewGuid().ToString("N");
@@ -705,6 +714,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
+            _pendingMacError = null;
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -890,6 +900,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
         {
+            _pendingMacError = null;
             NavigationStarting?.Invoke();
             LastNavigationError = null;
             var target = e.Request;
