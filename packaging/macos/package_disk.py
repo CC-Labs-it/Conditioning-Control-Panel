@@ -184,6 +184,49 @@ def verify(app, expected, signed):
                 for line in details), "signature-kind")
 
 
+def verify_features(build, app, report):
+    # Inspect the mounted binaries without loading them or requesting screen access.
+    models = Path("models/v5")
+    ocr = (build / models).is_dir()
+    capture = ("allowed", "start", "status", "copy", "stop")
+    for name, key, required in (
+            ("libCCPDesktopCapture.dylib", "mounted_capture_exports", {"_ccp_desktop_" + s for s in capture}),
+            ("libonnxruntime.dylib", "mounted_onnx_exports", {"_OrtGetApiBase"})):
+        report[key] = 0
+        if not (build / name).is_file():
+            continue
+        lib = app / EXE.parent / name
+        alias = app / RESOURCES / name
+        require(lib.is_file() and alias.is_symlink() and alias.samefile(lib), "mounted-native")
+        require(b"arm64" in run("lipo", "-archs", lib).stdout.split(), "mounted-architecture")
+        exports = run("xcrun", "nm", "-arch", "arm64", "-g", "-U", "-j", lib).stdout.splitlines()
+        require(all(symbol.encode() in exports for symbol in required), "mounted-exports")
+        report[key] = len(required)
+
+    report["mounted_ocr_files"] = 0
+    if not ocr:
+        return
+    require(report["mounted_onnx_exports"] == 1, "missing-ocr-runtime")
+    # Match the exact NuGet content glob and the three extra language pairs.
+    manifest = json.loads((Path(NAME) / "obj/project.assets.json").read_bytes())
+    rapid = {Path(p).name for package, data in manifest["libraries"].items()
+             if package.lower().startswith("rapidocrnet/") for p in data["files"] if Path(p).parent == models}
+    require(sum(p.endswith(".onnx") for p in rapid) >= 3 and any(p.endswith(".txt") for p in rapid),
+            "ocr-package-models")
+    required = rapid | {"ch_PP-OCRv5_rec_mobile.onnx", "ppocrv5_dict.txt", "korean_PP-OCRv5_rec_mobile.onnx",
+                        "ppocrv5_korean_dict.txt", "eslav_PP-OCRv5_rec_mobile.onnx", "ppocrv5_eslav_dict.txt"}
+    for name in sorted(required):
+        rel = models / name
+        source, mounted_file = build / rel, app / RESOURCES / rel
+        require(source.is_file() and mounted_file.is_file(), "missing-ocr-file")
+        data = mounted_file.read_bytes()
+        header = data[:64].removeprefix(b"\xef\xbb\xbf")
+        require(header and not header.startswith((b"version https://git-lfs.", b"version https://hawser."))
+                and (rel.suffix != ".onnx" or len(data) > 1024), "ocr-placeholder")
+        require(data == source.read_bytes(), "mounted-ocr-content")
+        report["mounted_ocr_files"] += 1
+
+
 def notarize(upload, target, profile):
     result = run("xcrun", "notarytool", "submit", upload, "--keychain-profile", profile,
                  "--output-format", "json", "--wait", "--timeout", "20m", timeout=1260)
@@ -257,6 +300,7 @@ def package(work, output, report):
     with mounted(image) as copy:
         verify(copy, expected, bool(identity))
         require(fingerprint(copy) == hashes, "mounted-payload")
+        verify_features(build, copy, report)
         report.update(stage="mounted-launch", launch={})
         for name in ("DOTNET_ROOT", "DOTNET_ROOT_ARM64"):
             env.pop(name, None)
