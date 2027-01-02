@@ -7,6 +7,14 @@
 
 extern NSData *silentMovie(void);
 
+// Flush constant milestones so a crash before the summary remains diagnosable.
+// Never include WebKit, Cocoa or codec errors in the output.
+static void checkpoint(const char *stage)
+{
+    printf("checkpoint=%s\n", stage);
+    fflush(stdout);
+}
+
 static BOOL env(const char *key, const char *value)
 {
     const char *actual = getenv(key);
@@ -18,6 +26,7 @@ static BOOL hosted(void)
     return env("CI", "true") && env("GITHUB_ACTIONS", "true") &&
         env("RUNNER_ENVIRONMENT", "github-hosted") && env("RUNNER_OS", "macOS") &&
         env("RUNNER_ARCH", "ARM64") && env("CCP_THUMBNAIL_TRIAL", "own-page") &&
+        (env("CCP_THUMBNAIL_PHASE", "page") || env("CCP_THUMBNAIL_PHASE", "video")) &&
         env("GITHUB_REPOSITORY", "CC-Labs-it/Conditioning-Control-Panel") &&
         (env("CCP_THUMBNAIL_SOURCE", "branch") || env("CCP_THUMBNAIL_SOURCE", "draft-6899"));
 }
@@ -29,13 +38,13 @@ static NSString *const page = @"<!doctype html><meta charset=utf-8>"
     "base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; media-src data:\">"
     "<style>body{display:flex;margin:0;background:#78828a}div,video{width:64px;height:96px;"
     "object-fit:fill}canvas{width:128px;height:96px}body>*{flex:none}</style>"
-    "<div></div><canvas width=128 height=96></canvas>"
-    "<video muted playsinline disablepictureinpicture preload=auto></video>";
+    "<div></div><canvas width=128 height=96></canvas>";
+static NSString *const videoElement = @"<video muted playsinline disablepictureinpicture preload=auto></video>";
 
 // Only these two explicit states. The video remains paused and has no controls.
 static NSString *const update = @"const box=document.querySelector('div'),c=document.querySelector('canvas'),"
     "v=document.querySelector('video');"
-    "if(location.href!=='about:blank'||!box||!c||!v||window!==top)throw Error();"
+    "if(location.href!=='about:blank'||!box||!c||(clip&&!v)||window!==top)throw Error();"
     "box.style.background=step?'#99897b':'#677e96';"
     "const g=c.getContext('2d');g.fillStyle='#5e6f80';g.fillRect(0,0,128,96);"
     "g.fillStyle='#99abb7';g.fillRect(step?80:16,32,32,32);"
@@ -110,6 +119,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
         decisionHandler:(void (^)(WKNavigationActionPolicy))decide
 {
+    checkpoint("policy");
     BOOL ok = NSThread.isMainThread && web == _view && !_allowed && !_stopped &&
         action.targetFrame.isMainFrame && action.navigationType == WKNavigationTypeOther &&
         [action.request.URL.absoluteString isEqualToString:@"about:blank"];
@@ -120,6 +130,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
 
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation
 {
+    checkpoint("loaded");
     if (_loaded || navigation != _navigation || web != _view) { _stopped = YES; return; }
     _loaded = YES;
     _ready = YES;
@@ -140,6 +151,7 @@ static Evidence check(NSImage *snapshot, unsigned step)
     unsigned step = _steps;
     WKWebView *web = _view;
     if (![self owns:web step:step]) { _stopped = YES; return; }
+    checkpoint(step ? "script_two" : "script_one");
     _stage = "script";
     [web callAsyncJavaScript:update arguments:@{@"step":@(step), @"clip":_clip}
         inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
@@ -156,9 +168,11 @@ static Evidence check(NSImage *snapshot, unsigned step)
                 config.rect = web.bounds;
                 config.snapshotWidth = @256;
                 config.afterScreenUpdates = YES;
+                checkpoint(step ? "snapshot_two" : "snapshot_one");
                 self.stage = "snapshot";
                 [web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *failure) {
                     if (![self owns:web step:step] || failure || !image) { self.stopped = YES; return; }
+                    checkpoint(step ? "pixels_two" : "pixels_one");
                     Evidence current = check(image, step), prior = self.evidence;
                     self.evidence = (Evidence){prior.dom && current.dom, prior.canvas && current.canvas,
                                                prior.video && current.video};
@@ -173,23 +187,37 @@ static Evidence check(NSImage *snapshot, unsigned step)
 
 static const char *answer(BOOL ok) { return ok ? "yes" : "no"; }
 
-static int run(void)
+static int run(BOOL video)
 {
+    checkpoint("shared_app");
     NSApplication *app = NSApplication.sharedApplication;
+    checkpoint("activation_policy");
     if (![app setActivationPolicy:NSApplicationActivationPolicyProhibited]) return 2;
+    checkpoint("launch");
     [app finishLaunching];
+    checkpoint("inactive");
     if (app.isActive || app.activationPolicy != NSApplicationActivationPolicyProhibited) return 2;
     Trial *trial = [Trial new];
-    trial.clip = [silentMovie() base64EncodedStringWithOptions:0] ?: @"";
+    trial.clip = @"";
+    if (video) {
+        checkpoint("movie");
+        trial.clip = [silentMovie() base64EncodedStringWithOptions:0] ?: @"";
+        checkpoint(trial.clip.length ? "movie_ready" : "movie_unavailable");
+    }
+    checkpoint("configuration");
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    checkpoint("data_store");
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     config.defaultWebpagePreferences.allowsContentJavaScript = NO;
     config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
+    checkpoint("view");
     trial.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 256, 96) configuration:config];
     trial.view.navigationDelegate = trial;
     trial.stage = "load";
-    trial.navigation = [trial.view loadHTMLString:page baseURL:nil];
+    checkpoint("load");
+    NSString *document = video ? [page stringByAppendingString:videoElement] : page;
+    trial.navigation = [trial.view loadHTMLString:document baseURL:nil];
     double deadline = NSProcessInfo.processInfo.systemUptime + 12;
     while (trial.navigation && !trial.stopped && !app.isActive &&
            NSProcessInfo.processInfo.systemUptime < deadline) {
@@ -198,6 +226,7 @@ static int run(void)
         }
     }
     BOOL complete = trial.steps == 2 && !app.isActive && !strcmp(trial.stage, "done");
+    checkpoint("cleanup");
     trial.stopped = YES;
     trial.view.navigationDelegate = nil;
     [trial.view stopLoading];
@@ -206,18 +235,25 @@ static int run(void)
     printf("steps=%u dom=%s canvas=%s movie=%s seek=%s video=%s stage=%s\n", trial.steps,
         answer(complete && e.dom), answer(complete && e.canvas), answer(trial.clip.length > 0),
         answer(complete && trial.ready), answer(complete && trial.ready && e.video), trial.stage);
+    checkpoint("reported");
     return complete && e.dom && e.canvas ? 0 : 3;
 }
 
 int main(int argc, const char *argv[])
 {
     alarm(23);
+    checkpoint("main");
     @autoreleasepool {
         @try {
             if (argc != 2 || strcmp(argv[1], "--own-page") || !hosted()) return 2;
-            if (@available(macOS 15.0, *)) return run();
+            checkpoint("trusted");
+            if (@available(macOS 15.0, *)) return run(env("CCP_THUMBNAIL_PHASE", "video"));
         }
-        @catch (NSException *exception) { (void)exception; }
+        @catch (NSException *exception) {
+            (void)exception;
+            puts("exception=yes");
+            fflush(stdout);
+        }
         return 2;
     }
 }

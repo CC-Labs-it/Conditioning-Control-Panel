@@ -71,18 +71,63 @@ if ! bounded 40 /usr/bin/xcrun --sdk macosx clang -arch arm64 -mmacosx-version-m
     exit 2
 fi
 cd "$work"
-rc=0
-bounded 26 /usr/bin/env CI=true GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    RUNNER_ARCH=ARM64 RUNNER_OS=macOS GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
-    CCP_THUMBNAIL_TRIAL=own-page CCP_THUMBNAIL_SOURCE="$source_kind" \
-    "$work/trial" --own-page </dev/null >"$work/summary" 2>/dev/null || rc=$?
+# Distinguish launch failures from a failed pixel comparison without emitting
+# command text, crash output or paths. Accept only the native fixed vocabulary.
+exit_kind() {
+    case "$1" in
+        0) echo ok ;;
+        2) echo harness ;;
+        3) echo inconclusive ;;
+        126) echo cannot_execute ;;
+        127) echo missing_executable ;;
+        132) echo illegal_instruction ;;
+        133) echo trap ;;
+        134) echo abort ;;
+        137) echo killed ;;
+        138) echo bus_error ;;
+        139) echo invalid_address ;;
+        142) echo timeout ;;
+        143) echo terminated ;;
+        *) echo other ;;
+    esac
+}
 shape='^steps=[012] dom=(yes|no) canvas=(yes|no) movie=(yes|no) seek=(yes|no) video=(yes|no) stage=(load|policy|lease|script|snapshot|terminated|done)$'
-if ! grep -E "$shape" "$work/summary"; then
-    echo 'web_thumbnail=no_summary' >&2
-    exit 2
-fi
-case $rc in
-    0) grep -q '^steps=2 dom=yes canvas=yes ' "$work/summary" || exit 2 ;;
-    3) echo 'web_thumbnail=inconclusive'; exit 3 ;;
-    *) echo 'web_thumbnail=harness_error' >&2; exit 2 ;;
-esac
+marks='^(main|trusted|shared_app|activation_policy|launch|inactive|movie|movie_ready|movie_unavailable|configuration|data_store|view|load|policy|loaded|script_one|script_two|snapshot_one|snapshot_two|pixels_one|pixels_two|cleanup|reported)$'
+
+run_phase() {
+    local phase=$1 rc=0 last=launcher exception=no summary='' line mark count=0
+    bounded 26 /usr/bin/env CI=true GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+        RUNNER_ARCH=ARM64 RUNNER_OS=macOS GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+        CCP_THUMBNAIL_TRIAL=own-page CCP_THUMBNAIL_SOURCE="$source_kind" CCP_THUMBNAIL_PHASE="$phase" \
+        "$work/trial" --own-page </dev/null >"$work/summary" 2>/dev/null || rc=$?
+    while IFS= read -r line; do
+        if [[ $line == checkpoint=* ]]; then
+            mark=${line#checkpoint=}
+            if [[ $mark =~ $marks ]]; then last=$mark; fi
+        elif [[ $line == exception=yes ]]; then
+            exception=yes
+        elif [[ $line =~ $shape ]]; then
+            summary=$line
+            count=$((count+1))
+        fi
+    done < "$work/summary"
+    printf 'web_thumbnail phase=%s last=%s exit=%s exception=%s\n' \
+        "$phase" "$last" "$(exit_kind "$rc")" "$exception"
+    if [[ $count != 1 ]]; then echo 'web_thumbnail=no_summary' >&2; return 2; fi
+    if [[ $phase == page ]]; then
+        printf 'phase=page %s stage=%s\n' "${summary%% movie=*}" "${summary##* stage=}"
+    else
+        printf 'phase=video %s\n' "$summary"
+    fi
+    if [[ $last != reported || $exception != no ]]; then return 2; fi
+    case $rc in
+        0) [[ $summary == 'steps=2 dom=yes canvas=yes '*' stage=done' ]] || return 2 ;;
+        3) echo 'web_thumbnail=inconclusive'; return 3 ;;
+        *) echo 'web_thumbnail=harness_error' >&2; return 2 ;;
+    esac
+}
+
+# The page trial never instantiates the encoder or a video element. Finish
+# reporting it before attempting the optional fixture in a new process.
+run_phase page
+run_phase video
