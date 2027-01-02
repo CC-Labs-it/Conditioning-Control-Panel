@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-emi-clicks:
+  macos-desktop-capture-routing:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,17 +684,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cbacc39d610e097eef33a02001c351cbd94ec638
+          ref: 041bc6ee6a74e1a11f6b74f4364826d881832b94
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "cbacc39d610e097eef33a02001c351cbd94ec638" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "041bc6ee6a74e1a11f6b74f4364826d881832b94" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check clicks within temporary app windows and dismissal cleanup
+      - name: Identify the two loaded native runtimes using synthetic data
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacEmiDismissTests|FullyQualifiedName~EmiOptionsDismissTests|FullyQualifiedName~EmiRingDismissTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~OnnxRuntimeSplitTests|FullyQualifiedName~MacPackagedOcrTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+      - name: Verify Mac desktop features together with synthetic inputs
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~MacDisplayGeometryTests|FullyQualifiedName~MacDesktopFrameSourceTests|FullyQualifiedName~MacScreenOcrTests|FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~MacEmiDismissTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacOpenDocumentsTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Summarize only the names of the loaded inference libraries
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - "$RUNNER_TEMP/fixture-0-results/case.trx" <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          matching = [r for r in results if "OnnxRuntimeSplitTests" in r.get("testName", "")]
+          assert matching
+          for r in matching:
+              text = r.findtext(".//{*}StdOut", "")
+              names = re.findall(r"libonnxruntime[.0-9]*\.dylib",text)
+              print("Mach-O runtime names",names)
+              assert names
+          PY
