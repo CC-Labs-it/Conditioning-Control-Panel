@@ -16,6 +16,15 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class MacEmiDismissTests
 {
+    [Theory]
+    [InlineData("NSWindow", 7, true)]
+    [InlineData("NSView", 7, true)]
+    [InlineData("NSWINDOW", 0, false)]
+    [InlineData("Headless", 7, false)]
+    [InlineData(null, 0, false)]
+    public void OnlyAnAppKitSurfaceCanReplacePolling(string? descriptor, int handle, bool expected) =>
+        Assert.Equal(expected, MacEmiDismiss.NativeSurface(descriptor, handle));
+
     private static void Setup()
     {
         if (Application.Current is null)
