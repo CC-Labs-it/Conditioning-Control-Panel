@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-credit-clock:
+  macos-timeline:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,62 +684,88 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a2b4ee7ccaf504f88a8f96c4d41a14f3e0f4ad3d
+          ref: 7f3768bd57c95b55f394ccb229890cc59ea8448f
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "a2b4ee7ccaf504f88a8f96c4d41a14f3e0f4ad3d" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "7f3768bd57c95b55f394ccb229890cc59ea8448f" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Replay the synthetic timeline with and without one unrelated late clock sample
+      - name: Check elapsed clocks, crash diagnostics, desktop ownership, power and pending layout failures
+        if: ${{ !cancelled() }}
         run: |
-          set -euo pipefail
-          workspace="$RUNNER_TEMP/credit"
-          mkdir "$workspace"
-          cp CCP.Core/Services/Progression/RunningTimeCredit.cs "$workspace/"
-          cd "$workspace"
-          cat > Timeline.csproj <<'EOF'
-          <Project Sdk="Microsoft.NET.Sdk">
-            <PropertyGroup>
-              <TargetFramework>net10.0</TargetFramework>
-              <OutputType>Exe</OutputType>
-              <ImplicitUsings>enable</ImplicitUsings>
-            </PropertyGroup>
-          </Project>
-          EOF
-          cat > NuGet.Config <<'EOF'
-          <configuration><packageSources><clear /></packageSources></configuration>
-          EOF
-          cat > Program.cs <<'EOF'
-          using ConditioningControlPanel.Services;
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
 
-          static (int progress, int seconds) Measure(int? late)
-          {
-              var credit = new RunningTimeCredit();
-              int progress = 0;
-              double pending = 0, total = 0;
-              void Step(int second)
-              {
-                  var minutes = credit.Sample(true, TimeSpan.FromSeconds(second));
-                  total += minutes;
-                  pending += minutes;
-                  int whole = (int)Math.Floor(pending);
-                  progress += whole;
-                  pending -= whole;
-              }
-              for (int i = 0; i <= 60; ++i) credit.Sample(false, TimeSpan.FromSeconds(i));
-              for (int i = 61; i <= 121; ++i) Step(i);
-              if (progress != 1) throw new InvalidOperationException();
-              if (late is int other) Step(other);
-              for (int i = 122; i <= 181; ++i) Step(i);
-              return (progress, (int)Math.Round(total * 60));
-          }
 
-          foreach (var late in new int?[] { null, 600, 7200 })
-          {
-              var result = Measure(late);
-              Console.WriteLine($"CLOCK_REPLAY late={late?.ToString() ?? "none"} progress={result.progress} seconds={result.seconds}");
-              if (result != (late == null ? (2, 120) : (1, 119))) throw new InvalidOperationException();
-          }
-          EOF
-          dotnet run -c Release
+  windows-timeline:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3768bd57c95b55f394ccb229890cc59ea8448f
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "7f3768bd57c95b55f394ccb229890cc59ea8448f" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check elapsed clocks, crash diagnostics, desktop ownership, power and pending layout failures
+        if: ${{ !cancelled() }}
+        run: |
+          RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP")"
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
+
+
+  linux-timeline:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3768bd57c95b55f394ccb229890cc59ea8448f
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "7f3768bd57c95b55f394ccb229890cc59ea8448f" && test "$(uname -m)" = x86_64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check elapsed clocks, crash diagnostics, desktop ownership, power and pending layout failures
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~BrainDrainOverlayLifecycleTests|FullyQualifiedName~BrainDrainQuestMinutesTests|FullyQualifiedName~CrashLogTests|FullyQualifiedName~MacDesktopDiagnosticsTests|FullyQualifiedName~UiThreadStackCaptureTests|FullyQualifiedName~MacExternalPowerTests|FullyQualifiedName~Avatar3dLookBakerTests|FullyQualifiedName~MacWallpaperRestartTests|FullyQualifiedName~KeywordAudioRuntimeTests|FullyQualifiedName~SingleInstanceTests.TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave|FullyQualifiedName~PossessionShellTests|FullyQualifiedName~EmiGlassShopTests|FullyQualifiedName~MacWallpaperBatchTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
