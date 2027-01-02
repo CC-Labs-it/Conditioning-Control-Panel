@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-permission-layout:
+  macos-finder-links:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,47 +684,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fc6ecd75b1cf7ec5df5da6e398811eb06cc43631
+          ref: c31c7c837783b16af1beccbc3e5285b42192daa4
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "fc6ecd75b1cf7ec5df5da6e398811eb06cc43631" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "c31c7c837783b16af1beccbc3e5285b42192daa4" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check the draft permission layout and isolated shell actions
+      - name: Exercise local path and URL filtering plus existing surface handoffs
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          export CCP_MAC_PERMISSIONS_PNG="$RUNNER_TEMP/permissions.png"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPermissionsPanelTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacPanelChromeTests|FullyQualifiedName~MacLoginItemTests|FullyQualifiedName~ShellTrayTests|FullyQualifiedName~WindowChromeLifecycleTests|FullyQualifiedName~MainShellTitleBarLocTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacOpenDocumentsTests|FullyQualifiedName~HandoffQueueTests|FullyQualifiedName~LauncherDropTests|FullyQualifiedName~LauncherHandoffTests|FullyQualifiedName~SingleInstanceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Check settings with temporary startup entries
+      - name: Require only the two temporary preview associations
         if: ${{ !cancelled() }}
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.GeneralSettings.Tests/CCP.Avalonia.GeneralSettings.Tests.csproj -c Release  --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
-      - name: Inspect the fake permissions layout in the Mac renderer
-        if: ${{ !cancelled() }}
-        run: |
-          cd "$RUNNER_TEMP"
-          test -s permissions.png && test ! -L permissions.png
-          sips -Z 1050 -s format jpeg -s formatOptions 86 permissions.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
-          import base64, sys
+          plutil -lint packaging/macos/Info.plist
+          python3 - <<'PY'
+          import plistlib
           from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "permissions.png", start, preview[start:start+2048])
+          app = plistlib.loads(Path("packaging/macos/Info.plist").read_bytes())
+          assert app["LSMinimumSystemVersion"] == "15.0"
+          assert app["CFBundleIdentifier"] == "invalid.example.ccp.bundleprobe"
+          links, = app["CFBundleURLTypes"]
+          assert links["CFBundleURLSchemes"] == ["ccp-mac-preview"]
+          doc, = app["CFBundleDocumentTypes"]
+          assert doc["LSHandlerRank"] == "Alternate"
+          kind, = app["UTImportedTypeDeclarations"]
+          assert doc["LSItemContentTypes"] == [kind["UTTypeIdentifier"]]
+          assert kind["UTTypeTagSpecification"]["public.filename-extension"] == ["ccpmod"]
           PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-permissions-draft
-          path: ${{ runner.temp }}/permissions.png
-          if-no-files-found: error
-          retention-days: 7
