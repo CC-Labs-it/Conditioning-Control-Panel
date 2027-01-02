@@ -93,6 +93,14 @@ public sealed class MacWallpaperPlatformTests
         Assert.True(platform.Restore(handle));
         Assert.Equal(external, desktop.Screens[0].Picture);
         Assert.Equal(Second, desktop.Screens[1].Picture.Path);
+        // An unrelated file is also what another Space would look like.
+        Assert.NotNull(desktop.Journal);
+        Assert.Null(desktop.Open().CaptureForCollage());
+        Assert.Equal(external, desktop.Screens[0].Picture);
+        desktop.Screens[0] = new("left", new(Path.GetFullPath("new.png"), 2, false));
+        Assert.True(desktop.Open().Restore(handle));
+        Assert.Equal(First, desktop.Screens[0].Picture.Path);
+        Assert.Null(desktop.Journal);
     }
 
     [Fact]

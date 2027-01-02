@@ -105,6 +105,26 @@ public sealed class MacDesktopFrameSourceTests
         Assert.Single(fake.Starts);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void DisplayChangesDiscardTheStreamEvenAtIdenticalBounds(bool mirrored, bool before)
+    {
+        var fake = new Fake();
+        using var source = new MacDesktopFrameSource(fake);
+        source.SetTargets(Selected);
+        using var first = source.Capture(Bounds, 4);
+        Assert.NotNull(first);
+        void Change() => fake.Screens[1] = fake.Screens[1] with { Id = mirrored ? 12u : 13u, Mirrored = mirrored };
+        if (before) Change();
+        else fake.Stream.BeforeCopy = Change;
+        Assert.Null(source.Capture(Bounds, before ? 2 : 4));
+        Assert.False(source.Usable);
+        Assert.True(fake.Stream.Stopped);
+        Assert.Single(fake.Starts);
+    }
+
     [Fact]
     public void MixedPrimaryFlagsNeverDisambiguateClonedDisplayBounds()
     {

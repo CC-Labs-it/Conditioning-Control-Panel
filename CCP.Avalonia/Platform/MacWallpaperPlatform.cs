@@ -103,7 +103,7 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         if (_session != null) return null;
         // A failed stale restore may have outlived the host's one retry. Never
         // overwrite that journal with another capture of our own wallpaper.
-        if (_load() is { } text && !RestoreCore(Parse(text).Handle)) return null;
+        if (_load() is { } text && (!RestoreCore(Parse(text).Handle) || _load() != null)) return null;
         var screens = _desktop.Read();
         if (!Valid(screens, requireFiles: true)) return null;
         var handle = "mac-wallpaper-" + Guid.NewGuid().ToString("N");
@@ -171,18 +171,30 @@ internal sealed class MacWallpaperPlatform : IWallpaperPlatform
         if (entry.Handle != snapshot || !Valid(entry.Original, requireFiles: false)) return false;
         var current = _desktop.Read();
         if (current.Length == 0 || current.Select(s => s.Id).Distinct().Count() != current.Length) return false;
-        bool complete = true;
+        bool complete = true, unseen = false;
         foreach (var original in entry.Original)
         {
             var now = Find(current, original.Id);
             if (now == null) { complete = false; continue; }
-            // Leave a wallpaper the owner changed in System Settings alone.
-            if (now == original.Picture || (now != Find(entry.Active, original.Id) &&
-                now != Find(entry.Pending, original.Id))) continue;
+            if (now == original.Picture) continue;
+            var active = Find(entry.Active, original.Id);
+            var pending = Find(entry.Pending, original.Id);
+            if (now != active && now != pending)
+            {
+                // A different file could belong to another Space on this display.
+                // Keep recovery information without overwriting the user's choice.
+                if (now.Path != active?.Path && now.Path != pending?.Path) unseen = true;
+                continue;
+            }
             if (!_exists(original.Picture.Path) || !_desktop.Set(original.Id, original.Picture) ||
                 Find(_desktop.Read(), original.Id) != original.Picture) complete = false;
         }
-        if (!complete) return false;
+        if (!complete || (unseen && forRetry)) return false;
+        if (unseen)
+        {
+            _session = null;
+            return true;
+        }
         _save(null);
         // The host keeps its original handle after an apply failure. Only a stop ends the session.
         _session = forRetry ? entry with { Active = null, Pending = null } : null;
