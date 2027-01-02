@@ -20,6 +20,21 @@ public sealed class EmiDeskMoveTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    private sealed class PulseClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => _now;
+        internal void Advance(int ms) => _now = _now.AddMilliseconds(ms);
+    }
+
+    private static PulseClock? Clock(EmiDeskWindow desk, string move)
+    {
+        if (!OperatingSystem.IsMacOS() || move is not ("bounce" or "thud")) return null;
+        var clock = new PulseClock();
+        desk.TweenClock = clock;
+        return clock;
+    }
+
     private static void Setup()
     {
         if (Application.Current is null)
@@ -43,7 +58,9 @@ public sealed class EmiDeskMoveTests
             var crt = (ScaleTransform)typeof(EmiDeskWindow).GetField("_crtScale", Private)!.GetValue(desk)!;
             var shift = (TranslateTransform)typeof(EmiDeskWindow).GetField("_moveShift", Private)!.GetValue(desk)!;
             var chain = new EmiChain("move-test", "MOVE", new[] { new EmiFrame("0_0", 5000) }, Move: move);
+            var clock = Clock(desk, move);
             desk.PlayChain(chain);
+            clock?.Advance(move == "bounce" ? 136 : 112); // 40% keyframe
             bool moved = false;
             for (int i = 0; i < 30 && !moved; i++)
             {
@@ -90,7 +107,9 @@ public sealed class EmiDeskMoveTests
             desk.Show();
             var crt = (ScaleTransform)typeof(EmiDeskWindow).GetField("_crtScale", Private)!.GetValue(desk)!;
             EmiChain Chain(string move) => new("move-test", "MOVE", new[] { new EmiFrame("0_0", 5000) }, Move: move);
+            var clock = Clock(desk, first);
             desk.PlayChain(Chain(first));
+            clock?.Advance(first == "bounce" ? 34 : 28); // interrupt the rising edge at 10%
             for (int i = 0; i < 30 && crt.ScaleX <= 1.04; i++)
             {
                 await Task.Delay(20);
@@ -101,6 +120,7 @@ public sealed class EmiDeskMoveTests
             desk.PlayChain(Chain(second));
             Assert.Equal(x, crt.ScaleX);
             Assert.Equal(y, crt.ScaleY);
+            clock?.Advance(second == "bounce" ? 136 : 112);
             bool reachedPeak = false;
             for (int i = 0; i < 25 && !reachedPeak; i++)
             {
@@ -110,6 +130,12 @@ public sealed class EmiDeskMoveTests
                     : crt.ScaleX > 1.08 && crt.ScaleY < .90;
             }
             Assert.True(reachedPeak);
+            if (clock != null)
+            {
+                Assert.Equal(second == "bounce" ? 1.08 : 1.10, crt.ScaleX, 5);
+                Assert.Equal(second == "bounce" ? .94 : .88, crt.ScaleY, 5);
+                clock.Advance(420);
+            }
             await Task.Delay(420);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, crt.ScaleX);

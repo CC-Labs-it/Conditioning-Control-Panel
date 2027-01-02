@@ -308,8 +308,29 @@ public sealed class EmiDeskSummonTests
         int completed = 0;
         try
         {
+            int now = 0, order = 0;
+            var pending = new System.Collections.Generic.PriorityQueue<Action, (int Due, int Order)>();
+            void Advance(int until)
+            {
+                while (pending.TryPeek(out var next, out var key) && key.Due <= until)
+                {
+                    now = key.Due;
+                    pending.Dequeue()();
+                }
+                now = until;
+            }
+            if (OperatingSystem.IsMacOS())
+                win.AfterScheduler = (ms, step) => pending.Enqueue(step, (now + ms, order++));
             win.RunSummon(() => completed++);
             await Pump(700);
+            if (OperatingSystem.IsMacOS())
+            {
+                // Step the actual nested 380 + 240 ms callbacks to the same observation point.
+                Advance(700);
+                win.AfterScheduler = null;
+                Assert.False(win.InputLocked);
+                Assert.Equal(0, completed);
+            }
             Assert.True(win.ChainLive);
             if (panic) win.StopChainForPanic(); else win.Say("x");
             Assert.Equal(1, completed);
@@ -322,14 +343,28 @@ public sealed class EmiDeskSummonTests
             Assert.Equal("o_o", win.Face);
             var body = (Control)typeof(EmiDeskWindow).GetField("_bodyRoot",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(win)!;
+            int presses = 0, releases = 0;
+            if (OperatingSystem.IsMacOS())
+            {
+                win.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(body.IsEffectivelyVisible && body.Bounds.Width > 0 && body.Bounds.Height > 0);
+                body.AddHandler(Control.PointerPressedEvent, (_, _) => presses++,
+                    RoutingStrategies.Bubble, handledEventsToo: true);
+                body.AddHandler(Control.PointerReleasedEvent, (_, _) => releases++,
+                    RoutingStrategies.Bubble, handledEventsToo: true);
+            }
             var point = body.TranslatePoint(new Point(body.Bounds.Width / 2, body.Bounds.Height / 2), win)!.Value;
             win.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
             win.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
+            if (OperatingSystem.IsMacOS()) Assert.Equal((1, 1), (presses, releases));
             Assert.Equal("o_o", win.Face);
             Assert.True(win.ChainLive);
             Assert.Same(controlledShock, win.ChainPlayer.Current);
             Assert.Equal(pets, ConditioningControlPanel.Services.EmiDesk.EmiState.Current.PetsTotal);
             await Pump(2000);
+            if (OperatingSystem.IsMacOS()) Advance(2700);
             Assert.Equal(1, completed);
             win.ChainPlayer.ElapsePendingHold();
             Assert.Equal("0_0", win.Face);
