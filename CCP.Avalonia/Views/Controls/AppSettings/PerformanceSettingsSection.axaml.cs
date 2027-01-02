@@ -110,7 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // than trusted so a settings file from a future build cannot throw here.
                 var index = (int)s.MotionLevel;
                 CmbMotionLevel.SelectedIndex = index >= 0 && index < CmbMotionLevel.ItemCount ? index : 0;
-                // Lighter effects (Linux only; WPF has no such row): ordinal IS the item index (Auto=0, On=1, Off=2).
+                // Lighter effects (Linux and Mac, absent in WPF): ordinal IS the item index (Auto=0, On=1, Off=2).
                 RowLighterEffects.IsVisible = global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.LinuxTier;
                 var lighter = (int)s.LighterEffects;
                 CmbLighterEffects.SelectedIndex = lighter >= 0 && lighter < CmbLighterEffects.ItemCount ? lighter : 0;

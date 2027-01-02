@@ -40,7 +40,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>
         /// Does the lighter FX tier apply? The dev override, else Settings ▸ Performance ▸ Lighter effects:
-        /// On and Off decide; Auto (the default) follows the Linux hardware capability probe (Skia CPU,
+        /// On and Off decide. Auto uses the actual Skia frame on Mac and the Linux hardware capability probe on Linux (Skia CPU,
         /// software WebKit/GL env, virtual-only DRM GPU, or constrained RAM/CPU).
         /// </summary>
         internal static bool FloorActive => DevOverride ?? (LinuxTier && Decide(Setting, AutoDetected));
@@ -110,12 +110,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>
-        /// The lighter tier and its Settings row exist on Linux only (WSLg, VMs and desktops whose Skia draws on
-        /// the CPU). WPF 7.4.5 has no such tier or row (Views/Controls/AppSettings/PerformanceSettingsSection.xaml),
+        /// Linux and macOS expose the existing lighter effects row. Mac Auto waits for the Skia frame lease.
+        /// WPF 7.4.5 has no such tier or row (Views/Controls/AppSettings/PerformanceSettingsSection.xaml),
         /// so on Windows the row is hidden and the tier never applies, whatever the setting or the probe say.
         /// A seam: the test process drives the Linux tier on every runner (TestUserDataProfile).
         /// </summary>
-        internal static bool LinuxTier { get; set; } = OperatingSystem.IsLinux();
+        internal static bool SupportsLighterEffects => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+        internal static bool LinuxTier { get; set; } = SupportsLighterEffects;
 
         internal static bool Decide(global::ConditioningControlPanel.Models.LighterEffectsMode mode, bool? detected) => mode switch
         {
@@ -161,7 +162,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// </summary>
         internal static void DetectEarly()
         {
-            if (!Armed || Active != null) return;
+            // A missing early graphics service does not tell us how a Mac window
+            // will be backed. Leave Auto unchanged until the first frame answers.
+            if (!Armed || Active != null || OperatingSystem.IsMacOS()) return;
             try
             {
                 if (OperatingSystem.IsLinux() && CurrentHardwareCapabilities() is { } caps)
