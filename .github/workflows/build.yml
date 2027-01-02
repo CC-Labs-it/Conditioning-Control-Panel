@@ -652,3 +652,298 @@ jobs:
           print("\n".join(bad) or "port docs OK"); sys.exit(1 if bad else 0)
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
+
+  macos-probe-checks:
+    if: &internal_preflight >-
+      github.event_name == 'pull_request' && github.base_ref == 'port/macos' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'mac/ci-preflight'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    concurrency:
+      group: build-macos-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DiffEngine_Disabled: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2051837c0527a6ca7a42eda677fc67e853bfb40e
+          persist-credentials: false
+          lfs: false
+      - name: Verify Apple silicon and record the tested revision
+        env:
+          STAGING_SHA: 2051837c0527a6ca7a42eda677fc67e853bfb40e
+        run: |
+          mkdir "$RUNNER_TEMP/mac-results" "$RUNNER_TEMP/mac-proofs" "$RUNNER_TEMP/mac-profiles"
+          mkdir "$RUNNER_TEMP/mac-profiles/build"
+          echo "CCP_USERDATA_DIR=$RUNNER_TEMP/mac-profiles/build" >> "$GITHUB_ENV"
+          {
+            echo "Expected $STAGING_SHA"
+            echo "Checkout $(git rev-parse HEAD)"
+            sw_vers
+            uname -m
+          } | tee "$RUNNER_TEMP/mac-results/runner.txt"
+          test "$(git rev-parse HEAD)" = "$STAGING_SHA"
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 15
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify the native .NET 10 SDK
+        id: sdk
+        run: |
+          dotnet --info | tee -a "$RUNNER_TEMP/mac-results/runner.txt"
+          [[ $(dotnet --version) == 10.* ]]
+          grep -Eq 'RID:[[:space:]]+osx-arm64$' "$RUNNER_TEMP/mac-results/runner.txt"
+      - name: Restore and build Core and Avalonia for osx-arm64
+        id: build
+        run: |
+          for project in CCP.Core/CCP.Core.csproj CCP.Avalonia/CCP.Avalonia.csproj; do
+            dotnet restore "$project" -r osx-arm64
+            dotnet build "$project" -c Release -r osx-arm64 --no-restore
+          done
+
+      # Run the optional checks before the long test suite. A failed check must
+      # stay red without suppressing independent probes or their evidence.
+      - name: Run Mac smoke harness when present
+        id: smoke
+        if: hashFiles('CCP.MacSmoke/CCP.MacSmoke.csproj') != ''
+        timeout-minutes: 10
+        run: |
+          git ls-files --error-unmatch -- CCP.MacSmoke/CCP.MacSmoke.csproj
+          test ! -L CCP.MacSmoke/CCP.MacSmoke.csproj
+          git diff --quiet HEAD -- CCP.MacSmoke/CCP.MacSmoke.csproj
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/smoke"
+          mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/mac-smoke"
+          collect() {
+            local rc=$?
+            local root="$RUNNER_TEMP/mac-evidence" dest="$RUNNER_TEMP/mac-smoke"
+            [[ -d "$root" && ! -L "$root" && ! -L "$dest" ]] || exit 1
+            for file in smoke-window.json main-window.png; do
+              if [[ -f "$root/$file" && -s "$root/$file" && ! -L "$root/$file" ]]; then
+                mv "$root/$file" "$dest/$file" || exit 1
+              else
+                echo "::error::Missing or invalid smoke file $file"
+                rc=1
+              fi
+            done
+            exit "$rc"
+          }
+          trap collect EXIT
+          dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/mac-evidence"
+      - name: Upload smoke report and captured window immediately
+        if: always() && steps.smoke.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-smoke
+          path: |
+            ${{ runner.temp }}/mac-smoke/smoke-window.json
+            ${{ runner.temp }}/mac-smoke/main-window.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Probe the app bundle when present
+        id: bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('packaging/macos/probe-bundle.sh') != '' }}
+        timeout-minutes: 10
+        run: |
+          git ls-files --error-unmatch -- packaging/macos/probe-bundle.sh
+          test ! -L packaging/macos/probe-bundle.sh
+          git diff --quiet HEAD -- packaging/macos/probe-bundle.sh
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/mac-profiles/bundle"
+          root="$RUNNER_TEMP/mac-evidence"
+          dest="$RUNNER_TEMP/mac-proofs/bundle"
+          mkdir -p "$root"
+          [[ ! -L "$root" && ! -L "$root/bundle" && ! -e "$root/bundle" ]]
+          mkdir "$CCP_USERDATA_DIR" "$dest"
+          collect() {
+            local rc=$?
+            [[ ! -L "$root" && ! -L "$root/bundle" && ! -L "$dest" ]] || exit 1
+            for file in evidence.json bundle.zip; do
+              if [[ -f "$root/bundle/$file" && -s "$root/bundle/$file" && ! -L "$root/bundle/$file" ]]; then
+                mv "$root/bundle/$file" "$dest/$file" || exit 1
+              else
+                echo "::error::Missing or invalid bundle file $file"
+                rc=1
+              fi
+            done
+            exit "$rc"
+          }
+          trap collect EXIT
+          python3 -B -Werror packaging/macos/test_probe_bundle.py
+          bash packaging/macos/probe-bundle.sh "$RUNNER_TEMP/mac-evidence"
+      - name: Run tracked Mac probes from the repository root
+        id: probes
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import os, re, signal, subprocess, sys
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          root = Path.cwd()
+          failed = []
+          sha = "2051837c0527a6ca7a42eda677fc67e853bfb40e"
+          reports = {
+              "overlay": r"status\.txt",
+              "panic": r"run\.[A-Za-z0-9]{8}",
+              "video": r"probe\.txt",
+              "webview": r"result\.json",
+              "audio": r"probe\.txt",
+              "native": r"probe\.json",
+          }
+          captures = {
+              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)\.png)",
+              "webview": rf"{sha}-[0-9]+\.png",
+          }
+          for name, report in reports.items():
+              script = Path("tools/macos") / name / "probe.sh"
+              result = temp / "mac-results" / f"{name}.txt"
+              entry = subprocess.check_output(["git", "ls-tree", "HEAD", "--", script], text=True)
+              if not entry:
+                  print(f"{script} absent, skipping", flush=True)
+                  result.write_text("absent\n")
+                  continue
+              if (not entry.startswith(("100644 blob ", "100755 blob "))
+                      or not script.is_file() or script.resolve() != root / script
+                      or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", script]).returncode):
+                  print(f"::error::Refusing modified or non-regular path {script}")
+                  result.write_text("invalid path\n")
+                  failed.append(name)
+                  continue
+              evidence = temp / "mac-evidence"
+              evidence.mkdir(exist_ok=True)
+              output = evidence / name
+              if evidence.is_symlink() or output.is_symlink() or output.exists():
+                  print(f"::error::Refusing stale or linked evidence for {name}")
+                  result.write_text("stale or linked output\n")
+                  failed.append(name)
+                  continue
+              profile = temp / "mac-profiles" / name
+              profile.mkdir()
+              env = dict(os.environ, CCP_USERDATA_DIR=str(profile))
+              print(f"Running {script}", flush=True)
+              proc = subprocess.Popen(["bash", script, evidence], env=env, start_new_session=True)
+              try:
+                  code = proc.wait(timeout=300)
+                  result.write_text(f"exit {code}\n")
+              except subprocess.TimeoutExpired:
+                  os.killpg(proc.pid, signal.SIGKILL)
+                  proc.wait()
+                  result.write_text("timeout\n")
+                  code = 124
+              dest = temp / "mac-proofs" / name
+              dest.mkdir()
+              found = False
+              if not evidence.is_symlink() and output.is_dir() and not output.is_symlink():
+                  if any(p.is_symlink() for p in output.rglob("*")):
+                      print(f"::error::Linked evidence for {name}")
+                      code = code or 1
+                  for file in output.iterdir():
+                      primary = bool(re.fullmatch(report, file.name))
+                      if not (primary or re.fullmatch(captures.get(name, ""), file.name)):
+                          continue
+                      if file.is_symlink() or not file.is_file() or file.stat().st_size == 0:
+                          code = code or 1
+                          continue
+                      file.rename(dest / file.name)
+                      found |= primary
+              if not found:
+                  print(f"::error::Missing or invalid evidence for {name}")
+                  with result.open("a") as log:
+                      log.write("missing or invalid evidence\n")
+                  code = code or 1
+              if code:
+                  failed.append(name)
+          if failed:
+              sys.exit("Failed Mac probes: " + ", ".join(failed))
+          PY
+      - name: Record staging outcomes before tests
+        if: always()
+        run: |
+          {
+            echo "sha=2051837c0527a6ca7a42eda677fc67e853bfb40e arch=$(uname -m) macos=$(sw_vers -productVersion)"
+            echo "sdk=${{ steps.sdk.outcome }} build=${{ steps.build.outcome }}"
+            if [[ -f "$RUNNER_TEMP/mac-results/runner.txt" ]]; then
+              grep -E '^[[:space:]]*(Version: +[0-9.]+|RID: +osx-arm64)$' "$RUNNER_TEMP/mac-results/runner.txt" || echo 'SDK metadata unavailable'
+            fi
+            echo "smoke=${{ steps.smoke.outcome }} bundle=${{ steps.bundle.outcome }} probes=${{ steps.probes.outcome }}"
+            for name in overlay panic video webview audio native; do
+              file="$RUNNER_TEMP/mac-results/$name.txt"
+              if [[ -f "$file" && ! -L "$file" ]]; then
+                printf '%s ' "$name"
+                grep -E '^(absent|invalid path|stale or linked output|timeout|exit -?[0-9]+|missing or invalid evidence)$' "$file" || echo invalid
+              fi
+            done
+          } > "$RUNNER_TEMP/mac-status.txt"
+      - name: Upload small diagnostics before the bundle archive
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-diagnostics
+          path: ${{ runner.temp }}/mac-status.txt
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && (steps.bundle.outcome != 'skipped' || hashFiles('tools/macos/*/probe.sh') != '') }}
+        with:
+          name: macos-arm64-evidence
+          path: |
+            ${{ runner.temp }}/mac-proofs/bundle/evidence.json
+            ${{ runner.temp }}/mac-proofs/bundle/bundle.zip
+            ${{ runner.temp }}/mac-proofs/overlay/status.txt
+            ${{ runner.temp }}/mac-proofs/overlay/*-2051837c0527a6ca7a42eda677fc67e853bfb40e-*.txt
+            ${{ runner.temp }}/mac-proofs/overlay/*-2051837c0527a6ca7a42eda677fc67e853bfb40e-*.png
+            ${{ runner.temp }}/mac-proofs/panic/run.*
+            ${{ runner.temp }}/mac-proofs/video/probe.txt
+            ${{ runner.temp }}/mac-proofs/webview/result.json
+            ${{ runner.temp }}/mac-proofs/webview/2051837c0527a6ca7a42eda677fc67e853bfb40e-*.png
+            ${{ runner.temp }}/mac-proofs/audio/probe.txt
+            ${{ runner.temp }}/mac-proofs/native/probe.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Record portable probe outcomes in the job log
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "mac-proofs"
+          for file in ("bundle/evidence.json", "webview/result.json"):
+              path = root / file
+              if not path.is_file() or path.is_symlink():
+                  continue
+              data = json.loads(path.read_text())
+              for key in ("stage", "result", "component", "tool", "reason", "error", "operation", "native", "archive_verified",
+                          "startupReady", "folderUsed", "profileApplied", "status", "nested_signed"):
+                  value = str(data.get(key, ""))
+                  if re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+                      print(file, key, value)
+          PY
+
+  linux-render-check:
+    if: *internal_preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2051837c0527a6ca7a42eda677fc67e853bfb40e
+          lfs: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "2051837c0527a6ca7a42eda677fc67e853bfb40e"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base
+      - run: dotnet run --project CCP.Avalonia/CCP.Avalonia.csproj -c Release -- --render-all $RUNNER_TEMP/render
