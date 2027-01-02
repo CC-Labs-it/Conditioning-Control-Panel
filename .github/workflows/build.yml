@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-games-wait:
+  macos-login-render:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,37 +684,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7667e5b4d2da95643269809cdcba95a43c922454
+          ref: 91afc4d80fd050e69a672546bc2ce286e04da1b0
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "7667e5b4d2da95643269809cdcba95a43c922454" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "91afc4d80fd050e69a672546bc2ce286e04da1b0" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Reproduce the game and profile fixtures with a bounded inactivity trace
+      - name: Render actual login controls using inactive sample states
         if: ${{ !cancelled() }}
         run: |
+          export CCP_LOGIN_RENDER="$RUNNER_TEMP/login.png"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGameWebViewTests|FullyQualifiedName~WebHostSandboxTests|FullyQualifiedName~WebHostScrolllerGateTests|FullyQualifiedName~GameWindowTests|FullyQualifiedName~WebViewZoomTests|FullyQualifiedName~WebHostPersistentProfileTests' --blame-hang --blame-hang-timeout 160s --blame-hang-dump-type none --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacLoginPreviewTests|FullyQualifiedName~MacLoginItemTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record test names and elapsed time without parameters or payloads
+      - name: Check rearming without blocking the UI dispatcher
         if: ${{ !cancelled() }}
         run: |
-          python3 - "$RUNNER_TEMP/fixture-0-results" <<'PY'
-          import sys, re, xml.etree.ElementTree as ET
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~EmiBookOfferTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Inspect the three simulated login states in the Mac renderer
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"
+          test -s login.png && test ! -L login.png
+          sips -Z 1050 -s format jpeg -s formatOptions 86 login.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
+          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
+          import base64, sys
           from pathlib import Path
-          for p in Path(sys.argv[1]).rglob("*"):
-              if p.name == "case.trx":
-                  rows = ET.parse(p).findall(".//{*}UnitTestResult")
-                  print("result count",len(rows))
-                  for r in sorted(rows,key=lambda x:x.get("startTime",""))[-10:]:
-                      name = r.get("testName","").split("(")[0]
-                      if re.fullmatch(r"[a-zA-Z0-9._]+",name):
-                          print("result",name,r.get("duration"),r.get("outcome"))
-              if p.name.startswith("Sequence_") and p.suffix==".xml":
-                  for r in list(ET.parse(p).getroot())[-10:]:
-                      name = r.get("Name","").split("(")[0]
-                      if re.fullmatch(r"[a-zA-Z0-9._]+",name):
-                          print("sequence",name,r.get("Completed"))
+          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
+          if len(preview) > 400000:
+              raise SystemExit("oversized preview")
+          for start in range(0, len(preview), 2048):
+              print("CCP_VIEW", "login.png", start, preview[start:start+2048])
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-login-switches
+          path: ${{ runner.temp }}/login.png
+          if-no-files-found: error
+          retention-days: 7
