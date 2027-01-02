@@ -13,6 +13,79 @@ import zipfile
 import probe_bundle as probe
 
 
+class DeploymentTests(unittest.TestCase):
+    MODERN = (b"Load command 8\n      cmd LC_BUILD_VERSION\n  cmdsize 32\n platform 1\n"
+              b"    minos 15.0\n      sdk 26.1\n   ntools 1\n     tool 3\n  version 1115.7.3\n")
+    LEGACY = b"Load command 1\n cmd LC_VERSION_MIN_MACOSX\n cmdsize 16\n version 11.6.1\n sdk 15.2\n"
+
+    def test_selects_apple_silicon_deployment_version_not_sdk_or_linker(self):
+        self.assertEqual(probe.deployment_version(self.MODERN), (15, 0, 0))
+        self.assertEqual(probe.deployment_version(self.LEGACY), (11, 6, 1))
+        named = self.MODERN.replace(b"platform 1", b"platform MACOS").replace(b"15.0", b"14")
+        self.assertEqual(probe.deployment_version(named), (14, 0, 0))
+
+    def test_unknown_ambiguous_and_non_macos_records_fail(self):
+        for commands in (b"", self.LEGACY + self.MODERN, self.MODERN.split(b"\n", 1)[1],
+                         self.MODERN.replace(b"platform 1", b"platform 6"),
+                         self.LEGACY.replace(b"MACOSX", b"IPHONEOS"),
+                         self.MODERN.replace(b"minos", b"other"),
+                         self.MODERN.replace(b"15.0", b"15.a"),
+                         self.MODERN + b" minos 11.1\n", self.LEGACY.replace(b"11.6.1", b"0")):
+            with self.subTest(commands=commands), self.assertRaises(probe.ProbeError):
+                probe.deployment_version(commands)
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.app = Path(work.name) / "bundle with spaces.app"
+        self.plugin = probe.RESOURCES / "libvlc/osx-arm64/lib/vlc/plugins/video.dylib"
+        self.targets = {probe.EXE, probe.EXE.parent / "createdump",
+                        probe.EXE.parent / "libcoreclr.dylib", self.plugin}
+        self.expected = self.targets | {probe.PLIST, probe.RESOURCES / "example.dll"}
+        for path in self.expected:
+            (self.app / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.app / path).write_bytes(b"fixture")
+        (self.app / probe.PLIST).write_bytes(probe.plistlib.dumps({"LSMinimumSystemVersion": "15.0"}))
+
+    def tools(self, *args):
+        self.assertEqual(list(args[:len(probe.OFFLINE)]), probe.OFFLINE)
+        if args[-2] == "-archs":
+            return subprocess.CompletedProcess(args, 0, stdout=b"x86_64 arm64\n")
+        self.assertEqual(args[-5:-1], ("/usr/bin/otool", "-arch", "arm64", "-l"))
+        result = self.MODERN if args[-1] == self.app / self.plugin else self.LEGACY
+        return subprocess.CompletedProcess(args, 0, stdout=result)
+
+    def test_real_targets_once_each_and_aggregate_output_only(self):
+        report = {}
+        with patch.object(probe, "run", side_effect=self.tools) as run, contextlib.redirect_stdout(io.StringIO()):
+            probe.verify_deployment(self.app, self.expected, report)
+        calls = [c.args[-1] for c in run.call_args_list if c.args[-2] == "-l"]
+        self.assertCountEqual(calls, [self.app / path for path in self.targets])
+        self.assertEqual(report, {"deployment_files": 4, "deployment_max": "15.0.0"})
+
+    def test_native_fingerprints_include_nested_plugin_changes(self):
+        before = probe.native_fingerprints(self.app, self.expected)
+        self.assertEqual(set(before), self.targets)
+        (self.app / self.plugin).write_bytes(b"different")
+        after = probe.native_fingerprints(self.app, self.expected)
+        self.assertEqual([p for p in before if before[p] != after[p]], [self.plugin])
+
+    def test_rejects_later_patch_even_if_app_itself_runs(self):
+        self.MODERN = self.MODERN.replace(b"15.0", b"15.0.1")
+        with patch.object(probe, "run", side_effect=self.tools), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(probe.ProbeError, "deployment-too-new"):
+                probe.verify_deployment(self.app, self.expected, {})
+
+    def test_missing_arm_slice_and_architecture_override_fail(self):
+        with patch.object(probe, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"x86_64\n")):
+            with self.assertRaisesRegex(probe.ProbeError, "deployment-slice"):
+                probe.verify_deployment(self.app, self.expected, {})
+        meta = {"LSMinimumSystemVersion": "15.0", "LSMinimumSystemVersionByArchitecture": {"arm64": "16.0"}}
+        (self.app / probe.PLIST).write_bytes(probe.plistlib.dumps(meta))
+        with self.assertRaisesRegex(probe.ProbeError, "deployment-metadata"):
+            probe.verify_deployment(self.app, self.expected, {})
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -232,6 +232,10 @@ def package(work, output, report):
     report["stage"] = "sign"
     sign(app, expected, work, identity, report)
     verify(app, expected, bool(identity))
+    # Match the inspected native files byte for byte before launching the mounted copy.
+    report["stage"] = "deployment"
+    probe.verify_deployment(app, expected, report)
+    native = probe.native_fingerprints(app, expected)
     if profile:
         report["stage"] = "notarize-app"
         archive = work / "submission.zip"
@@ -257,6 +261,7 @@ def package(work, output, report):
     with mounted(image) as copy:
         verify(copy, expected, bool(identity))
         require(fingerprint(copy) == hashes, "mounted-payload")
+        require(probe.native_fingerprints(copy, expected) == native, "mounted-native")
         report.update(stage="mounted-launch", launch={})
         for name in ("DOTNET_ROOT", "DOTNET_ROOT_ARM64"):
             env.pop(name, None)

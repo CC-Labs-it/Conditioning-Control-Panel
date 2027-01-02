@@ -13,3 +13,9 @@ Inspect `mac-evidence/bundle/evidence.json` for commit, assembly hash, signing a
 Potential permissions include Camera for webcam, Microphone for voice, Screen & System Audio Recording for OCR or audio capture, Input Monitoring or Accessibility for global observation or control, Notifications for alerts, and Local Network or Bluetooth for discovery.
 
 Keep ad hoc signing diagnostic only. This temporary ID needs no certificate or entitlements for ordinary launch without hardened runtime or device access. Compare CDHashes and `matches_initial_requirement` after unchanged and version-only re-signs. Privacy grant persistence remains unknown because the probe never requests or reads grants.
+
+## Minimum Mac version
+
+The restored framework-dependent bundle and the signed self-contained app each require a 15.0 minimum in the property list. The mounted native files also have to match the inspected copy byte for byte. The offline check uses the Apple tools on each physical apphost, optional crash helper and native library, including the private VLC plugins. It checks the arm64 deployment target, independent of the SDK or Intel slice. Unidentified, ambiguous, non-macOS or newer targets fail the check. Reports contain only the count and highest required system version.
+
+This checks the libraries' declared requirements. Launch on macOS 15.0 and exercise optional features before claiming compatibility with that system.
