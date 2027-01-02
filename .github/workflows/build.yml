@@ -801,7 +801,7 @@ jobs:
               "native": r"probe\.json",
           }
           captures = {
-              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)\.png)",
+              "overlay": rf"(regular|accessory)-{sha}-[0-9]+(\.txt|-(display[0-9]+|owned)-[0-9]+\.png)",
               "webview": rf"{sha}-[0-9]+\.png",
           }
           for name, report in reports.items():
@@ -856,6 +856,12 @@ jobs:
                           continue
                       file.rename(dest / file.name)
                       found |= primary
+              if name == "overlay" and code == 0:
+                  for policy in ("regular", "accessory"):
+                      for sample in ("display0", "owned"):
+                          if not any(dest.glob(f"{policy}-{sha}-*-{sample}-*.png")):
+                              print(f"::error::Missing {policy} {sample} overlay capture")
+                              code = 1
               if not found:
                   print(f"::error::Missing or invalid evidence for {name}")
                   with result.open("a") as log:
