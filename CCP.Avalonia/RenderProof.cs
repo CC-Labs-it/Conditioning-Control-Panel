@@ -9,6 +9,12 @@ using Avalonia.Threading;
 using Avalonia.Headless;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Windows.Street;
+using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia
 {
@@ -273,8 +279,80 @@ namespace ConditioningControlPanel.Avalonia
                             && (t.Namespace ?? "").StartsWith("ConditioningControlPanel.Avalonia.Views", StringComparison.Ordinal))
                 .OrderBy(t => t.Name, StringComparer.Ordinal);
 
+        // Render the same controls as the shell with in-memory data. Never filter a view
+        // out of the census just because it has no public default constructor.
+        private static Control? StreetSample(Type t)
+        {
+            var book = DiscoveryBook.Load("");
+            var plan = new DiscoveryPlan(true, false, true, false);
+            if (t == typeof(StreetMap)) return new StreetMap(book, plan, 0, false);
+            var chapter = StreetPlan.ChapterOf(0);
+            var light = chapter.Light;
+            var host = new Panel();
+            var clock = new StreetClock(host);
+            host.DetachedFromVisualTree += (_, _) => clock.Dispose();
+            Control view;
+            if (t == typeof(StreetBar) || t == typeof(StreetStage))
+            {
+                var bar = new StreetBar(clock, light);
+                bar.Title.Say(chapter.Title, drop: false);
+                bar.Bulbs.Set(book, 0);
+                host.Children.Add(bar);
+                if (t == typeof(StreetStage)) host.Children.Add(new StreetStage(clock, bar, light, chapter.Outfit));
+                return host;
+            }
+            if (t == typeof(StreetBulbs))
+            {
+                var bulbs = new StreetBulbs(clock, light);
+                bulbs.Set(book, 0);
+                view = bulbs;
+            }
+            else if (t == typeof(StreetButton))
+                view = new StreetButton(ExploreArt.T("show"), ExploreArt.T("go"), StreetButton.Look.Main, () => { });
+            else if (t == typeof(StreetEmi)) view = new StreetEmi(clock, 104);
+            else if (t == typeof(StreetScene)) view = new Viewbox { Child = new StreetScene(clock, book, plan) };
+            else if (t == typeof(StreetSign)) view = new StreetSign(clock, "pop", 100) { Rest = 1 };
+            else if (t == typeof(StreetText))
+            {
+                var title = new StreetText(clock, 44) { Height = 56, Centered = true };
+                title.Say(chapter.Title, drop: false);
+                view = title;
+            }
+            else if (t == typeof(StreetFx))
+            {
+                var fx = new StreetFx(clock);
+                fx.AttachedToVisualTree += (_, _) =>
+                {
+                    fx.Ring(new Point(550, 390), 120, light);
+                    clock.Advance(.1);
+                };
+                view = fx;
+            }
+            else { clock.Dispose(); return null; }
+            host.Children.Add(view);
+            return host;
+        }
+
         private static Control Construct(Type t)
         {
+            if (t == typeof(CatalogueCard))
+                return new CatalogueCard(new CatalogueItem(CatalogueKind.Presets, "sample", "Flash", "CCP", ""), _ => { }) { Width = 320 };
+            if (t == typeof(ProfileCardExport)) return new ProfileCardExport(new(), "CCP", "12", 7);
+            if (t == typeof(FeatureButton)) return new FeatureButton { Feature = "flash", Content = "Flash" };
+            if (t == typeof(FeatureFace))
+            {
+                var face = new FeatureFace("flash", switches: true);
+                face.Name("Flash");
+                return face;
+            }
+            if (t == typeof(FeatureScene)) return new FeatureScene("flash", FeatureFace.Round) { Height = FeatureFace.FaceHeight };
+            if (t == typeof(FeatureSign)) return new FeatureSign("flash") { Width = 120, Height = 100, Lit = true };
+            if (t == typeof(NeonChip)) return new NeonChip("flash", 96);
+            if (t == typeof(NeonNudgeCard)) return new NeonNudgeCard(MainShellWindow.NeonNudgeSteps, _ => null, false);
+            // The normal factory reads the user's theme. Construct the actual tile independently of that setting.
+            if (t == typeof(NeonTile)) return (Control)Activator.CreateInstance(t, BindingFlags.Instance | BindingFlags.NonPublic,
+                null, new object[] { "flash", 0 }, null)!;
+            if (t.Namespace == typeof(StreetMap).Namespace && StreetSample(t) is { } sample) return sample;
             var ctor = t.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null)
                 ?? throw new InvalidOperationException($"{t.Name} has no parameterless constructor; add an internal render constructor with sample data.");
             return (Control)ctor.Invoke(null);
