@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-home-games:
+  macos-application-commands:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,94 +684,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 68e59f4f3d4dc4282d4c238e107ce323f7162073
+          ref: 694b54094013aad963da791c05e5e207e51cdabf
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "68e59f4f3d4dc4282d4c238e107ce323f7162073" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "694b54094013aad963da791c05e5e207e51cdabf" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Verify the offline app window on the current Mac build
+      - name: Confirm command positions without registering a keyboard shortcut
         run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/blank-profile"
-          mkdir "$CCP_USERDATA_DIR" "$RUNNER_TEMP/blank-evidence"
-          dotnet build CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64
-          dotnet run -c Release --project CCP.MacSmoke/CCP.MacSmoke.csproj -- "$RUNNER_TEMP/blank-evidence"
-          cd "$RUNNER_TEMP/blank-evidence"
-          test -s main-window.png && test ! -L main-window.png
-          sips -Z 1050 -s format jpeg -s formatOptions 86 main-window.png --out "$RUNNER_TEMP/main-view.jpg" >/dev/null
-          python3 - "$RUNNER_TEMP/main-view.jpg" <<'PY'
-          import base64, sys
-          from pathlib import Path
-          preview = base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()
-          if len(preview) > 400000:
-              raise SystemExit("oversized preview")
-          for start in range(0, len(preview), 2048):
-              print("CCP_VIEW", "main-window.png", start, preview[start:start+2048])
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-clean-start
-          path: |
-            ${{ runner.temp }}/blank-evidence/main-window.png
-            ${{ runner.temp }}/blank-evidence/smoke-window.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Require actual isolated storage, script bridge, media and restart
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/mac-evidence" "$RUNNER_TEMP/profile"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/profile"
-          bash tools/macos/webview/probe.sh "$RUNNER_TEMP/mac-evidence"
-          python3 - "$RUNNER_TEMP/mac-evidence/webview" <<'PY'
-          import json, sys, re, os, shutil
-          from pathlib import Path
-          root = Path(sys.argv[1])
-          result = root / "result.json"
-          if root.is_symlink() or result.is_symlink():
-              sys.exit("Linked outputs")
-          data = json.loads(result.read_text())
-          sha = "68e59f4f3d4dc4282d4c238e107ce323f7162073"
-          if data.get("sha") != sha:
-              sys.exit("Wrong checkout")
-          seed = data.get("write", {})
-          keys = ("startupReady", "wkWebView", "profileApplied", "navigation", "script", "folderUsed",
-                  "topFrameAck", "advanced", "paused", "resumed", "readyAt15s")
-          keys += ("processWatch", "navigationStarted", "watchAfterNavigation", "gameScriptInstalled",
-                   "gameMainFrame", "gameEarlyBridge", "gameExcludedChild", "zoomReadback")
-          status = {k:seed.get(k) is True for k in keys}
-          status.update({k:data.get(k) is True for k in ("persisted", "followedFolder")})
-          status["noTermination"] = seed.get("processTerminated") is False
-          print(status)
-          capture = seed.get("capture")
-          if not isinstance(capture, str) or not re.fullmatch(sha + r"-[0-9]+\.png", capture):
-              sys.exit("No window evidence")
-          image = root / capture
-          if image.is_symlink() or not image.is_file() or image.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-              sys.exit("Invalid capture")
-          shutil.copyfile(image, Path(os.environ["RUNNER_TEMP"]) / "home.png")
-          if not all(status.values()):
-              sys.exit("Profile, restart or playback check failed")
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-home-window
-          path: ${{ runner.temp }}/home.png
-          if-no-files-found: error
-          retention-days: 7
-      - name: Check punctuation and empty profile override handling
+          xcrun clang -x c -fsyntax-only - <<'C'
+          #include <Carbon/Carbon.h>
+          _Static_assert(kVK_ANSI_E == 14 && kVK_ANSI_G == 5 && kVK_ANSI_K == 40, "command positions");
+          _Static_assert(kVK_ANSI_1 == 18 && kVK_ANSI_0 == 29 && kVK_ANSI_M == 46, "digit positions");
+          _Static_assert(optionKey == 2048 && controlKey == 4096 && shiftKey == 512, "modifiers");
+          _Static_assert(kEventHotKeyPressed == 5 && kEventHotKeyReleased == 6, "event kinds");
+          _Static_assert(typeEventHotKeyID == 0x686b6964 && kEventParamDirectObject == 0x2d2d2d2d, "parameters");
+          C
+      - name: Check Mac release recognition, content roots and relative paths
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacProfilePathsTests|FullyQualifiedName~MacLogPathsTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Core.Tests/CCP.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~MacReleaseTests|FullyQualifiedName~MacPackLayoutTests|FullyQualifiedName~LinuxReleasePickTests|FullyQualifiedName~ContentLocatorNormalizeTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Exercise WKWebView configuration, animation clocks and atlas concurrency
+      - name: Exercise application shortcut mappings, Studio fakes and the update notification
         if: ${{ !cancelled() }}
         run: |
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-1"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacGameWebViewTests|FullyQualifiedName~MacWebViewProfileTests|FullyQualifiedName~WebViewCarrierTests|FullyQualifiedName~EmiBookOfferTests|FullyQualifiedName~EmiDeskSummonTests|FullyQualifiedName~WebAssetServerTests.RaceAtlas_IsolatesDecodeSemaphoreFromPageServingAndTimesOutSlowDecodes' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacAppChordTests|FullyQualifiedName~QuickRecalHotkeyTests|FullyQualifiedName~MacWallpaperPlatformTests|FullyQualifiedName~AppUpdaterTests|FullyQualifiedName~UpdateCheckFallbackTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-1-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-1-results/case.trx"
+      - name: Check existing content detection and pack handling
+        if: ${{ !cancelled() }}
+        run: |
+          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-2"
+          mkdir "$CCP_USERDATA_DIR"
+          dotnet test Tests/CCP.Core.Content.Tests/CCP.Core.Content.Tests.csproj -c Release --filter 'FullyQualifiedName~ReleaseContentServiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-2-results"
+          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-2-results/case.trx"
