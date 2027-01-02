@@ -58,13 +58,15 @@ static NSString *const update = @"const box=document.querySelector('div'),c=docu
     "if(!clip)return false;"
     "return await new Promise(resolve=>{"
     " const t=step?1.5:0.5;"
-    " const finish=why=>{clearTimeout(timer);v.onseeked=v.onloadedmetadata=v.onerror=null;"
-    " resolve([why,v.readyState,v.networkState,v.error?v.error.code:0,Number(v.seekable.length>0),Number(v.paused)])};"
+    " const finish=why=>{clearTimeout(timer);v.onseeked=v.onloadedmetadata=v.oncanplay=v.onerror=null;"
+    " resolve([why,v.readyState,v.networkState,v.error?v.error.code:0,Number(v.seekable.length>0),Number(v.paused),Math.min(2000,Math.round(v.currentTime*1000))])};"
     " const timer=setTimeout(()=>finish(2),1800);"
     " v.onseeked=()=>finish(v.paused&&v.readyState>=2&&Math.abs(v.currentTime-t)<0.1?1:3);"
     " v.onerror=()=>finish(4);"
     " const seek=()=>{try{v.currentTime=t}catch{finish(5)}};"
-    " if(step===0){v.onloadedmetadata=seek;v.muted=true;"
+    " if(step===0){"
+    " if(attached){v.oncanplay=()=>{v.oncanplay=null;seek()}}else v.onloadedmetadata=seek;"
+    " v.muted=true;"
     " if(objectURL){const raw=Uint8Array.from(atob(clip),ch=>ch.charCodeAt(0));"
     " v.src=URL.createObjectURL(new Blob([raw],{type:'video/mp4'}));v.load()}"
     " else v.src='data:video/mp4;base64,'+clip}"
@@ -172,23 +174,25 @@ static Evidence check(NSImage *snapshot, unsigned step)
     checkpoint(step ? "script_two" : "script_one");
     _stage = "script";
     [web callAsyncJavaScript:update arguments:@{@"step":@(step), @"clip":_clip,
+            @"attached":@(env("CCP_THUMBNAIL_PHASE", "host")),
             @"objectURL":@(env("CCP_THUMBNAIL_PHASE", "blob") || env("CCP_THUMBNAIL_PHASE", "host"))}
         inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
         completionHandler:^(id value, NSError *error) {
             if (![self owns:web step:step] || error) { self.stopped = YES; return; }
             if (self.clip.length) {
-                if (![value isKindOfClass:NSArray.class] || [value count] != 6) { self.stopped = YES; return; }
+                if (![value isKindOfClass:NSArray.class] || [value count] != 7) { self.stopped = YES; return; }
                 NSArray<NSNumber *> *values = value;
-                for (id part in values) {
-                    if (![part isKindOfClass:NSNumber.class] || [part unsignedIntValue] > 6) {
+                for (NSUInteger i = 0; i < values.count; i++) {
+                    id part = values[i];
+                    if (![part isKindOfClass:NSNumber.class] || [part unsignedIntValue] > (i == 6 ? 2000 : 6)) {
                         self.stopped = YES;
                         return;
                     }
                 }
-                printf("seek_state step=%u result=%u ready=%u network=%u error=%u ranges=%u paused=%u\n",
+                printf("seek_state step=%u result=%u ready=%u network=%u error=%u ranges=%u paused=%u ms=%u\n",
                        (unsigned)step, values[0].unsignedIntValue, values[1].unsignedIntValue,
                        values[2].unsignedIntValue, values[3].unsignedIntValue, values[4].unsignedIntValue,
-                       values[5].unsignedIntValue);
+                       values[5].unsignedIntValue, values[6].unsignedIntValue);
                 self.ready = self.ready && values[0].unsignedIntValue == 1;
             } else {
                 if (![value isKindOfClass:NSNumber.class] || [value boolValue]) { self.stopped = YES; return; }

@@ -100,7 +100,7 @@ run_phase() {
         RUNNER_ARCH=ARM64 RUNNER_OS=macOS GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
         CCP_THUMBNAIL_TRIAL=own-page CCP_THUMBNAIL_SOURCE="$source_kind" CCP_THUMBNAIL_PHASE="$phase" \
         "$work/trial" --own-page </dev/null >"$work/summary" 2>/dev/null || rc=$?
-    local seek='^seek_state step=[01] result=[1-6] ready=[0-4] network=[0-3] error=[0-4] ranges=[01] paused=[01]$'
+    local seek='^seek_state step=[01] result=[1-6] ready=[0-4] network=[0-3] error=[0-4] ranges=[01] paused=[01] ms=[0-9]{1,4}$'
     while IFS= read -r line; do
         if [[ $line == checkpoint=* ]]; then
             mark=${line#checkpoint=}
@@ -140,5 +140,5 @@ run_phase page
 run_phase video
 # Repeat the identical movie from an in-memory object URL in a fresh process.
 run_phase blob
-# Repeat with only the attachment changed. Never order or activate the panel.
+# Wait for the first playable frame before the attached seek. Never order or activate the panel.
 run_phase host
