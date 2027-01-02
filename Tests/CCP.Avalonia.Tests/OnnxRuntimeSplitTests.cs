@@ -77,8 +77,8 @@ public class OnnxRuntimeSplitTests(ITestOutputHelper output)
                 .Where(n => n is not null && n.StartsWith("libonnxruntime.", StringComparison.Ordinal)
                     && n.EndsWith(".dylib", StringComparison.Ordinal)).ToArray();
             output.WriteLine($"sherpa-onnx {version}, Silero VAD ran, mapped: {string.Join(", ", names)}");
-            Assert.Single(names, n => n == "libonnxruntime.dylib");
-            Assert.All(names, n => Assert.True(n is "libonnxruntime.dylib" or "libonnxruntime.1.24.4.dylib"));
+            Assert.Equal(new[] { "libonnxruntime.1.24.4.dylib", "libonnxruntime.dylib" },
+                names.OrderBy(n => n, StringComparer.Ordinal).ToArray());
             Assert.StartsWith("1.32.", Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetVersionString());
         }
         else
