@@ -34,6 +34,7 @@ internal static class MonitorCentimetres
     private static (double, double)? AskSystem(PixelRect pixels)
     {
         if (OperatingSystem.IsLinux()) return X11ScreenSettle.Centimetres(pixels);
+        if (OperatingSystem.IsMacOS()) return MacDisplayGeometry.Centimetres(pixels);
         if (!OperatingSystem.IsWindows()) return null;
         var monitor = MonitorFromPoint(new Pixel { X = pixels.X + pixels.Width / 2, Y = pixels.Y + pixels.Height / 2 }, 0);
         if (monitor == IntPtr.Zero) return null;

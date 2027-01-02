@@ -42,6 +42,17 @@ public sealed class MacWindowsTests
     }
 
     [Fact]
+    public void GeometryChecksDoNotReadTitlesAndRevocationDropsAPendingWindow()
+    {
+        Assert.Empty(MacWindows.Title(false, () => throw new InvalidOperationException()));
+        Assert.Equal("title", MacWindows.Title(true, () => "title"));
+        Assert.True(MacWindows.StillCurrent(84, 84, true));
+        Assert.False(MacWindows.StillCurrent(84, 84, false));
+        Assert.False(MacWindows.StillCurrent(84, 85, true));
+        Assert.False(MacWindows.StillCurrent(0, 0, true));
+    }
+
+    [Fact]
     public void IsolatedMacTestHostsNeverObserveTheDesktop()
     {
         if (!OperatingSystem.IsMacOS() || Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null) return;
