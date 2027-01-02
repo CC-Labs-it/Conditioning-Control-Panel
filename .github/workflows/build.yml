@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-budget-settings:
+  macos-library-exports:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,46 +684,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5054dcb1f106bbac9d6f8a2887b6ce7b2b77a168
+          ref: acf624d99c3c8494f246fa1b039e9eb798c90858
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "5054dcb1f106bbac9d6f8a2887b6ce7b2b77a168" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "acf624d99c3c8494f246fa1b039e9eb798c90858" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Check the existing performance setting and the first frame decision
-        if: ${{ !cancelled() }}
+      - name: Produce a clean local Apple silicon publish with no signing credentials
         run: |
-          export CCP_TRAFFIC="$RUNNER_TEMP/traffic"
-          mkdir "$CCP_TRAFFIC"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacPerfViewSurvey|FullyQualifiedName~MacLighterEffectsTests|FullyQualifiedName~SoftwareRenderTierTests|FullyQualifiedName~PerformanceSettingsWiringTests|FullyQualifiedName~PerformanceSettingsMotionTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record the Mac performance row and private offline review images
-        if: ${{ !cancelled() }}
+          dotnet publish CCP.Avalonia/CCP.Avalonia.csproj -c Release -r osx-arm64 --self-contained true -o "$RUNNER_TEMP/voice-publish"
+      - name: Report only package-match predicates for the three official bindings
         run: |
-          cd "$RUNNER_TEMP/traffic"
-          python3 - <<'PY'
-          import base64, re, subprocess
+          python3 -I -B -S - "$RUNNER_TEMP/voice-publish" <<'PY'
+          import sys, os, json, zipfile, re, base64, hashlib
           from pathlib import Path
-          for locale in ("performance",):
-              for bill in ("hover",):
-                  base=locale
-                  report="x".join(str(int.from_bytes(Path(base+".png").read_bytes()[i:i+4],"big")) for i in [16,20])
-                  assert re.fullmatch(r"[ .0-9/x]+",report)
-                  print("TICKET",base,report)
-                  assert Path(base+".png").is_file() and not Path(base+".png").is_symlink()
-                  subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","82",base+".png","--out",base+".jpg"],check=True,stdout=subprocess.DEVNULL)
-                  data=base64.b64encode(Path(base+".jpg").read_bytes()).decode()
-                  assert len(data)<400000
-                  for i in range(0,len(data),2048):
-                      print("CCP_VIEW", base+".png", i, data[i:i+2048])
+          p = Path(sys.argv[1])
+          d = json.loads((p/"CCP.Avalonia.deps.json").read_bytes())
+          t = d["targets"][d["runtimeTarget"]["name"]]
+          c = Path(os.environ.get("NUGET_PACKAGES") or Path.home()/".nuget/packages").resolve()
+          for package in ("vosk", "org.k2fsa.sherpa.onnx", "microsoft.ml.onnxruntime.managed"):
+              keys = [k for k in t if k.lower().startswith(package+"/")]
+              print("BINDING",package,"count",len(keys))
+              for k in keys:
+                  lib = d["libraries"][k]
+                  v = k.split("/")[1]
+                  assert re.fullmatch(r"[0-9.]+",v)
+                  f = c/package/v/(package+"."+v+".nupkg")
+                  print("BINDING",package,"version",v,"package",lib.get("type") == "package","archive",f.is_file() and f.resolve()==f,"sha512",str(lib.get("sha512")).startswith("sha512-"))
+                  if not f.is_file() or f.resolve()!=f: continue
+                  print("BINDING",package,"digest","sha512-"+base64.b64encode(hashlib.sha512(f.read_bytes()).digest()).decode()==lib.get("sha512"))
+                  refs = [k for k in t[k].get("runtime",{}) if k.lower().endswith(".dll")]
+                  with zipfile.ZipFile(f) as z:
+                      print("BINDING",package,"managed",len(refs),"safe",all(re.fullmatch(r"[a-zA-Z0-9._-]+[.]dll",Path(r).name) for r in refs),"zip",all(r in z.namelist() for r in refs),"file",all((p/Path(r).name).is_file() for r in refs),"match",all(r in z.namelist() and (p/Path(r).name).is_file() and z.read(r)==(p/Path(r).name).read_bytes() for r in refs))
           PY
-      - uses: actions/upload-artifact@v4
-        if: ${{ success() }}
-        with:
-          name: macos-performance-setting
-          path: ${{ runner.temp }}/traffic/*.png
-          retention-days: 7
-          if-no-files-found: error
+      - name: Validate published runtime files and offline load order without models or devices
+        timeout-minutes: 6
+        run: python3 -I -B -S tools/macos/voice-runtime/measure.py "$RUNNER_TEMP/voice-publish"
