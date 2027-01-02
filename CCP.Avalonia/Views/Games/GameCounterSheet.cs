@@ -25,8 +25,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     /// <para>AIRSPACE, as WPF. The game is a native web view over the whole window, so no Avalonia scrim can cover it. While the
     /// sheet is open the game's last frame is shown as a still picture under the scrim (<see cref="WebViewStill"/>: WebView2
     /// <c>CapturePreviewAsync</c>, WebKitGTK <c>webkit_web_view_get_snapshot</c>, the page's own canvas as the last resort), and
-    /// the game's native window is cut to an EMPTY shape (<see cref="NativeViewCut"/>): it keeps running (each game pauses itself
-    /// through its own counter door) but draws nothing and takes no click, so the scrim takes them. When the sheet is fully up
+    /// the game's WKWebView is hidden on Mac or its native window is cut to an empty shape (<see cref="NativeViewCut"/>).
+    /// The page stays loaded, draws nothing and takes no click, so the scrim takes them. When the sheet is fully up
     /// again the shape goes and the still is dropped. Order of events = WPF: sheet opens, Freeze (capture, still in, cut within
     /// <see cref="CounterSheetRulesHead.GameStillBudgetMs"/>), and on close the slide up, then Thaw.</para>
     ///
@@ -38,11 +38,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static readonly ConditionalWeakTable<Window, GameCounterSheet> ByWindow = new();
 
         /// <summary>The game's last frame (tests swap it: no web engine headless).</summary>
-        internal static Func<WebHost, Task<Bitmap?>> Capture { get; set; } = WebViewStill.CaptureAsync;
+        internal static Func<WebHost, Task<Bitmap?>> Capture { get; set; } = web =>
+            OperatingSystem.IsMacOS() && (!web.OwnsMacCounterGame() || web.CurrentUrl == null || web.ActiveNavigation != null)
+                ? Task.FromResult<Bitmap?>(null)
+                : WebViewStill.CaptureAsync(web);
 
         /// <summary>Cut the game's native view out (true) or put it back (false); false = nothing to shape (tests swap it).</summary>
         internal static Func<WebHost, bool, bool> CutGame { get; set; } =
-            (web, cut) => NativeViewCut.Apply(web.NativeView?.TryGetPlatformHandle(), cut, TopLevel.GetTopLevel(web)?.TryGetPlatformHandle());
+            (web, cut) => OperatingSystem.IsMacOS()
+                ? web.SetMacGameCut(cut)
+                : NativeViewCut.Apply(web.NativeView?.TryGetPlatformHandle(), cut, TopLevel.GetTopLevel(web)?.TryGetPlatformHandle());
 
         /// <summary>The still budget's timer (tests run it at once).</summary>
         internal static Action<TimeSpan, Action> After { get; set; } = (t, a) => DispatcherTimer.RunOnce(a, t);
@@ -148,7 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        /// <summary>An empty shape on the game's native window: it draws nothing and takes no click.</summary>
+        /// <summary>Hide the game's WKWebView or empty its native window shape until the sheet retracts.</summary>
         private void Cut(int token)
         {
             if (token != _freeze || _cut) return;

@@ -18,11 +18,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal bool? PageShownToBrowser { get; private set; }
         private Platform.MacWebVisibility? _macVisibility;
 
-        private void ApplyMacVisibility(IPlatformHandle? handle)
+        // Only the game's own loopback view can be cut. Rain's wardrobe has its
+        // own WebAssetServer and never goes through MacGameWebView.Prepare.
+        internal bool OwnsMacCounterGame()
         {
-            if (PageShownToBrowser is not { } shown || handle is not IAppleWKWebViewPlatformHandle apple) return;
-            try { (_macVisibility ??= new()).Apply(apple, shown); }
-            catch (Exception ex) { Log.Debug("WebHost: visibility unavailable ({Type})", ex.GetType().Name); }
+            if (Source is not { IsAbsoluteUri: true } source || source.Scheme != Uri.UriSchemeHttp
+                || source.Host != "127.0.0.1" || source.Port <= 0 || source.UserInfo.Length != 0
+                || (!MacLocalGame && source.AbsolutePath != "/rain-wardrobe/index.html")
+                || AllowNavigation is not { } allowed) return false;
+            bool SameGame(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == source.Scheme &&
+                uri.Authority == source.Authority && uri.UserInfo.Length == 0 && allowed(uri);
+            try
+            {
+                return allowed(source) && (CurrentUrl == null || SameGame(CurrentUrl))
+                    && (ActiveNavigation == null || SameGame(ActiveNavigation));
+            }
+            catch (Exception ex) { Log.Debug("WebHost: game unavailable ({Type})", ex.GetType().Name); return false; }
+        }
+
+        internal bool MacGameCut => _macVisibility?.GameCut == true;
+
+        internal bool SetMacGameCut(bool cut)
+        {
+            if (!OperatingSystem.IsMacOS() || (cut ? !OwnsMacCounterGame() : !MacGameCut)) return false;
+            (_macVisibility ??= new()).GameCut = cut;
+            return ApplyMacVisibility();
+        }
+
+        private bool ApplyMacVisibility(IPlatformHandle? handle = null)
+        {
+            if (PageShownToBrowser == null && _macVisibility?.NeedsUpdate != true) return false;
+            try
+            {
+                handle ??= _web?.TryGetPlatformHandle();
+                return handle is IAppleWKWebViewPlatformHandle apple
+                    && (_macVisibility ??= new()).Apply(apple, PageShownToBrowser != false);
+            }
+            catch (Exception ex) { Log.Debug("WebHost: visibility unavailable ({Type})", ex.GetType().Name); return false; }
         }
 
         internal void SetPageShownToBrowser(bool shown)

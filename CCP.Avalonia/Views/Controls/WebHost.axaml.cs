@@ -692,7 +692,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         private void ClearNativeWatches()
         {
-            if (OperatingSystem.IsMacOS()) _macVisibility = null;
+            if (OperatingSystem.IsMacOS()) _macVisibility?.Detach();
             try { _localContextMenu?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Context menu cleanup failed"); } finally { _localContextMenu = null; }
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
@@ -805,6 +805,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 // already has work, leaving the initial load prompt and offline state alone.
                 native.AttachedToVisualTree += (_, _) =>
                 {
+                    if (OperatingSystem.IsMacOS() && ReferenceEquals(_web, native) && _macVisibility?.NeedsUpdate == true)
+                        ApplyMacVisibility();
                     if (ReferenceEquals(_web, native) && (Source != null || _pendingNavigation != null)
                         && !(BlockWhenOffline && CoreSettings.Current.OfflineMode)) WatchStartup(native);
                 };
