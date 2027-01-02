@@ -91,7 +91,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private void AttachErrorWatch(IPlatformHandle? handle)
         {
             if (NavigationErrorNamed == null || _errorWatch != null || handle == null) return;
-            try { _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError); }
+            try
+            {
+                if (OperatingSystem.IsMacOS() && handle is IAppleWKWebViewPlatformHandle apple && _web is { } native)
+                {
+                    // One WKNavigationDelegate per view. Reuse the process watch
+                    // and let ClearNativeWatches release it exactly once.
+                    _failureWatch ??= Platform.MacWebProcessWatch.Attach(apple,
+                        () => { if (ReferenceEquals(_web, native)) OnBrowserProcessFailed(); });
+                    if (_failureWatch is Platform.MacWebProcessWatch mac)
+                        mac.NavigationFailed = name => { if (ReferenceEquals(_web, native)) OnNativeNavigationError(name); };
+                    return;
+                }
+                _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError);
+            }
             catch (Exception ex) { Log.Debug(ex, "Navigation error signal subscription failed"); }
         }
         internal IDisposable? PreserveForMove() => _web?.BeginReparenting();

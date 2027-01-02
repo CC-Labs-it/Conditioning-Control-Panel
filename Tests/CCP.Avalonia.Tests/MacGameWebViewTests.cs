@@ -14,6 +14,22 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class MacGameWebViewTests
 {
+    [Theory]
+    [InlineData(-1001, "Timeout")]
+    [InlineData(-1003, "HostNameNotResolved")]
+    [InlineData(-1006, "HostNameNotResolved")]
+    [InlineData(-1004, "CannotConnect")]
+    [InlineData(-1005, "ConnectionAborted")]
+    [InlineData(-1009, "Disconnected")]
+    [InlineData(-999, null)]
+    [InlineData(0, null)]
+    public void NavigationErrorsUseOnlyKnownEngineNames(int code, string? name)
+    {
+        Assert.Equal(name, MacWebProcessWatch.KnownFailure("NSURLErrorDomain", code));
+        Assert.Null(MacWebProcessWatch.KnownFailure("WKErrorDomain", code));
+        Assert.Null(MacWebProcessWatch.KnownFailure(null, code));
+    }
+
     [Fact]
     public Task LocalGameSetupRespectsTheSeparateStoresAndLeavesOtherPagesAlone() =>
         AvaloniaTestDispatcher.RunAsync(() =>

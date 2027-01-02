@@ -122,13 +122,18 @@ internal sealed class ProbeApp : Application
         view.AdapterCreated += (_, _) => adapter.TrySetResult(true);
         view.NewWindowRequested += (_, e) => e.Handled = true;
         Results["navigationStarted"] = false;
+        var empty = new Uri(url, "/empty-response");
+        bool checkingFailure = false;
+        var failed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         view.NavigationStarted += (_, e) =>
         {
+            if (checkingFailure && e.Request == empty && SandboxNet.Allows(e.Request)) return;
             if (e.Request != url || !SandboxNet.Allows(e.Request)) e.Cancel = true;
             else Results["navigationStarted"] = true;
         };
         view.NavigationCompleted += (_, e) =>
         {
+            if (checkingFailure && !e.IsSuccess) failed.TrySetResult(true);
             if ((e.Request ?? view.Source) == url) loaded.TrySetResult(e.IsSuccess);
         };
         view.WebMessageReceived += (_, e) =>
@@ -303,6 +308,18 @@ internal sealed class ProbeApp : Application
             var capture = await MacWindow.Capture(view, id => Results["windowId"] = id);
             Results["captureStatus"] = capture;
             Results["capture"] = capture == "contrast-ok";
+            Step("navigation-error");
+            if (processWatch == null) throw new InvalidOperationException();
+            int named = 0;
+            processWatch.NavigationFailed = name =>
+            {
+                if (name == "ConnectionAborted") named++;
+            };
+            checkingFailure = true;
+            view.Source = empty;
+            Results["failureForwarded"] = await failed.Task.WaitAsync(Limit);
+            Results["failureNamedOnce"] = named == 1;
+            Results["watchAfterFailure"] = processWatch.Attached;
         }
         finally
         {

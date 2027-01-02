@@ -8,7 +8,7 @@ using Avalonia.Threading;
 namespace ConditioningControlPanel.Avalonia.Platform;
 
 // WKWebView reports process death to its navigation delegate. Forward the original
-// delegate's selectors unchanged and observe just webViewWebContentProcessDidTerminate:.
+// delegate's selectors unchanged and observe termination and navigation failures separately.
 // Do not replace any methods on Avalonia's classes or install a process-wide hook.
 internal sealed class MacWebProcessWatch : IDisposable
 {
@@ -17,6 +17,7 @@ internal sealed class MacWebProcessWatch : IDisposable
     private readonly Action _failed;
     private IntPtr _view, _previous, _proxy;
     private int _disposed;
+    internal Action<string>? NavigationFailed { get; set; }
 
     private MacWebProcessWatch(Action failed) => _failed = failed;
 
@@ -78,6 +79,9 @@ internal sealed class MacWebProcessWatch : IDisposable
     private static readonly Responds CanRespond = Respond;
     private static readonly Forward Target = ForwardTo;
     private static readonly Terminated Termination = OnTerminated;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void Failed(IntPtr self, IntPtr cmd, IntPtr view, IntPtr navigation, IntPtr error);
+    private static readonly Failed NavigationFailure = OnNavigationFailure;
 
     private static byte Respond(IntPtr self, IntPtr cmd, IntPtr selector)
     {
@@ -103,6 +107,43 @@ internal sealed class MacWebProcessWatch : IDisposable
         catch (InvalidOperationException) { } // The dispatcher may already be shutting down.
     }
 
+    // Reuse the status names already displayed for WebView2 navigation errors.
+    // Unknown domains, replaced loads and cancellations keep the original fallback.
+    internal static string? KnownFailure(string? domain, long code) => domain != "NSURLErrorDomain" ? null : code switch
+    {
+        -1001 => "Timeout",
+        -1003 or -1006 => "HostNameNotResolved",
+        -1004 => "CannotConnect",
+        -1005 => "ConnectionAborted",
+        -1009 => "Disconnected",
+        _ => null
+    };
+
+    private static void OnNavigationFailure(IntPtr self, IntPtr cmd, IntPtr view, IntPtr navigation, IntPtr error)
+    {
+        if (!Watches.TryGetValue(self, out var watch) || view != watch._view) return;
+        // A subscriber may dispose the host during notification. Keep Avalonia's
+        // delegate alive until it has received the original callback and arguments.
+        var previous = Send(watch._previous, Selector("retain"));
+        try
+        {
+            try
+            {
+                if (Volatile.Read(ref watch._disposed) == 0 && watch.Attached && error != IntPtr.Zero
+                    && watch.NavigationFailed is { } notify)
+                {
+                    var domain = Send(Send(error, Selector("domain")), Selector("UTF8String"));
+                    var name = KnownFailure(Marshal.PtrToStringUTF8(domain), Send(error, Selector("code")).ToInt64());
+                    if (name != null) notify(name);
+                }
+            }
+            catch (Exception) { } // An observer cannot interrupt native completion.
+            if (SendBool(previous, Selector("respondsToSelector:"), cmd) != 0)
+                SendFailure(previous, cmd, view, navigation, error);
+        }
+        finally { Send(previous, Selector("release")); }
+    }
+
     private static IntPtr CreateProxyClass()
     {
         var cls = Required(Allocate(Required(GetClass("NSObject")), "CCPMacWebNavigationObserver", 0));
@@ -116,6 +157,8 @@ internal sealed class MacWebProcessWatch : IDisposable
             Add("respondsToSelector:", CanRespond, "B@::");
             Add("forwardingTargetForSelector:", Target, "@@::");
             Add("webViewWebContentProcessDidTerminate:", Termination, "v@:@");
+            Add("webView:didFailProvisionalNavigation:withError:", NavigationFailure, "v@:@@@");
+            Add("webView:didFailNavigation:withError:", NavigationFailure, "v@:@@@");
             Register(cls);
             return cls;
         }
@@ -127,6 +170,8 @@ internal sealed class MacWebProcessWatch : IDisposable
     }
 
     private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void SendFailure(IntPtr obj, IntPtr selector, IntPtr view, IntPtr navigation, IntPtr error);
     [DllImport(ObjC, EntryPoint = "objc_getClass")] private static extern IntPtr GetClass(string name);
     [DllImport(ObjC, EntryPoint = "sel_registerName")] private static extern IntPtr Selector(string name);
     [DllImport(ObjC, EntryPoint = "objc_allocateClassPair")] private static extern IntPtr Allocate(IntPtr parent, string name, nuint bytes);
