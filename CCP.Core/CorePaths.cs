@@ -68,6 +68,8 @@ namespace ConditioningControlPanel
         /// <summary>Never silently turn an invalid sandbox into a real profile.</summary>
         public static string UserDataFor(string? overrideDir)
         {
+            if (OperatingSystem.IsMacOS() && overrideDir is { Length: 0 })
+                throw new ArgumentException("CCP_USERDATA_DIR is empty.", nameof(overrideDir));
             if (string.IsNullOrEmpty(overrideDir))
             {
                 var folder = PreviewProfile.IsActive ? PreviewProfile.FolderName : PreviewProfile.WpfFolderName;

@@ -61,6 +61,7 @@ public sealed class MacProfilePathsTests
     {
         var profile = Path.Combine(Path.GetTempPath(), "isolated profile");
         Assert.Equal(profile, CorePaths.UserDataFor(profile));
+        if (OperatingSystem.IsMacOS()) Assert.Throws<ArgumentException>(() => CorePaths.UserDataFor(""));
         Assert.Throws<ArgumentException>(() => CorePaths.UserDataFor("relative"));
         Assert.Throws<ArgumentException>(() => CorePaths.UserDataFor(Path.GetPathRoot(profile)));
     }

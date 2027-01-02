@@ -174,7 +174,12 @@ public class EmiBookOfferTests
         {
             EmiBookOffer.HasContent = () => true; EmiBookOffer.IsOpen = () => false; EmiBookOffer.Opens = () => 0;
             EmiBookOffer.DelayMs = 80; EmiBookOffer.Fire = (id, context) => { if (id == "bookOffer") { deliveredWhileOut = desk.IsOut && desk.Window?.IsVisible == true; events.Add((id, context)); } };
-            EmiBookOffer.Schedule("tourFinished"); await Task.Delay(40); EmiBookOffer.Schedule("tourSkipped");
+            EmiBookOffer.Schedule("tourFinished");
+            // Rearm on the same dispatcher turn on Mac. A delayed continuation can
+            // otherwise run after the timer it was supposed to cancel.
+            if (OperatingSystem.IsMacOS()) System.Threading.Thread.Sleep(40);
+            else await Task.Delay(40);
+            EmiBookOffer.Schedule("tourSkipped");
             await Task.Delay(160);
             var moment = Assert.Single(events);
             Assert.Equal("tourSkipped", moment.Context!.GetType().GetProperty("why")!.GetValue(moment.Context));

@@ -13,6 +13,8 @@ public sealed class MacLogPathsTests
     [InlineData("file://localhost/Users/O'Neil/Downloads/a", "/Users/", "/Downloads/a")]
     [InlineData("/System/Volumes/Data/Users/Alex/Library/a", "/System/Volumes/Data/Users/", "/Library/a")]
     [InlineData("/Volumes/Alex's Media/clip", "/Volumes/", "/clip")]
+    [InlineData("/Volumes/Doe, Jane/clip", "/Volumes/", "/clip")]
+    [InlineData("/Users/Doe, Jane/Library/a", "/Users/", "/Library/a")]
     [InlineData("/Volumes/Backup/Users/Alex/clip", "/Volumes/", "/clip")]
     [InlineData("/private/var/folders/ab/folder_123/T/clip", "/private/var/folders/", "/T/clip")]
     [InlineData("file:///var/folders/zz/folder-123/C/clip", "/var/folders/", "/C/clip")]

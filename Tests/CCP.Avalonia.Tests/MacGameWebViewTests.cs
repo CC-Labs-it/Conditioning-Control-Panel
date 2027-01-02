@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Games;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+public sealed class MacGameWebViewTests
+{
+    [Fact]
+    public Task LocalGameSetupRespectsTheSeparateStoresAndLeavesOtherPagesAlone() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            ChatThresholdLinksTests.Setup();
+            foreach (var (id, folder) in new[]
+            {
+                ("loom", "browser_data_loom"),
+                (GameWindow.PbpId, "browser_data_piecebypiece_avalonia")
+            })
+            {
+                var host = new WebHost();
+                MacGameWebView.Prepare(host, id, new Uri("http://127.0.0.1:1234/index.html"));
+                Assert.True(host.MacLocalGame);
+                Assert.Equal(Path.Combine(CorePaths.UserData, folder), host.PersistentUserDataFolder);
+            }
+
+            var existing = new WebHost { PersistentUserDataFolder = "caller-owned" };
+            MacGameWebView.Prepare(existing, "loom", new Uri("http://127.0.0.1:1234/"));
+            Assert.Equal("caller-owned", existing.PersistentUserDataFolder);
+            foreach (var location in new[] { "about:blank", "https://127.0.0.1:1234/", "relative" })
+            {
+                var host = new WebHost();
+                MacGameWebView.Prepare(host, "loom", new Uri(location, UriKind.RelativeOrAbsolute));
+                Assert.False(host.MacLocalGame);
+                Assert.Null(host.PersistentUserDataFolder);
+            }
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task LocalRaceKeepsItsOwnFolderAndInstallsOnlyOncePerEngine() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            ChatThresholdLinksTests.Setup();
+            var host = new WebHost { InjectCarrier = true, HostedPageMotion = true, WindowsUserDataFolder = "race" };
+            MacGameWebView.Prepare(host, GameWindow.GlassroadId, new Uri("http://127.0.0.1:1234/glassroad/index.html"));
+            Assert.True(host.MacLocalGame);
+            Assert.Null(host.PersistentUserDataFolder);
+            Assert.Equal("race", host.WindowsUserDataFolder);
+
+            var scripts = new List<string>();
+            host.NativeCarrierInvoker = host.MotionScriptInstaller = script =>
+            {
+                scripts.Add(script);
+                return Task.FromResult(true);
+            };
+            var report = host.NewScrolllerEngine();
+            report(false);
+            report(false);
+            Assert.Equal(WebHost.CarrierShim, scripts[0]);
+            if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
+            {
+                Assert.Equal(2, scripts.Count);
+                Assert.Contains("prefers-reduced-motion", scripts[1]);
+                Assert.DoesNotContain("__REDUCE__", scripts[1]);
+            }
+            else Assert.Single(scripts);
+            Assert.False(host.ScrolllerGate);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public async Task ConcurrentReadersSeeOneStoreAndDifferentProfilesDoNotShareIt()
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-webkit-games-");
+        try
+        {
+            var game = Path.Combine(root.FullName, "game");
+            var ids = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => WebViewProfile.AppleStoreId(game))));
+            var id = Assert.Single(ids.Distinct());
+            Assert.NotEqual(Guid.Empty, id);
+            Assert.NotEqual(id, WebViewProfile.AppleStoreId(Path.Combine(root.FullName, WebViewProfile.HomeFolderName)));
+            Assert.Single(Directory.GetFiles(game));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+}
