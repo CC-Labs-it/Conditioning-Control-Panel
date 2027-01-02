@@ -1,0 +1,139 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Launcher;
+
+namespace ConditioningControlPanel.Avalonia.Platform;
+
+// https://docs.avaloniaui.net/docs/services/activatable-lifetime
+// The temporary URL scheme can only ask for a surface. It cannot issue commands,
+// authorize a session, import a path, choose a game or carry account information.
+internal sealed class MacOpenDocuments : IDisposable
+{
+    private readonly HandoffQueue _handoffs;
+    private IActivatableLifetime? _lifetime;
+    private Uri? _pending;
+    private bool _ready;
+    private bool _disposed;
+
+    private MacOpenDocuments(HandoffQueue handoffs) => _handoffs = handoffs;
+
+    internal static MacOpenDocuments? Create(HandoffQueue handoffs) =>
+        OperatingSystem.IsMacOSVersionAtLeast(15) && !SandboxNet.Active &&
+        Environment.GetEnvironmentVariable("CI") is null &&
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null &&
+        Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is null
+            ? new(handoffs) : null;
+
+    internal void Attach()
+    {
+        if (_disposed || _lifetime != null) return;
+        _lifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+        if (_lifetime != null) _lifetime.Activated += Activate;
+    }
+
+    internal static string? Surface(Uri? uri) => uri?.OriginalString switch
+    {
+        "ccp-mac-preview:panel" => LauncherHandoff.PanelKind,
+        "ccp-mac-preview:launcher" => LauncherHandoff.LauncherKind,
+        _ => null
+    };
+
+    internal static string? ModPath(Uri? uri)
+    {
+        if (uri == null || !uri.IsAbsoluteUri || !uri.IsFile || uri.Host.Length != 0 ||
+            uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.IsUnc) return null;
+        var path = uri.LocalPath;
+        if (!Path.IsPathFullyQualified(path) || path.Any(char.IsControl) ||
+            !path.EndsWith(".ccpmod", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.LinkTarget != null) return null;
+            return DropRules.Detect([path]) == DropType.Mod ? path : null;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private void Activate(object? sender, ActivatedEventArgs args)
+    {
+        if (_disposed || SandboxNet.Active) return;
+        if (args is ProtocolActivatedEventArgs protocol && Surface(protocol.Uri) is { } kind)
+        {
+            _ = Forward(kind);
+            return;
+        }
+        if (args is FileActivatedEventArgs files && files.Files.Count == 1 &&
+            files.Files[0] is IStorageFile file)
+        {
+            var uri = file.Path;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                if (_ready) Open(uri);
+                else _pending ??= uri;
+            });
+        }
+    }
+
+    private async Task Forward(string kind)
+    {
+        try { await _handoffs.Enqueue(kind); }
+        catch (Exception ex) { Serilog.Log.Debug("Mac activation unavailable ({Type})", ex.GetType().Name); }
+    }
+
+    internal void Ready() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_disposed) return;
+        _ready = true;
+        var uri = _pending;
+        _pending = null;
+        if (uri != null) Open(uri);
+    }, DispatcherPriority.ApplicationIdle);
+
+    private void Open(Uri uri)
+    {
+        // Never install from the activation event. The normal drop flow reads the
+        // manifest and requires the same name-and-author confirmation as a user drop.
+        if (!CanImport() || ModPath(uri) is not { } path) return;
+        if (LauncherWindow.Instance is { IsVisible: true } launcher)
+            launcher.OpenPanel(panel => _ = Confirm(panel));
+        else if (MainShellWindow.Current is { } panel)
+        {
+            if (!panel.IsVisible) panel.ShowFromTray();
+            _ = Confirm(panel);
+        }
+
+        bool CanImport() => !_disposed && !SandboxNet.Active && !MainShellWindow.LockdownActive &&
+            CoreSettings.Current.HasAcceptedAgeVerification;
+
+        async Task Confirm(MainShellWindow target)
+        {
+            try
+            {
+                if (CanImport() && target.IsVisible && target.IsEnabled && ModPath(uri) == path)
+                    await target.ImportDroppedFilesAsync([path]);
+            }
+            catch (Exception ex) { Serilog.Log.Debug("Mac mod handoff failed ({Type})", ex.GetType().Name); }
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_lifetime != null) _lifetime.Activated -= Activate;
+        _lifetime = null;
+        _pending = null;
+    }
+}

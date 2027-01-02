@@ -564,9 +564,11 @@ namespace ConditioningControlPanel.Avalonia
             }
 
             // WPF App.xaml.cs:4069: end protection after initialization, not an intermediate splash frame.
+            using var documents = OperatingSystem.IsMacOS() ? Platform.MacOpenDocuments.Create(handoffs) : null;
             App.DesktopStartupCompleted = () =>
             {
                 instance.EndStartupPhase();
+                documents?.Ready();
                 // WPF App.xaml.cs:2445-2449: "App ready in N ms" at the first idle frame after startup.
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(Platform.LogPipeline.LogAppReady,
                     global::Avalonia.Threading.DispatcherPriority.ApplicationIdle);
@@ -576,6 +578,7 @@ namespace ConditioningControlPanel.Avalonia
             // this thread, which owns its mutexes).
             App.DesktopExiting = instance.StepDown;
             var app = BuildAvaloniaApp().AfterPlatformServicesSetup(_ => Platform.CrashLog.RegisterDispatcherLast());
+            if (documents != null) app.AfterSetup(_ => documents.Attach());
 #if DEBUG
             // Keincheck MCP server on http://127.0.0.1:3001, Debug builds only. Kept out of
             // BuildAvaloniaApp so the XAML previewer does not start a second server.
