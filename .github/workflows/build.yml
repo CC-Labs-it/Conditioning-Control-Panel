@@ -665,7 +665,7 @@ jobs:
           PY
           python3 .github/scripts/port-dashboard.py . --out "$RUNNER_TEMP/dashboard.html"
 
-  macos-layout-survey:
+  macos-output-activity:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.draft &&
       github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
@@ -684,75 +684,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dfff0f79d6e5fa202937ac9fe799916f794adf72
+          ref: 5145273edabc37362c61bec629d475b20b0e51dd
           lfs: false
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dfff0f79d6e5fa202937ac9fe799916f794adf72" && test "$(uname -m)" = arm64
+      - run: test "$(git rev-parse HEAD)" = "5145273edabc37362c61bec629d475b20b0e51dd" && test "$(uname -m)" = arm64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Measure both pinned fixture windows
+      - name: Run simulated player routing and observer lifetime checks with no device access
         if: ${{ !cancelled() }}
         run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
           export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
           mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacFontSurveyTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
+          dotnet test Tests/CCP.Avalonia.Tests/CCP.Avalonia.Tests.csproj -c Release --filter 'FullyQualifiedName~MacAwarenessInputProbeTests|FullyQualifiedName~AwarenessInputProbeTests|FullyQualifiedName~AwarenessObserverHeadTests|FullyQualifiedName~AwarenessObserverHostTests|FullyQualifiedName~WaylandAwarenessIdleStartupTests|FullyQualifiedName~MacPermissionStatusTests|FullyQualifiedName~MacDesktopActivityTests|FullyQualifiedName~MacOutputDevicesTests|FullyQualifiedName~AudioSettingsTests|FullyQualifiedName~MacVlcNativeTests|FullyQualifiedName~WindowsAudioSessionTests|FullyQualifiedName~AudioOutputBreakerTests|FullyQualifiedName~WinterSoundsTests|FullyQualifiedName~RadioServiceTests|FullyQualifiedName~BackRoomVoiceTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
           grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record layout and glyph metrics without labels or screen content
-        if: ${{ !cancelled() }}
-        run: |
-          test -f "$RUNNER_TEMP/fixture-layout.txt"
-          grep '^SURVEY ' "$RUNNER_TEMP/fixture-layout.txt"
-      - name: Compare original snapshots with the original verifier
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/original-snapshots"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~VerifiedRowSnapshotTests'
-
-  linux-layout-survey:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft &&
-      github.base_ref == 'port/macos' && github.head_ref == 'mac/ci-preflight' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 50
-    defaults:
-      run:
-        shell: bash
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DiffEngine_Disabled: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dfff0f79d6e5fa202937ac9fe799916f794adf72
-          lfs: false
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "dfff0f79d6e5fa202937ac9fe799916f794adf72" && test "$(uname -m)" = x86_64
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Measure both pinned fixture windows
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_LAYOUT_REPORT="$RUNNER_TEMP/fixture-layout.txt"
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/fixture-0"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --filter 'FullyQualifiedName~MacFontSurveyTests' --logger "trx;LogFileName=case.trx" --results-directory "$RUNNER_TEMP/fixture-0-results"
-          grep -Eq '<Counters total="[1-9][0-9]*"' "$RUNNER_TEMP/fixture-0-results/case.trx"
-      - name: Record layout and glyph metrics without labels or screen content
-        if: ${{ !cancelled() }}
-        run: |
-          test -f "$RUNNER_TEMP/fixture-layout.txt"
-          grep '^SURVEY ' "$RUNNER_TEMP/fixture-layout.txt"
-      - name: Compare original snapshots with the original verifier
-        if: ${{ !cancelled() }}
-        run: |
-          export CCP_USERDATA_DIR="$RUNNER_TEMP/original-snapshots"
-          mkdir "$CCP_USERDATA_DIR"
-          dotnet test Tests/CCP.Avalonia.Snapshot.Tests/CCP.Avalonia.Snapshot.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~VerifiedRowSnapshotTests'
